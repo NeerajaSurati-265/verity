@@ -1,0 +1,37 @@
+"""Database connection helpers. Plain psycopg 3, no ORM."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import psycopg
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+def load_dotenv(path: Path = PROJECT_ROOT / ".env") -> None:
+    """Minimal .env loader: KEY=VALUE lines; real environment variables win."""
+    if not path.exists():
+        return
+    for raw in path.read_text().splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+def conninfo() -> str:
+    load_dotenv()
+    return psycopg.conninfo.make_conninfo(
+        host=os.environ.get("POSTGRES_HOST", "localhost"),
+        port=os.environ.get("POSTGRES_PORT", "5432"),
+        user=os.environ["POSTGRES_USER"],
+        password=os.environ["POSTGRES_PASSWORD"],
+        dbname=os.environ["POSTGRES_DB"],
+    )
+
+
+def connect(**kwargs) -> psycopg.Connection:
+    return psycopg.connect(conninfo(), **kwargs)
