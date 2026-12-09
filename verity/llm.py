@@ -109,7 +109,8 @@ class OllamaProvider:
         self.host = (host or os.environ.get("OLLAMA_HOST") or DEFAULT_HOST).rstrip("/")
         self.timeout = timeout
         # Deterministic-ish decoding for repeatable evals.
-        self.options = {"temperature": 0, "seed": 7, "num_ctx": 8192} | (options or {})
+        # num_predict caps a reply at ~120 words: spoken replies are 1-3 sentences.
+        self.options = {"temperature": 0, "seed": 7, "num_ctx": 8192, "num_predict": 160} | (options or {})
         self.name = f"ollama:{self.model}"
 
     def build_request(self, messages: list[dict], tools: list[dict] | None) -> dict:

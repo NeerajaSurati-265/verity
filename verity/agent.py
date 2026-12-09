@@ -237,9 +237,14 @@ class Agent:
         # Keep the last HISTORY_TURNS user turns (and everything after the first kept one).
         user_idx = [i for i, m in enumerate(self.messages) if m["role"] == "user"]
         start = user_idx[-HISTORY_TURNS] if len(user_idx) > HISTORY_TURNS else 0
-        system = self._system()
-        system["content"] += "\n\n" + self._state_line()
-        return [system] + self.messages[start:]
+        msgs = [dict(m) for m in self.messages[start:]]
+        # The call state goes on the latest caller message, not in the system
+        # prompt, so the system prompt + tool definitions stay an identical
+        # prefix that Ollama can reuse from its cache on every request.
+        last_user = max((i for i, m in enumerate(msgs) if m["role"] == "user"), default=None)
+        if last_user is not None:
+            msgs[last_user]["content"] += "\n\n[" + self._state_line() + "]"
+        return [self._system()] + msgs
 
     def _for_llm(self, name: str, result: dict) -> dict:
         """Add spoken-friendly dates to a tool result (the guard allows these

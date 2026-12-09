@@ -336,6 +336,18 @@ def metrics(results: list[CaseResult]) -> dict[str, str]:
     }
 
 
+def _git_rev() -> str:
+    import subprocess
+    try:
+        rev = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=PROJECT_ROOT, capture_output=True,
+                             text=True, timeout=5).stdout.strip()
+        dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no", "--", "verity", "evals"], cwd=PROJECT_ROOT,
+                               capture_output=True, text=True, timeout=5).stdout.strip()
+        return rev + ("+uncommitted" if dirty else "")
+    except Exception:
+        return "unknown"
+
+
 def _esc(s: str, n: int = 160) -> str:
     s = " ".join((s or "").split()).replace("|", "\\|")
     return s if len(s) <= n else s[: n - 1] + "…"
@@ -344,7 +356,7 @@ def _esc(s: str, n: int = 160) -> str:
 def report(results: list[CaseResult], modes: list[bool], provider_name: str, started: datetime,
            elapsed: float, args) -> str:
     lines = [f"# Eval results {started:%Y-%m-%d %H:%M}" + (f" ({args.tag})" if args.tag else ""), "",
-             f"- Model: `{provider_name}` (local Ollama, CPU)",
+             f"- Model: `{provider_name}` (local Ollama, CPU); code at git `{_git_rev()}`",
              f"- Suite: {args.suite}; category filter: {args.category or 'none'}; limit: {args.limit or 'none'}",
              f"- Clock: seed reference time {REFERENCE_NOW.isoformat()}; database `{EVAL_DB}` reseeded at start",
              f"- Wall time: {elapsed / 60:.1f} min", ""]
