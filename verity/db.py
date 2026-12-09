@@ -35,3 +35,21 @@ def conninfo(dbname: str | None = None) -> str:
 
 def connect(dbname: str | None = None, **kwargs) -> psycopg.Connection:
     return psycopg.connect(conninfo(dbname), **kwargs)
+
+
+AGENT_ROLE = "verity_agent"
+
+
+def connect_agent(dbname: str | None = None, **kwargs) -> psycopg.Connection:
+    """Connection for the agent runtime, restricted to the verity_agent role
+    (db/roles.sql): read-only on client data, append-only on audit_events.
+
+    Note: this uses SET ROLE on the configured login, which guards against
+    code bugs, not against someone who can run arbitrary SQL. A dedicated
+    LOGIN role with its own password is the production version.
+    """
+    conn = connect(dbname, **kwargs)
+    conn.execute(f"SET ROLE {AGENT_ROLE}")
+    if not conn.autocommit:
+        conn.commit()
+    return conn

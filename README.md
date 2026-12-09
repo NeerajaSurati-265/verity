@@ -10,7 +10,7 @@ safely, with caller verification, structurally scoped data access, refusal of
 tax advice, and a measured evaluation suite. See [CLAUDE.md](CLAUDE.md) for the
 full design and [PROGRESS.md](PROGRESS.md) for what is built so far.
 
-> Status: phase 1 (data and tool layer) is in progress. The agent, voice
+> Status: phase 1 (data and tool layer) is done and tested. The agent, voice
 > pipeline and dashboard are not built yet.
 
 ## How the data boundary works
@@ -26,11 +26,18 @@ in `CallSession` (`verity/session.py`).
   returns the same response.
 - 2 failures in a call switch it to general-only mode. 5 failures for one
   caller number within 24 hours lock verification for that number.
+- A phone shared by several clients (e.g. spouses) needs both last 4 and DOB.
 - Callbacks go to the number on file (verified) or the caller ID, never to a
-  number the caller speaks.
+  number the caller speaks. At most 2 per call.
 - Every tool call is written to `audit_events`, with last 4 and DOB redacted.
 - SSN last 4 is stored only as HMAC-SHA256 keyed with a pepper that lives
   outside the database.
+- The agent connects as the `verity_agent` database role: read-only on client
+  data, append-only on the audit log.
+
+A self-review of this layer, with findings and fixes, is in
+[docs/security-review.md](docs/security-review.md). It was written by the same
+agent that built the code, so it is not an independent review.
 
 ## Setup
 
@@ -46,7 +53,7 @@ uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -e '.[dev]'
 
 make up          # start Postgres on 127.0.0.1:5432
-make db-reset    # drop and recreate the schema from db/schema.sql
+make db-reset    # drop and recreate the schema (db/schema.sql + db/roles.sql)
 make seed        # load synthetic data (200 fake clients)
 ```
 

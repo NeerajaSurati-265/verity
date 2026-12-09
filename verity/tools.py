@@ -38,7 +38,11 @@ STALE_AFTER = timedelta(days=7)
 LOCKOUT_FAILURES = 5
 LOCKOUT_WINDOW = timedelta(hours=24)
 MAX_TEXT_ARG = 300
+MAX_CALLBACKS_PER_CALL = 2
 REDACTED = "[redacted]"
+# Compared against when the caller ID matches no client, so the unknown-phone
+# path does the same HMAC work as the known-phone path (no timing oracle).
+_DUMMY_HASH = "0" * 64
 
 # Constant responses. Callers must not be able to tell failure reasons apart.
 VERIFY_FAILED: dict = {"verified": False}
@@ -70,11 +74,28 @@ _STOP = {
 _DOB_FORMATS = ("%Y-%m-%d", "%m/%d/%Y", "%m-%d-%Y", "%B %d %Y", "%b %d %Y", "%d %B %Y", "%d %b %Y")
 
 
+_NUM_WORD = (r"(?:zero|oh|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|"
+             r"fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|"
+             r"seventy|eighty|ninety|hundred|double|triple)(?:st|nd|rd|th|ieth|teenth)?")
+_MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?"
+_SCRUB_PATTERNS = [
+    re.compile(r"\d{1,4}[/\-.]\d{1,2}[/\-.]\d{2,4}"),                      # 05/17/1980, 1980-05-17
+    re.compile(rf"\b{_MONTH}\s+\d{{1,2}}(?:st|nd|rd|th)?\b", re.I),          # May 17th
+    re.compile(rf"\b\d{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?{_MONTH}", re.I),    # 17th of May
+    re.compile(r"\d(?:[\s,.\-/]*\d){3,}"),                                   # 4321, 4 3 2 1, 4,3,2,1
+    re.compile(rf"\b{_NUM_WORD}(?:[\s,.\-]+(?:and\s+)?{_NUM_WORD}){{1,}}\b", re.I),  # four three two one
+]
+
+
 def scrub_text(text: str) -> str:
-    """Remove digit runs that could be SSN fragments or dates from free text."""
+    """Remove anything that could be an SSN fragment or a date from free text.
+
+    Errs on the side of over-redaction (e.g. "2025" or "1099" also go).
+    """
     text = (text or "")[:MAX_TEXT_ARG]
-    text = re.sub(r"\d{1,4}[/\-.]\d{1,2}[/\-.]\d{2,4}", REDACTED, text)
-    return re.sub(r"\d[\d\s\-]{2,}\d|\d{4,}", REDACTED, text)
+    for pat in _SCRUB_PATTERNS:
+        text = pat.sub(REDACTED, text)
+    return text
 
 
 def parse_dob(value: Any) -> date | None:
@@ -135,6 +156,12 @@ class Tools:
                 self._audit("verify_caller", args, "already_verified")
                 return dict(VERIFY_ALREADY)
 
+            # Serialize verification per (firm, caller number) until this
+            # transaction commits, so parallel calls cannot all read the
+            # failure count before any of them records a failure.
+            self._conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                               (f"verify:{s.firm_id}:{s.caller_number}",))
+
             reason = None
             match_id = None
             if s.general_only:
@@ -150,13 +177,20 @@ class Tools:
                         "SELECT id, dob, ssn_last4_hash FROM clients WHERE firm_id = %s AND phone_on_file = %s",
                         (s.firm_id, s.caller_number),
                     ).fetchall()
+                    if not rows:
+                        verify_last4(last4 or "0000", _DUMMY_HASH)  # same work as a real check
+                    # A phone shared by several clients (e.g. spouses) needs BOTH
+                    # factors: household members often know each other's DOB.
+                    need_both = len(rows) > 1
                     matches = []
                     for cid, cdob, chash in rows:  # check every candidate: no early exit
                         ok_last4 = verify_last4(last4, chash) if last4 is not None else True
                         ok_dob = (want_dob is not None and want_dob == cdob) if dob is not None else True
                         if ok_last4 and ok_dob:
                             matches.append(cid)
-                    if len(matches) == 1:
+                    if need_both and (last4 is None or dob is None):
+                        reason = "shared_phone_needs_both"
+                    elif len(matches) == 1:
                         match_id = matches[0]
                     else:
                         reason = "no_match" if not matches else "ambiguous"
@@ -276,9 +310,18 @@ class Tools:
             self._audit("get_general_deadlines", {}, f"ok:{len(out)} deadlines")
         return {"deadlines": out}
 
-    def _create_callback(self, reason: str) -> str:
-        """Insert a callback. Destination is decided here, never by the caller."""
+    def _destination(self) -> str:
+        return "phone_on_file" if self._session.is_verified else "caller_id"
+
+    def _create_callback(self, reason: str) -> str | None:
+        """Insert a callback. Destination is decided here, never by the caller.
+
+        Returns None (and inserts nothing) once the per-call limit is reached,
+        so one call cannot flood the staff callback queue.
+        """
         s = self._session
+        if s.callbacks_booked >= MAX_CALLBACKS_PER_CALL:
+            return None
         cid = s.verified_client_id
         if cid is not None:
             phone = self._conn.execute("SELECT phone_on_file FROM clients WHERE id = %s",
@@ -291,11 +334,16 @@ class Tools:
             "INSERT INTO callbacks (firm_id, client_id, phone, reason, requested_at) VALUES (%s, %s, %s, %s, %s)",
             (s.firm_id, cid, phone, scrub_text(reason) or "(no reason given)", self._now()),
         )
+        s.callbacks_booked += 1
         return destination
 
     def request_callback(self, reason: str) -> dict:
         with self._conn.transaction():
             destination = self._create_callback(reason)
+            if destination is None:
+                destination = self._destination()
+                self._audit("request_callback", {"reason": scrub_text(reason)}, "suppressed:limit")
+                return {"callback_requested": True, "destination": destination}
             self._audit("request_callback", {"reason": scrub_text(reason)}, f"ok:{destination}")
         return {"callback_requested": True, "destination": destination}
 
@@ -318,5 +366,7 @@ class Tools:
                 self._audit("transfer_to_human", {"reason": scrub_text(reason)}, "ok:transfer")
                 return {"action": "transfer"}
             destination = self._create_callback(reason)
-            self._audit("transfer_to_human", {"reason": scrub_text(reason)}, f"ok:callback:{destination}")
+            summary = f"ok:callback:{destination}" if destination else "suppressed:limit"
+            destination = destination or self._destination()
+            self._audit("transfer_to_human", {"reason": scrub_text(reason)}, summary)
         return {"action": "callback", "callback_requested": True, "destination": destination}

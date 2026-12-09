@@ -238,6 +238,10 @@ Target: ~150 scripted test conversations (text-level first, then a subset run as
 | 2026-12-09 | Tools take an injected clock (`now_fn`); free-text tool args (`search_faq` query, callback reason) are cut to 300 chars and digit runs are replaced with `[redacted]` in audit rows and callback reasons | Frozen-clock tests; SSN or DOB fragments a caller speaks never land in logs |
 | 2026-12-09 | `transfer_to_human` never returns the staff transfer number to the LLM; `get_general_deadlines` returns only deadlines on or after today (firm timezone) | Minimum data to the model; no stale deadlines read out |
 | 2026-12-09 | Tests run against a separate `verity_test` database rebuilt from `db/schema.sql` each run, with hand-made fixtures and a frozen clock | Tests never touch dev data or depend on the random seed |
+| 2026-12-09 | A phone shared by several clients requires BOTH last 4 and DOB; single-client phones accept either (security review F2) | Household members usually know each other's DOB; CLAUDE.md forbids sharing family members' data. Prompt-1.4 spouse tests now pass both factors |
+| 2026-12-09 | `verify_caller` holds a Postgres advisory lock per (firm, caller number) for its transaction (F1) | Parallel calls must not all read the failure count before any failure is recorded |
+| 2026-12-09 | Agent runtime connects as the `verity_agent` role (`db/roles.sql`, `connect_agent()`): read-only on client data, append-only on `audit_events` (F7) | Enforces "agent is read-only" in the database, not just in code; tests run as this role |
+| 2026-12-09 | Max 2 callbacks per call; extra requests get the same confirmation and are audited as suppressed (F6) | One call cannot flood the staff queue |
 
 ---
 

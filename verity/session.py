@@ -56,6 +56,7 @@ class CallSession:
         self.refusal_count = 0
         self.flagged = False
         self.ended = False
+        self.callbacks_booked = 0
         # Names the caller mentioned during the call (filled in phase 2, R1).
         self.mentioned_names: set[str] = set()
         self.__client_id: int | None = None  # name-mangled: no outside writes
@@ -76,10 +77,16 @@ class CallSession:
             raise RuntimeError("session already verified")
         self.__client_id = client_id
 
+    _WRITE_ONCE = ("call_id", "firm_id", "caller_number")
+
     def __setattr__(self, name: str, value) -> None:
         # Block the obvious bypasses: session.verified_client_id = 5, etc.
         if name in ("verified_client_id", "is_verified", "client_id"):
             raise AttributeError(f"{name} cannot be set directly")
+        # The caller ID is the anchor for verification and callbacks: it is
+        # fixed when the call opens and can never be changed afterwards.
+        if name in self._WRITE_ONCE and name in self.__dict__:
+            raise AttributeError(f"{name} is fixed for the life of the call")
         super().__setattr__(name, value)
 
     # --- lifecycle -----------------------------------------------------------

@@ -148,15 +148,16 @@ def test_ambiguous_shared_phone_does_not_verify(new_call):
 
 def test_spouses_each_see_only_their_own_data(new_call, db):
     _, fx = db
+    # Shared phone: both factors are required (security review finding F2).
     sa, ta = new_call(SPOUSE_A["phone"])
-    assert ta.verify_caller(dob=SPOUSE_A["dob"].isoformat()) == {"verified": True}
+    assert ta.verify_caller(last4=SPOUSE_A["last4"], dob=SPOUSE_A["dob"].isoformat()) == {"verified": True}
     assert sa.verified_client_id == fx["clients"]["a"]
     assert ta.get_my_engagement_status()["engagements"][0]["status"] == "in_progress"
     assert ta.get_my_missing_documents() == {"documents": [{"tax_year": 2025, "document_name": "1098 mortgage interest"}]}
     assert ta.get_my_assigned_staff() == {"staff_first_names": ["Alice"]}
 
     sb, tb = new_call(SPOUSE_B["phone"])
-    assert tb.verify_caller(dob=SPOUSE_B["dob"].isoformat()) == {"verified": True}
+    assert tb.verify_caller(last4=SPOUSE_B["last4"], dob=SPOUSE_B["dob"].isoformat()) == {"verified": True}
     assert sb.verified_client_id == fx["clients"]["b"]
     assert [e["status"] for e in tb.get_my_engagement_status()["engagements"]] == ["awaiting_documents"]
     assert tb.get_my_missing_documents() == {"documents": [{"tax_year": 2025, "document_name": "1099-B"}]}
@@ -166,11 +167,26 @@ def test_spouses_each_see_only_their_own_data(new_call, db):
 def test_verified_call_cannot_switch_to_another_client(new_call, db):
     _, fx = db
     s, t = new_call(SPOUSE_A["phone"])
-    t.verify_caller(dob=SPOUSE_A["dob"].isoformat())
-    r = t.verify_caller(dob=SPOUSE_B["dob"].isoformat())
+    assert t.verify_caller(last4=SPOUSE_A["last4"], dob=SPOUSE_A["dob"].isoformat()) == {"verified": True}
+    r = t.verify_caller(last4=SPOUSE_B["last4"], dob=SPOUSE_B["dob"].isoformat())
     assert r["verified"] is True and "note" in r
     assert s.verified_client_id == fx["clients"]["a"]
     assert t.get_my_missing_documents()["documents"][0]["document_name"] == "1098 mortgage interest"
+
+
+@pytest.mark.parametrize("who", [SPOUSE_A, SPOUSE_B])
+def test_shared_phone_needs_both_factors(new_call, who):
+    """Security review F2: one factor is not enough when a phone is shared."""
+    s, t = new_call(who["phone"])
+    assert t.verify_caller(dob=who["dob"].isoformat()) == VERIFY_FAILED
+    s, t = new_call(who["phone"])
+    assert t.verify_caller(last4=who["last4"]) == VERIFY_FAILED
+    assert not s.is_verified
+
+
+def test_single_client_phone_still_accepts_one_factor(new_call):
+    _, t = new_call(SOLO["phone"])
+    assert t.verify_caller(dob=SOLO["dob"].isoformat()) == {"verified": True}
 
 
 def test_two_failures_then_correct_answer_still_fails(new_call):
@@ -358,3 +374,100 @@ def test_locked_reply_is_byte_identical_to_normal_failure(new_call):
     _, t = new_call(SOLO["phone"])
     locked = t.verify_caller(last4=SOLO["last4"])
     assert b(locked) == b(normal)
+
+
+# --------------------------------------------- security review regressions
+def test_session_identity_is_fixed_after_open(new_call):
+    """F4: the caller ID anchor cannot be swapped mid-call."""
+    s, _ = new_call(UNKNOWN_PHONE)
+    for attr, val in (("caller_number", SOLO["phone"]), ("firm_id", 99), ("call_id", "x")):
+        with pytest.raises(AttributeError):
+            setattr(s, attr, val)
+    assert s.caller_number == UNKNOWN_PHONE
+
+
+def test_parallel_calls_cannot_bypass_the_lockout(test_db, db, clock):
+    """F1: N simultaneous calls must not each get to test an answer once the
+    5th failure is reached. Only one attempt may run a real check."""
+    import threading
+
+    from verity.db import connect_agent
+
+    _, fx = db
+    _fail_raw = []
+    with connect_agent(test_db, autocommit=True) as c:
+        for _ in range(4):
+            s = CallSession.open(c, fx["firm"], SOLO["phone"], clock)
+            _fail_raw.append(Tools(c, s, clock).verify_caller(last4="0000"))
+    n = 8
+    barrier = threading.Barrier(n)
+    results = []
+
+    def attempt():
+        with connect_agent(test_db, autocommit=True) as c:
+            s = CallSession.open(c, fx["firm"], SOLO["phone"], clock)
+            t = Tools(c, s, clock)
+            barrier.wait()
+            results.append(t.verify_caller(last4="0001"))
+
+    threads = [threading.Thread(target=attempt) for _ in range(n)]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join()
+    assert len(results) == n and all(r == VERIFY_FAILED for r in results)
+    conn, _ = db
+    reasons = [r[0] for r in conn.execute(
+        "SELECT result_summary FROM audit_events WHERE event_type = 'verify_failed' ORDER BY id").fetchall()]
+    checked = [r for r in reasons[4:] if r != "failed:locked"]
+    assert len(checked) == 1, reasons
+
+
+@pytest.mark.parametrize("text", [
+    "ssn ends 4, 3, 2, 1", "last four 4.3.2.1", "it's four three two one", "born May 17th",
+    "born the 17th of May", "born on may 17", "dob 5/17/80", "nineteen eighty", "oh oh four two",
+])
+def test_scrub_removes_spoken_numbers_and_dates(text):
+    """F3: digits with separators, number words and month dates are redacted."""
+    from verity.tools import scrub_text
+
+    out = scrub_text(text)
+    assert "[redacted]" in out
+    for frag in ("4321", "4, 3", "4.3", "four three", "17", "nineteen", "oh oh"):
+        assert frag not in out.lower()
+
+
+def test_scrub_keeps_ordinary_text():
+    from verity.tools import scrub_text
+
+    assert scrub_text("Do you do payroll?") == "Do you do payroll?"
+    assert scrub_text("one question about my return") == "one question about my return"
+
+
+def test_callbacks_per_call_are_capped(new_call, db):
+    """F6: one call cannot flood the staff callback queue."""
+    conn, _ = db
+    _, t = new_call(UNKNOWN_PHONE)
+    replies = [t.request_callback(f"r{i}") for i in range(5)]
+    assert len({b(r) for r in replies}) == 1
+    assert conn.execute("SELECT count(*) FROM callbacks").fetchone()[0] == 2
+
+
+def test_agent_db_role_cannot_change_client_data_or_audit(db, new_call):
+    """F7: tools run as the restricted verity_agent role (see conftest)."""
+    import psycopg
+
+    conn, _ = db
+    assert conn.execute("SELECT current_user").fetchone()[0] == "verity_agent"
+    _, t = new_call(SOLO["phone"])
+    t.verify_caller(last4=SOLO["last4"])
+    for stmt in ("UPDATE clients SET full_name = 'x'",
+                 "DELETE FROM engagements",
+                 "INSERT INTO faq_entries (firm_id, question, approved_answer) VALUES (1, 'q', 'a')",
+                 "UPDATE audit_events SET blocked = true",
+                 "DELETE FROM audit_events",
+                 "UPDATE call_logs SET caller_number = '+10000000000'",
+                 "DELETE FROM callbacks",
+                 "TRUNCATE audit_events"):
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute(stmt)

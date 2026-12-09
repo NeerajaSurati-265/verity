@@ -14,7 +14,8 @@ import pytest
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
-from verity.db import PROJECT_ROOT, connect, conninfo, load_dotenv
+from scripts.db_reset import apply_schema
+from verity.db import connect, connect_agent, conninfo, load_dotenv
 
 TEST_PEPPER = "t" * 64
 TZ = ZoneInfo("America/New_York")
@@ -63,9 +64,7 @@ def test_db() -> str:
         if not exists:
             admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
     with connect(name) as conn:
-        conn.execute("DROP SCHEMA IF EXISTS public CASCADE")
-        conn.execute("CREATE SCHEMA public")
-        conn.execute((PROJECT_ROOT / "db" / "schema.sql").read_text())
+        apply_schema(conn)
     return name
 
 
@@ -132,8 +131,11 @@ def _load_fixtures(conn: psycopg.Connection) -> dict:
 
 @pytest.fixture
 def db(test_db):
-    with psycopg.connect(conninfo(test_db), autocommit=True) as conn:
-        fx = _load_fixtures(conn)
+    """Fixtures are loaded as the admin user; the test then gets a connection
+    restricted to the verity_agent role, like the real agent runtime."""
+    with psycopg.connect(conninfo(test_db), autocommit=True) as admin:
+        fx = _load_fixtures(admin)
+    with connect_agent(test_db, autocommit=True) as conn:
         yield conn, fx
 
 

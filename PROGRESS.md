@@ -40,13 +40,19 @@ Environment notes:
 - [x] 0 Plan written to docs/PLAN.md (see git log)
 - [x] 1.2 Seed data (48923c1)
 - [x] 1.3 Session and tool layer (+ lockout across calls) (5d7be49)
-- [x] 1.4 Tests for the tool layer, README setup (hash recorded in next commit)
+- [x] 1.4 Tests for the tool layer, README setup (a00c418)
   - 54 tests pass (`make test`). Mutation check: each of these, applied alone,
     made a test fail: client_id param on a tool; failure reason in the reply;
     lockout disabled; general-only disabled; verified callback sent to caller ID;
     raw last 4 in audit args; client table read while unverified.
-- [ ] 1.5 Hostile review in docs/security-review.md, plus fixes (NEXT)
-- [ ] 2.1 LLM provider (Ollama)
+- [x] 1.5 Hostile review in docs/security-review.md, plus fixes (hash recorded in next commit)
+  - Self-review by the building agent, NOT independent (stated in the doc).
+  - 7 findings fixed (F1 lockout race, F2 shared-phone needs both factors,
+    F3 scrubbing, F4 write-once identity, F5 timing, F6 callback cap,
+    F7 verity_agent DB role). 71 tests pass; each new fix's test was
+    checked to fail without the fix.
+  - Carried into phase 2: C1 strict tool dispatcher, C2 exceptions -> generic reply.
+- [ ] 2.1 LLM provider (Ollama) (NEXT)
 - [ ] 2.2 Output guard + mentioned-name extraction
 - [ ] 2.3 Agent, classifier, probing detection, chat CLI
 - [ ] 2.4 Held-out evals (committed before tuning)

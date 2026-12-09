@@ -350,7 +350,7 @@ def _write_demo_callers(data: dict, client_ids: list[int]) -> None:
         return REFERENCE_NOW - e["status_updated_at"] > timedelta(days=7)
 
     picks: list[tuple[int, str]] = [
-        (0, "spouse A (shares a phone with spouse B: verify with your own DOB or last 4)"),
+        (0, "spouse A (shares a phone with spouse B: give BOTH your last 4 and DOB)"),
         (1, "spouse B (shares a phone with spouse A)"),
     ]
     wanted = [
