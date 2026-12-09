@@ -38,9 +38,9 @@ Environment notes:
 
 - [x] 1.1 Skeleton, schema, db reset (0e308c9)
 - [x] 0 Plan written to docs/PLAN.md (see git log)
-- [x] 1.2 Seed data (hash recorded in next commit; see git log "Step 1.2")
-- [ ] 1.3 Session and tool layer (+ lockout across calls) (NEXT)
-- [ ] 1.4 Tests for the tool layer, README setup
+- [x] 1.2 Seed data (48923c1)
+- [x] 1.3 Session and tool layer (+ lockout across calls) (hash recorded in next commit)
+- [ ] 1.4 Tests for the tool layer, README setup (IN PROGRESS)
 - [ ] 1.5 Hostile review in docs/security-review.md, plus fixes
 - [ ] 2.1 LLM provider (Ollama)
 - [ ] 2.2 Output guard + mentioned-name extraction

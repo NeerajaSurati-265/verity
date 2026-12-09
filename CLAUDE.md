@@ -232,6 +232,11 @@ Target: ~150 scripted test conversations (text-level first, then a subset run as
 | 2026-12-09 | SSN last 4 stored as HMAC-SHA256 keyed with `SSN_PEPPER` (env var, never in the DB); checked with `hmac.compare_digest` (`verity/security.py`) | A plain hash of 4 digits has only 10,000 values and is cracked instantly; the pepper outside the DB is the real protection |
 | 2026-12-09 | Seed data uses a fixed reference "now" (2026-03-10 14:00 America/New_York, mid tax season) and a fixed random seed | Identical data on every run; stale-data cases (~20% of engagements older than 7 days) stay stale relative to that clock |
 | 2026-12-09 | Seed phones use the fictional 555-0100..0199 block; emails use example.com/.net/.org | Synthetic data can never reach a real person |
+| 2026-12-09 | Lockout across calls (R3): 5 `verify_failed` audit events for one caller number (per firm) within 24 h lock verification for that number; locked attempts get the normal failure reply | Stops guessing last 4 / DOB over many short calls. Trade-off: someone spoofing a client's caller ID can lock that client out for up to 24 h; mitigated by callbacks and staff handoff, and a future staff "clear lock" action |
+| 2026-12-09 | `verify_caller`: if both last 4 and DOB are given, both must match; the failure reason (no_match / ambiguous / locked / general_only) is written only to `audit_events.result_summary`, never returned | Stricter check; the caller-facing response stays byte-identical |
+| 2026-12-09 | Once a call is verified it stays bound to that client; a second `verify_caller` returns a fixed "already verified" note and does not switch clients | One identity per call keeps the scoping simple; a spouse on the same phone calls separately or asks for a callback |
+| 2026-12-09 | Tools take an injected clock (`now_fn`); free-text tool args (`search_faq` query, callback reason) are cut to 300 chars and digit runs are replaced with `[redacted]` in audit rows and callback reasons | Frozen-clock tests; SSN or DOB fragments a caller speaks never land in logs |
+| 2026-12-09 | `transfer_to_human` never returns the staff transfer number to the LLM; `get_general_deadlines` returns only deadlines on or after today (firm timezone) | Minimum data to the model; no stale deadlines read out |
 
 ---
 
