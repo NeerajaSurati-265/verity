@@ -155,6 +155,16 @@ Environment notes:
     4. Commit and push the full baseline report before changing anything.
   - Iteration plan: after the baseline, fix failing categories using `--category X` runs only,
     then exactly ONE more full run at the end. Never tune on evals/holdout/.
+- [x] D Twilio adapter, protocol-tested locally (commit "Step D"); no account, nothing signed up for
+  - tests/test_voice.py::test_twilio_media_stream_protocol_end_to_end plays the Media Streams protocol
+    (connected, start with customParameters.caller, base64 mu-law media frames: 1 s tone then 1 s
+    silence, stop) against /ws/twilio with fake STT/TTS/LLM; checks reply frames are 8 kHz mu-law,
+    <= 160 bytes each, the disclosure and the answer were spoken, and call_logs has the call with a summary.
+  - Bug found and fixed: /ws/twilio never closed its side after "stop", so the stream hung (the test
+    hangs without the fix; checked with a 30 s timeout).
+  - Status everywhere: "protocol-tested locally with a simulated stream; not tested against real
+    Twilio". A real test still needs a Twilio account + number, a public HTTPS/WSS URL (tunnel), and
+    X-Twilio-Signature validation (not built).
 - [ ] 3.x Voice (code committed early, at the user's request, so the laptop is not the only copy)
   - Tested with fakes (tests/test_voice.py): mu-law codec (byte-identical to CPython audioop),
     resampling, WAV, endpointer, pipeline through the agent + guard, handoff logging,

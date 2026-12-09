@@ -117,11 +117,12 @@ async def ws_voice(ws: WebSocket):
         conn.close()
 
 
-# ---------------------------------------------------------------- Twilio (UNTESTED)
+# ------------------------------------- Twilio (simulated-stream test only; never run against real Twilio)
 @app.post("/twilio/voice")
 async def twilio_voice(request: Request):
-    """UNTESTED. Voice webhook: answer with a media stream. A real deployment
-    must validate X-Twilio-Signature before trusting any field."""
+    """Voice webhook: answer with a media stream. Not tested against real
+    Twilio. A real deployment must validate X-Twilio-Signature before
+    trusting any field."""
     from verity.voice.twilio_adapter import twiml_connect
 
     form = await request.form()
@@ -132,7 +133,8 @@ async def twilio_voice(request: Request):
 
 @app.websocket("/ws/twilio")
 async def ws_twilio(ws: WebSocket):
-    """UNTESTED: needs a Twilio account. See verity/voice/twilio_adapter.py."""
+    """Twilio Media Streams. Protocol-tested locally with a simulated stream;
+    not tested against real Twilio. See verity/voice/twilio_adapter.py."""
     from verity.voice.pipeline import VoicePipeline
     from verity.voice.twilio_adapter import (Endpointer, media_message, pcm_to_twilio_payloads,
                                              twilio_payload_to_pcm16k)
@@ -171,6 +173,12 @@ async def ws_twilio(ws: WebSocket):
         if pipe is not None:
             await run_in_threadpool(pipe.agent.close)
         conn.close()
+        # Close our side after Twilio's "stop" (or a hang-up by the agent);
+        # without this the stream stayed open (found by the simulated-stream test).
+        try:
+            await ws.close()
+        except Exception:
+            pass
 
 
 def _mount_dashboard() -> None:

@@ -176,3 +176,59 @@ def test_browser_websocket_text_turn(db, monkeypatch, test_db):
         ended = ws.receive_json()
         assert ended["type"] == "ended" and "Unverified caller" in ended["summary"]
     assert client.get("/voice").status_code == 200
+
+
+# ---------------------------------------------------------------- Twilio Media Streams (simulated)
+def _twilio_frames(pcm16k: bytes) -> list[str]:
+    """Caller audio as Twilio sends it: 8 kHz mu-law, 20 ms base64 frames."""
+    return pcm_to_twilio_payloads(pcm16k, 16000)
+
+
+def test_twilio_media_stream_protocol_end_to_end(db, monkeypatch, test_db):
+    """Plays the Twilio Media Streams protocol against /ws/twilio: connected,
+    start, mu-law media (speech then silence), stop. Protocol-tested locally
+    with a simulated stream; not tested against real Twilio."""
+    from fastapi.testclient import TestClient
+    from starlette.websockets import WebSocketDisconnect
+
+    import verity.app as appmod
+    from verity.db import connect_agent
+
+    stt, tts = FakeSTT(["what are your hours"]), FakeTTS()
+    monkeypatch.setattr(appmod, "voice_models", lambda: (stt, tts))
+    monkeypatch.setattr(appmod, "OllamaProvider", lambda: FakeProvider(["We're open 9 to 5 on weekdays."]))
+    monkeypatch.setattr(appmod, "connect_agent", lambda **kw: connect_agent(test_db, **kw))
+    sid = "MZ0000000000000000000000000000test"
+    caller_audio = _twilio_frames(tone(1.0)) + _twilio_frames(b"\x00\x00" * 16000)   # 1 s speech, 1 s silence
+    received: list[dict] = []
+    client = TestClient(appmod.app)
+    with client.websocket_connect("/ws/twilio") as ws:
+        ws.send_text(json.dumps({"event": "connected", "protocol": "Call", "version": "1.0.0"}))
+        ws.send_text(json.dumps({"event": "start", "sequenceNumber": "1", "streamSid": sid,
+                                 "start": {"streamSid": sid, "callSid": "CAtest", "accountSid": "ACtest",
+                                           "tracks": ["inbound"],
+                                           "mediaFormat": {"encoding": "audio/x-mulaw", "sampleRate": 8000,
+                                                           "channels": 1},
+                                           "customParameters": {"caller": UNKNOWN_PHONE}}}))
+        for i, payload in enumerate(caller_audio):
+            ws.send_text(json.dumps({"event": "media", "sequenceNumber": str(i + 2), "streamSid": sid,
+                                     "media": {"track": "inbound", "chunk": str(i + 1),
+                                               "timestamp": str(i * 20), "payload": payload}}))
+        ws.send_text(json.dumps({"event": "stop", "streamSid": sid, "stop": {"callSid": "CAtest"}}))
+        try:
+            while True:
+                received.append(json.loads(ws.receive_text()))
+        except WebSocketDisconnect:
+            pass
+    # Replies come back as valid Twilio media frames: 8 kHz mu-law, <= 20 ms each.
+    assert received and all(m["event"] == "media" and m["streamSid"] == sid for m in received)
+    raw = [base64.b64decode(m["media"]["payload"]) for m in received]
+    assert all(0 < len(r) <= 160 for r in raw)
+    pcm = b"".join(ulaw_decode(r) for r in raw)
+    assert len(pcm) == 2 * sum(len(r) for r in raw)          # one 16-bit sample per mu-law byte
+    # Greeting (disclosure) and the answer were both spoken.
+    assert "automated assistant" in tts.spoken[0] and tts.spoken[1] == "We're open 9 to 5 on weekdays."
+    # The call is logged, with a summary, under the caller's number.
+    row = db[0].execute("SELECT caller_number, ended_at IS NOT NULL, summary FROM call_logs"
+                        " ORDER BY started_at DESC LIMIT 1").fetchone()
+    assert row[0] == UNKNOWN_PHONE and row[1] and "Unverified caller" in row[2]

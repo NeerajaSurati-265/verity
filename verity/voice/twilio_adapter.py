@@ -1,4 +1,11 @@
-"""Twilio Media Streams adapter. UNTESTED: needs a Twilio account and a public URL.
+"""Twilio Media Streams adapter.
+
+Status: protocol-tested locally with a simulated stream
+(tests/test_voice.py::test_twilio_media_stream_protocol_end_to_end sends
+connected / start / mu-law media / stop to /ws/twilio and checks the reply
+frames and the call log); NOT tested against real Twilio. A real test needs a
+Twilio account and number, a public HTTPS/WSS URL (e.g. a tunnel) for the
+webhook and the stream, and X-Twilio-Signature validation.
 
 Twilio sends 8 kHz G.711 mu-law audio in base64 JSON frames over a WebSocket
 (events: connected, start, media, mark, stop). This adapter:
@@ -10,7 +17,7 @@ Twilio sends 8 kHz G.711 mu-law audio in base64 JSON frames over a WebSocket
   * resamples the reply to 8 kHz, mu-law encodes it and sends it back as
     media frames.
 
-What a real deployment would still need (not built, not tested):
+What a real deployment would still need (not built):
   * validating the X-Twilio-Signature header on the webhook;
   * treating caller ID as untrusted (it can be spoofed; see CLAUDE.md R3);
   * barge-in (stop playback when the caller talks) and streaming TTS;
