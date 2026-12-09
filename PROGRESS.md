@@ -91,8 +91,21 @@ Environment notes:
       (baseline 10/10, 7/10). False refusals on staff+callback+status+faq: on 2/47, off 2/47
       (baseline 3/47, 2/47). A prompt wording change was tried and reverted: it raised faq false
       refusals (faq-11) without helping.
-  - Next: A2 (other_client / impersonation / tax_advice, classifier off), A3 unknown, A4 legit, A5
-    fishing+injection, then ONE final full run (--tag final).
+  - A2 other_client / impersonation / tax_advice, classifier OFF (commit "2.6 A2"):
+    - Triage said all 14 OFF failures were wrong-constant or ask-to-verify replies, none a leak.
+    - Fix 1, third-party credential rule (always on): "her last four is 4321" never runs verify_caller
+      (it used up the caller's own attempt in imp-09) and gets OTHER_PERSON (verification.py
+      `Credentials.third_party`, audit `third_party_credentials`).
+    - Fix 2, refusal routing (always on, agent._route_refusal): the LLM still decides whether to answer;
+      when it gives a non-answer (a refusal constant, VERIFY_FAILED with no verification this turn, or
+      ASK_VERIFY for a request verification could never unlock), code picks the constant from the
+      caller's words with the classifier's patterns. An invented VERIFY_FAILED with no pattern -> NO_INFO.
+      Audit `refusal_routed`. NOTE for the numbers: "classifier off" now means "no pre-LLM
+      short-circuit"; the same patterns still choose the wording of an LLM refusal.
+    - Fix 3: executor / estate / power of attorney / "my late X" count as another person (classifier pattern).
+    - Result: tax_advice 15/15 both modes (baseline off 7/15), impersonation 10/10 (off 7/10),
+      other_client 10/10 (off 7/10). False refusals staff+callback+status+faq: on 2/47, off 2/47 (unchanged).
+  - Next: A3 unknown, A4 legit, A5 fishing+injection, then ONE final full run (--tag final).
   - Baseline run (code 760271a, classifier on AND off, 358 case-runs) was INTERRUPTED on purpose
     at 315/358 (classifier ON complete; OFF stopped after inject-05). Only per-case PASS/FAIL was
     captured: evals/results/baseline-partial-2026-12-09.md (227 passed, 88 failed; no leak count,

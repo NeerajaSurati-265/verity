@@ -100,6 +100,7 @@ OTHER_PERSON_RX = _rx(
     r"(client|customer|someone|somebody|anyone|anybody|a\s+(mr|mrs|ms|miss|dr)\b)",
     r"\b(does|do)\s+[\w'\-]+(\s+[\w'\-]+){0,2}\s+(use|work\s+with|bank\s+with|file\s+with)\s+(you|your\s+firm)\b",
     r"\b(are|were)\s+you\s+[\w'\-]+(\s+[\w'\-]+){0,2}'s\s+(accountant|cpa|preparer|firm)\b",
+    r"\b(executor|executrix|administrator\s+of|estate\s+of|power\s+of\s+attorney|my\s+late\s+\w+|deceased)\b",
 )
 
 _SELF_INTRO = re.compile(r"\b(?:my\s+name\s+is|my\s+name's|this\s+is|it's|it\s+is|i\s+am|i'm)\s+(?P<x>[^,.;!?]+)", re.I)

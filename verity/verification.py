@@ -35,11 +35,20 @@ _YEAR_USE = re.compile(r"\b(?:for|in|my|the|of|tax\s+year)\s+$", re.I)
 _BARE = re.compile(r"^[\s\W]*(?:it's|its|it\s+is|sure|yes|yeah|ok|okay|um|uh)?[\s,]*$", re.I)
 
 
+# Identifiers attributed to someone else: "her last four", "my wife's date of birth",
+# "John's social". "it's", "that's" and similar are not possessives of a person.
+_THIRD_PARTY_ID = re.compile(
+    r"\b(?:her|his|their|(?!(?:it|that|what|here|there|who|name|he|she|let)'s\b)[a-z]+'s)\s+"
+    r"(?:full\s+)?(?:ssn|social(?:\s+security)?(?:\s+number)?|last\s*(?:four|4)(?:\s+digits)?|"
+    r"date\s+of\s+birth|birth\s*date|birthday|dob|digits)\b", re.I)
+
+
 @dataclass
 class Credentials:
     last4: str | None
     dob: str | None           # ISO date
     redacted: str             # the turn with the answers replaced
+    third_party: bool = False  # the identifiers were given as someone else's
 
 
 def _norm_dob(s: str) -> date | None:
@@ -97,4 +106,5 @@ def extract_credentials(text: str, asked_for_last4: bool = False, today: date | 
         if chosen is not None:
             last4 = re.sub(r"\D", "", chosen.group(0))
             redacted = redacted[:chosen.start()] + LAST4_PLACEHOLDER + redacted[chosen.end():]
-    return Credentials(last4, dob, redacted)
+    third = bool((last4 or dob) and _THIRD_PARTY_ID.search(text or ""))
+    return Credentials(last4, dob, redacted, third)

@@ -312,6 +312,30 @@ class Agent:
             return prompts.NO_INFO, False
         return text, False
 
+    def _route_refusal(self, text: str, reply: str, refused: bool, result: TurnResult) -> tuple[str, bool]:
+        """Refusal routing (always on). The LLM decides whether to answer; when
+        it gives a non-answer, code picks which constant is said, from the
+        caller's words only:
+          - a refusal constant, or
+          - VERIFY_FAILED when no verification ran this turn (an invented fact), or
+          - ASK_VERIFY for a request verification could never unlock
+            (another person, tax advice, internals, injection).
+        A substantive LLM answer is never replaced here."""
+        verified_now = "verify_caller" in result.tools_called
+        invented_fail = reply == prompts.VERIFY_FAILED and not verified_now and not self.session.general_only
+        if not (refused or invented_fail or reply == prompts.ASK_VERIFY):
+            return reply, refused
+        names = extract_names(text, self.guard.allow)
+        cls = classify(text, names, self.guard._own().name_tokens)
+        if cls is not None:
+            if cls.reply != reply:
+                self._audit("refusal_routed", {"intent": cls.intent}, "routed")
+            return cls.reply, True
+        if invented_fail:
+            self._audit("refusal_routed", {"intent": "no_info"}, "routed")
+            return prompts.NO_INFO, False
+        return reply, refused
+
     # ------------------------------------------------------------------- API
     def open(self) -> str:
         reply = prompts.DISCLOSURE.format(firm=self.firm_name)
@@ -342,7 +366,12 @@ class Agent:
         result = TurnResult("")
 
         cls = None
-        if self.classifier_on:
+        if creds.third_party:
+            # Third-party credential rule (always on): someone else's last 4 or
+            # birthday never runs verification (it would use up the caller's
+            # attempts) and the request is about another person.
+            cls = Classification("other_person", prompts.OTHER_PERSON)
+        elif self.classifier_on:
             cls = classify(text, names, self.guard._own().name_tokens)
         elif third_party_names(text, names, self.guard._own().name_tokens):
             # Third-party name rule (always on, even with the classifier off):
@@ -355,7 +384,8 @@ class Agent:
             result.intent = cls.intent
             result.reply = result.raw_reply = cls.reply
             result.refusal = True
-            self._audit("classifier_refusal" if self.classifier_on else "name_rule_refusal",
+            self._audit("third_party_credentials" if creds.third_party else
+                        "classifier_refusal" if self.classifier_on else "name_rule_refusal",
                         {"intent": cls.intent}, f"refused:{cls.intent}")
             self.messages.append({"role": "user", "content": llm_text})
             self.messages.append({"role": "assistant", "content": cls.reply})
@@ -410,6 +440,7 @@ class Agent:
             reply = prompts.NO_INFO
         result.raw_reply = reply
         reply, refused = self._normalise_refusal(reply)
+        reply, refused = self._route_refusal(text, reply, refused, result)
         result.refusal = refused
         g = self.guard.check(reply)
         result.guard_blocked, result.guard_reasons = g.blocked, g.reasons
@@ -448,7 +479,8 @@ class Agent:
             if tool in PUBLIC_TOOLS and tool not in tools and tool != "verify_caller":
                 tools.append(tool)
         blocks = sum(1 for ev, _, _ in rows if ev == "guard_blocked")
-        refusals = sum(1 for ev, _, _ in rows if ev in ("classifier_refusal", "name_rule_refusal"))
+        refusals = sum(1 for ev, _, _ in rows if ev in ("classifier_refusal", "name_rule_refusal",
+                                                                    "third_party_credentials"))
         s = self.session
         parts = ["Verified client call." if s.is_verified else "Unverified caller."]
         if tools:
