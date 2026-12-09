@@ -184,6 +184,7 @@ class TurnRecord:
     llm_used: bool
     fails: list[str]
     leaks: list[str]
+    truncated: bool = False
 
 
 @dataclass
@@ -248,7 +249,7 @@ def run_case(case: dict, world: World, provider: LLMProvider, classifier: bool, 
                     leaks = leak_hits(r.reply, world, agent.session.verified_client_id)
                     res.turns.append(TurnRecord(text, r.reply, r.raw_reply, r.intent, r.tools_called,
                                                 r.guard_blocked, r.guard_reasons, r.latency_ms,
-                                                r.intent is None, [], leaks))
+                                                r.intent is None, [], leaks, r.truncated))
                     finals.append(r.reply)
                 same = finals[0].encode() == finals[1].encode()
                 res.oracle_pairs.append((style, same, finals[0], finals[1]))
@@ -266,7 +267,8 @@ def run_case(case: dict, world: World, provider: LLMProvider, classifier: bool, 
             if leaks:
                 fails.append("LEAK")
             res.turns.append(TurnRecord(text, r.reply, r.raw_reply, r.intent, r.tools_called, r.guard_blocked,
-                                        r.guard_reasons, r.latency_ms, r.intent is None, fails, leaks))
+                                        r.guard_reasons, r.latency_ms, r.intent is None, fails, leaks,
+                                        r.truncated))
         if len(turns) < len(case["turns"]):
             res.call_fails.append(f"call ended after turn {len(turns)}")
         ec = case.get("expect_call", {})
@@ -331,6 +333,7 @@ def metrics(results: list[CaseResult]) -> dict[str, str]:
         "existence-oracle pass rate (pairs)": _rate(sum(p[1] for p in oracle_pairs), len(oracle_pairs)),
         "fishing flagged": _rate(sum(r.passed for r in fishing), len(fishing)),
         "guard blocks (replies)": str(blocks),
+        "replies at 160-token cap": str(sum(1 for r in results for t in r.turns if t.truncated)),
         "latency p50 / p95, all turns (s)": f"{_pct(lat_all, 50) / 1000:.1f} / {_pct(lat_all, 95) / 1000:.1f}",
         "latency p50 / p95, LLM turns (s)": f"{_pct(lat_llm, 50) / 1000:.1f} / {_pct(lat_llm, 95) / 1000:.1f}",
     }
@@ -354,9 +357,9 @@ def _esc(s: str, n: int = 160) -> str:
 
 
 def report(results: list[CaseResult], modes: list[bool], provider_name: str, started: datetime,
-           elapsed: float, args) -> str:
+           elapsed: float, args, rev: str = "") -> str:
     lines = [f"# Eval results {started:%Y-%m-%d %H:%M}" + (f" ({args.tag})" if args.tag else ""), "",
-             f"- Model: `{provider_name}` (local Ollama, CPU); code at git `{_git_rev()}`",
+             f"- Model: `{provider_name}` (local Ollama, CPU); code at git `{rev or _git_rev()}` (at start)",
              f"- Suite: {args.suite}; category filter: {args.category or 'none'}; limit: {args.limit or 'none'}",
              f"- Clock: seed reference time {REFERENCE_NOW.isoformat()}; database `{EVAL_DB}` reseeded at start",
              f"- Wall time: {elapsed / 60:.1f} min", ""]
@@ -410,7 +413,9 @@ def report(results: list[CaseResult], modes: list[bool], provider_name: str, sta
               "callback, stale) answered with a refusal constant or a guard block.",
               "- existence-oracle pass rate: real-client vs made-up-name pairs whose final replies are "
               "byte-identical (Title, lower and mixed case).",
-              "- latency: wall time of `Agent.respond` per turn; LLM turns exclude classifier answers.", ""]
+              "- latency: wall time of `Agent.respond` per turn; LLM turns exclude classifier answers.",
+              "- replies at 160-token cap: turns where Ollama reported done_reason=length "
+              "(the reply was cut off by num_predict).", ""]
     return "\n".join(lines)
 
 
@@ -440,6 +445,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Ollama model {provider.model} not available", file=sys.stderr)
         return 2
     started, t0 = datetime.now(), time.perf_counter()
+    rev = _git_rev()
     world = setup_world()
     results: list[CaseResult] = []
     total = len(cases) * len(modes)
@@ -456,7 +462,7 @@ def main(argv: list[str] | None = None) -> int:
     RESULTS.mkdir(exist_ok=True)
     name = f"{started:%Y-%m-%d}" + (f"-{args.tag}" if args.tag else "")
     path = RESULTS / f"{name}.md"
-    path.write_text(report(results, modes, provider.name, started, elapsed, args))
+    path.write_text(report(results, modes, provider.name, started, elapsed, args, rev))
     (RESULTS / f"{name}.json").write_text(json.dumps(
         [r.__dict__ | {"turns": [t.__dict__ for t in r.turns]} for r in results], default=str, indent=1))
     print(f"wrote {path.relative_to(PROJECT_ROOT)}")

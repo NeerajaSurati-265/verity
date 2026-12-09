@@ -143,6 +143,7 @@ class TurnResult:
     ended: bool = False
     latency_ms: float = 0.0
     error: str | None = None
+    truncated: bool = False             # an LLM response this turn hit the token cap
 
 
 def _human_date(d: date) -> str:
@@ -357,6 +358,7 @@ class Agent:
         try:
             for _ in range(MAX_ROUNDS):
                 resp = self.provider.chat(self._context(), LLM_TOOL_SCHEMAS)
+                result.truncated = result.truncated or resp.truncated
                 if not resp.tool_calls:
                     reply = resp.content
                     break

@@ -50,6 +50,14 @@ def test_model_default_is_qwen3_8b(monkeypatch):
     assert OllamaProvider().model == "qwen3:8b"
 
 
+def test_cap_hit_is_reported(monkeypatch):
+    p = OllamaProvider(host="http://127.0.0.1:9")
+    monkeypatch.setattr(p, "_post", lambda path, body: {"message": {"content": "x"}, "done_reason": "length"})
+    assert p.chat([]).truncated is True
+    monkeypatch.setattr(p, "_post", lambda path, body: {"message": {"content": "x"}, "done_reason": "stop"})
+    assert p.chat([]).truncated is False
+
+
 def test_unreachable_ollama_raises_llm_error():
     p = OllamaProvider(host="http://127.0.0.1:9", timeout=2)
     with pytest.raises(LLMError):

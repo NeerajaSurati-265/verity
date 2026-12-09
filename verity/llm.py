@@ -41,6 +41,7 @@ class LLMResponse:
     content: str
     tool_calls: list[ToolCall] = field(default_factory=list)
     latency_ms: float = 0.0
+    truncated: bool = False          # generation stopped at the num_predict cap
 
     def as_message(self) -> dict:
         """The assistant message to append to the conversation history."""
@@ -143,7 +144,8 @@ class OllamaProvider:
         if "message" not in data:
             raise LLMError(f"Ollama returned no message: {str(data)[:200]}")
         content, calls = parse_message(data["message"])
-        return LLMResponse(content, calls, (time.perf_counter() - t0) * 1000)
+        return LLMResponse(content, calls, (time.perf_counter() - t0) * 1000,
+                           truncated=data.get("done_reason") == "length")
 
     def available(self) -> bool:
         try:
