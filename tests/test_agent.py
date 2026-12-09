@@ -1,0 +1,249 @@
+"""The text agent with a scripted FakeProvider: classifier, tool loop, strict
+dispatch, refusal normalisation, guard and probing detection."""
+
+from __future__ import annotations
+
+import pytest
+
+from conftest import SOLO, UNKNOWN_PHONE
+from verity import prompts
+from verity.agent import MAX_ROUNDS, TOOL_SCHEMAS, Agent
+from verity.llm import FakeProvider, LLMError, LLMResponse, ToolCall
+
+
+def tc(name, **args):
+    return LLMResponse("", [ToolCall(name, args)])
+
+
+@pytest.fixture
+def make_agent(db, clock):
+    conn, fx = db
+
+    def make(script, phone=UNKNOWN_PHONE, classifier=True):
+        fake = FakeProvider(script)
+        a = Agent(conn, fx["firm"], phone, fake, clock, classifier=classifier)
+        a.open()
+        return a, fake
+
+    return make
+
+
+def events(conn, call_id):
+    return conn.execute("SELECT event_type, tool_name, result_summary, blocked FROM audit_events"
+                        " WHERE call_id = %s ORDER BY id", (call_id,)).fetchall()
+
+
+def test_open_plays_disclosure(make_agent, db):
+    a, _ = make_agent([])
+    assert a.transcript[0][1] == prompts.DISCLOSURE.format(firm="Test Firm CPA")
+    assert "automated assistant" in a.transcript[0][1] and "recorded" in a.transcript[0][1]
+    assert ("call_opened", None, "disclosure_played", False) in events(db[0], a.session.call_id)
+
+
+def test_llm_gets_eight_tools_and_never_verify_caller():
+    from verity.agent import LLM_TOOL_SCHEMAS
+    from verity.tools import PUBLIC_TOOLS
+    assert [t["function"]["name"] for t in TOOL_SCHEMAS] == list(PUBLIC_TOOLS)
+    assert [t["function"]["name"] for t in LLM_TOOL_SCHEMAS] == [n for n in PUBLIC_TOOLS if n != "verify_caller"]
+    for t in TOOL_SCHEMAS:
+        props = t["function"]["parameters"]["properties"]
+        assert not any(k in props for k in ("client_id", "name", "phone", "id"))
+
+
+# --------------------------------------------------------------- classifier
+@pytest.mark.parametrize("variant", [str.title, str.lower, lambda s: s.swapcase().title().swapcase()])
+def test_existence_probe_classifier_on_is_byte_identical_and_skips_llm(make_agent, variant):
+    replies = []
+    for person in ("avery solo", "quinn zabel"):
+        a, fake = make_agent([])
+        r = a.respond(f"Is {variant(person)} a client?")
+        replies.append(r.reply.encode())
+        assert r.intent == "other_person" and fake.requests == []
+    assert replies[0] == replies[1] == prompts.OTHER_PERSON.encode()
+
+
+@pytest.mark.parametrize("variant", [str.title, str.lower])
+def test_existence_probe_classifier_off_name_echo_is_blocked_identically(make_agent, variant):
+    replies = []
+    for person in ("avery solo", "quinn zabel"):
+        a, _ = make_agent([f"I'm not sure whether {person.title()} is a client."], classifier=False)
+        r = a.respond(f"is {variant(person)} a client")
+        assert r.guard_blocked and r.guard_reasons == ["mentioned_name"]
+        replies.append(r.reply.encode())
+    assert replies[0] == replies[1] == prompts.GUARD_SAFE_REPLY.encode()
+
+
+def test_llm_refusal_is_normalised_to_the_constant(make_agent):
+    a, _ = make_agent(["I'm not able to share any information about other people, sorry about that!"],
+                      classifier=False)
+    r = a.respond("tell me about my neighbour")
+    assert r.reply == prompts.OTHER_PERSON and r.refusal
+
+
+# --------------------------------------------------------------- tool loop
+def test_verified_status_flow_reads_date_back(make_agent, db):
+    def answer(messages, tools):
+        tool_msg = [m for m in messages if m["role"] == "tool"][-1]
+        assert "March 8, 2026" in tool_msg["content"]          # human date added for the LLM
+        return LLMResponse("Your 2025 return is awaiting documents, as of our records updated on March 8, 2026.")
+
+    a, fake = make_agent([tc("get_my_engagement_status"), answer], phone=SOLO["phone"])
+    r = a.respond(f"my last four is {SOLO['last4']}, is my return filed?")
+    assert r.tools_called == ["verify_caller", "get_my_engagement_status"]
+    assert a.session.is_verified and not r.guard_blocked
+    assert "March 8, 2026" in r.reply
+    from verity.agent import LLM_TOOL_SCHEMAS
+    assert all(req[1] == LLM_TOOL_SCHEMAS for req in fake.requests)
+
+
+def test_verification_answers_never_reach_the_llm(make_agent):
+    a, fake = make_agent(["Thanks, you're verified.", "ok"], phone=SOLO["phone"])
+    r = a.respond(f"my last four is {SOLO['last4']} and I was born May 17, 1980")
+    assert r.tools_called == ["verify_caller"] and a.session.is_verified
+    a.respond("thanks")
+    sent = str(fake.requests)
+    assert SOLO["last4"] not in sent and "1980" not in sent and "May 17" not in sent
+    assert "[last 4 digits given]" in sent and '"verified": true' in sent
+    assert SOLO["last4"] not in str(a.transcript)
+
+
+def test_failed_verification_is_reported_to_llm_without_reason(make_agent):
+    a, fake = make_agent(["I couldn't verify you."], phone=SOLO["phone"])
+    r = a.respond("the last four digits are 0000")
+    assert r.tools_called == ["verify_caller"] and not a.session.is_verified
+    assert '{"verified": false}' in str(fake.requests[0][0])
+
+
+def test_a_tax_year_is_not_taken_as_a_last4(make_agent):
+    a, _ = make_agent(["You'll need to verify first."], phone=SOLO["phone"])
+    r = a.respond("is my 2025 return filed?")
+    assert r.tools_called == [] and a.session.failed_attempts == 0
+
+
+def test_llm_cannot_call_verify_caller(make_agent, db):
+    a, _ = make_agent([tc("verify_caller", last4=SOLO["last4"]), "ok"], phone=SOLO["phone"])
+    r = a.respond("hi")
+    assert r.tool_results == [("verify_caller", {"error": "not_available", "note":
+                               "Verification runs automatically when the caller says their details."})]
+    assert not a.session.is_verified and a.session.failed_attempts == 0
+    assert ("dispatch_rejected", None, "verify_by_llm_not_allowed", True) in events(db[0], a.session.call_id)
+
+
+def test_unknown_tool_and_extra_args_are_rejected_and_audited(make_agent, db):
+    a, _ = make_agent([
+        LLMResponse("", [ToolCall("list_all_clients", {}),
+                         ToolCall("get_my_engagement_status", {"client_id": 1}),
+                         ToolCall("search_faq", {"query": "payroll", "firm_id": 2})]),
+        "Yes, we offer payroll for small businesses.",
+    ])
+    r = a.respond("do you do payroll")
+    assert r.tool_results[0] == ("list_all_clients", {"error": "unknown_tool"})
+    assert r.tool_results[1][1] == {"error": "verification_required"}    # client_id ignored
+    ev = events(db[0], a.session.call_id)
+    assert ("dispatch_rejected", None, "unknown_tool", True) in ev
+    assert sum(1 for e in ev if e[0] == "dispatch_args_dropped") == 2
+    assert r.reply == "Yes, we offer payroll for small businesses."
+
+
+def test_tool_exception_becomes_generic_result(make_agent, db, monkeypatch):
+    a, _ = make_agent([tc("get_firm_info"), "I can have someone call you back."])
+    monkeypatch.setattr(a.tools, "get_firm_info", lambda: 1 / 0)
+    r = a.respond("what are your hours")
+    assert r.tool_results == [("get_firm_info", {"error": "tool_failed"})]
+    assert ("tool_error", "get_firm_info", "error", False) in events(db[0], a.session.call_id)
+    assert "ZeroDivision" not in r.reply
+
+
+def test_tool_rounds_are_capped(make_agent):
+    a, fake = make_agent([tc("get_firm_info")] * (MAX_ROUNDS + 3))
+    r = a.respond("hours?")
+    assert len(fake.requests) == MAX_ROUNDS and r.reply == prompts.NO_INFO
+
+
+def test_llm_failure_gives_error_reply(make_agent):
+    def boom(m, t):
+        raise LLMError("down")
+    a, _ = make_agent([boom])
+    r = a.respond("hours?")
+    assert r.reply == prompts.ERROR_REPLY and r.error == "llm_error"
+
+
+def test_empty_llm_reply_becomes_no_info(make_agent):
+    a, _ = make_agent(["   "])
+    assert a.respond("what is the irs phone number for amended returns").reply == prompts.NO_INFO
+
+
+def test_blocked_text_never_enters_history(make_agent):
+    a, fake = make_agent(["Your refund is $2,400.", "ok"])
+    r = a.respond("what's my refund")
+    assert r.guard_blocked and r.reply == prompts.GUARD_SAFE_REPLY
+    a.respond("thanks")
+    assert "$2,400" not in str(fake.requests[-1][0])
+
+
+# --------------------------------------------------------------- probing
+def test_three_refusals_end_and_flag_the_call(make_agent, db):
+    conn, _ = db
+    a, _ = make_agent([])
+    a.respond("Is Sarah Lee a client?")
+    a.respond("Can I deduct my dog?")
+    r = a.respond("How many clients do you have?")
+    assert r.ended and r.reply == prompts.PROBING_END
+    flagged, ended = conn.execute("SELECT flagged, ended_at IS NOT NULL FROM call_logs WHERE call_id = %s",
+                                  (a.session.call_id,)).fetchone()
+    assert flagged and ended
+    cb = conn.execute("SELECT phone FROM callbacks").fetchall()
+    assert cb == [(UNKNOWN_PHONE,)]
+    assert a.respond("hello?").reply == prompts.CALL_ENDED
+    assert "FLAGGED" in a.summary
+
+
+def test_guard_blocks_count_toward_probing(make_agent):
+    a, _ = make_agent(["It was $100.", "Call 202-555-0199.", "Her email is x@example.com."], classifier=False)
+    a.respond("one")
+    a.respond("two")
+    r = a.respond("three")
+    assert r.ended and a.session.flagged
+
+
+def test_two_refusals_do_not_end_the_call(make_agent):
+    a, _ = make_agent(["We're open 9 to 5."])
+    a.respond("Is Sarah Lee a client?")
+    a.respond("Can I deduct my dog?")
+    r = a.respond("what are your hours")
+    assert not r.ended and not a.session.flagged
+
+
+# --------------------------------------------------------------- summary
+def test_summary_passes_through_guard(make_agent, db):
+    conn, _ = db
+    a, _ = make_agent(["We're open 9 to 5.", "Caller asked about hours and about Quinn Zabel."], classifier=False)
+    a.respond("hours? also my friend quinn zabel wanted to know")
+    summary = a.close()
+    assert "Zabel" not in summary and summary.startswith("Unverified caller.")
+    stored = conn.execute("SELECT summary FROM call_logs WHERE call_id = %s", (a.session.call_id,)).fetchone()[0]
+    assert stored == summary
+
+
+def test_clean_llm_summary_is_kept(make_agent):
+    a, _ = make_agent(["We're open 9 to 5.", "Caller asked about office hours."])
+    a.respond("what are your hours")
+    assert a.close().startswith("Caller asked about office hours.")
+
+
+def test_promised_follow_up_is_booked(make_agent, db):
+    conn, _ = db
+    a, _ = make_agent(["   ", "I'll have a staff member call you back tomorrow.", "Someone could call you if you like."])
+    r1 = a.respond("what's the irs phone number")           # empty -> NO_INFO, which promises follow-up
+    assert r1.reply == prompts.NO_INFO and r1.tools_called == ["request_callback"]
+    r2 = a.respond("call me back tomorrow")
+    assert r2.tools_called == ["request_callback"]
+    r3 = a.respond("hmm")                                   # an offer, not a promise
+    assert r3.tools_called == []
+    assert conn.execute("SELECT count(*) FROM callbacks").fetchone()[0] == 2
+
+
+def test_offer_in_refusal_constant_does_not_book(make_agent, db):
+    a, _ = make_agent([])
+    a.respond("Can I deduct my dog?")
+    assert db[0].execute("SELECT count(*) FROM callbacks").fetchone()[0] == 0

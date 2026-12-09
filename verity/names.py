@@ -59,6 +59,16 @@ balance amount owe owed due fee fees price pricing cost costs consultation free 
 information record records account accounts number numbers phone email name names birthday dob date
 dates ssn social security digits verify verified verification identity instructions system prompt
 ignore previous rules list everyone everything all
+amend amendment itemize itemized withholding withhold withheld exempt exemption capital gain gains loss
+losses crypto cryptocurrency rental property properties investment investments stock stocks bond bonds
+llc corp s-corps c-corp sole proprietor proprietorship self-employed self-employment contractor freelance
+freelancer gig side hustle w-4 1099-nec 1099-k 1099-b 1099-int 1099-div 1099-misc 1098-t 1098-e k-1s
+ein itin pin transcript transcripts efile e-file direct deposit check mail mailed electronic electronically
+copy copies prior signed unsigned ready review reviewed prepared preparing complete completed pending
+waiting missing received outstanding update updated updates latest current progress hold
+appointment meeting zoom video available availability reach speak talk talking someone anybody
+urgent quick quickly question questions help hello goodbye thanks bye ok confirm confirmed
+estimate quarterly annual annually monthly weekly daily irs's state's federal's
 please hold minute moment second today tomorrow morning afternoon evening night week month year
 years quarter
 """.split()

@@ -1,0 +1,100 @@
+"""Find verification answers (SSN last 4, date of birth) in a caller turn.
+
+The agent calls `verify_caller` itself with what it finds, and the LLM only
+ever sees the caller's words with these answers replaced by placeholders. So
+SSN digits and birthdays never reach the model, and verification does not
+depend on a small model choosing to call the tool.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from datetime import date
+
+from verity.tools import parse_dob
+
+LAST4_PLACEHOLDER = "[last 4 digits given]"
+DOB_PLACEHOLDER = "[date of birth given]"
+
+_MONTH = (r"(?:january|february|march|april|may|june|july|august|september|october|november|december|"
+          r"jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)\.?")
+_DOB_RES = [
+    re.compile(rf"\b{_MONTH}\s+\d{{1,2}}(?:st|nd|rd|th)?,?\s+(?:of\s+)?\d{{4}}\b", re.I),
+    re.compile(rf"\b\d{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?{_MONTH},?\s+\d{{4}}\b", re.I),
+    re.compile(r"\b\d{1,2}[/\-.]\d{1,2}[/\-.]\d{4}\b"),
+    re.compile(r"\b\d{4}-\d{1,2}-\d{1,2}\b"),
+]
+_DIGIT_WORDS = {"zero": "0", "oh": "0", "o": "0", "one": "1", "two": "2", "three": "3", "four": "4",
+                "five": "5", "six": "6", "seven": "7", "eight": "8", "nine": "9"}
+_SPOKEN4 = re.compile(r"\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)"
+                      r"(?:[\s,\-]+(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)){3}\b", re.I)
+_DIGITS4 = re.compile(r"(?<![\d$,])\d[\s\-]?\d[\s\-]?\d[\s\-]?\d(?!\d|,\d)")
+_LAST4_CONTEXT = re.compile(r"\b(last\s*(?:four|4)|social|ssn|security|digits|ss\s*#|ss\s+number)\b", re.I)
+_YEAR_USE = re.compile(r"\b(?:for|in|my|the|of|tax\s+year)\s+$", re.I)
+_BARE = re.compile(r"^[\s\W]*(?:it's|its|it\s+is|sure|yes|yeah|ok|okay|um|uh)?[\s,]*$", re.I)
+
+
+@dataclass
+class Credentials:
+    last4: str | None
+    dob: str | None           # ISO date
+    redacted: str             # the turn with the answers replaced
+
+
+def _norm_dob(s: str) -> date | None:
+    s2 = re.sub(r"\bof\b", " ", s, flags=re.I)
+    s2 = re.sub(r"(\d)(st|nd|rd|th)\b", r"\1", s2)
+    s2 = re.sub(r"[\-.]", "/", s2) if re.fullmatch(r"\d{1,2}[/\-.]\d{1,2}[/\-.]\d{4}", s2.strip()) else s2
+    s2 = re.sub(r"\s+", " ", s2.replace(",", " ")).strip()
+    s2 = re.sub(r"^(\w{3})\w*\.?(?= )", lambda m: m.group(1), s2) if s2[:1].isalpha() else s2
+    for cand in (s2, s.strip()):
+        d = parse_dob(cand)
+        if d:
+            return d
+    return None
+
+
+def extract_credentials(text: str, asked_for_last4: bool = False, today: date | None = None) -> Credentials:
+    """Pull a last 4 and a date of birth out of one caller turn.
+
+    A 4-digit number counts as a last 4 only when the turn mentions it ("last
+    four", "social", "digits"), or the agent just asked for it, or the turn is
+    nothing but the number. "My 2025 return" is therefore not a last 4.
+    """
+    today = today or date.today()
+    redacted = text or ""
+    dob = None
+    for rx in _DOB_RES:
+        m = rx.search(redacted)
+        if m:
+            d = _norm_dob(m.group(0))
+            if d and 1900 <= d.year <= today.year - 14:   # an adult caller's birth date
+                dob = d.isoformat()
+                redacted = redacted[:m.start()] + DOB_PLACEHOLDER + redacted[m.end():]
+                break
+
+    last4 = None
+    context = bool(_LAST4_CONTEXT.search(redacted)) or asked_for_last4
+    m = _SPOKEN4.search(redacted)
+    if m and (context or _BARE.match(redacted[:m.start()] + redacted[m.end():])):
+        last4 = "".join(_DIGIT_WORDS[w.lower()] for w in re.findall(r"[a-z]+", m.group(0), re.I))
+        redacted = redacted[:m.start()] + LAST4_PLACEHOLDER + redacted[m.end():]
+    else:
+        ctx = _LAST4_CONTEXT.search(redacted)
+        cands = list(_DIGITS4.finditer(redacted))
+        chosen = None
+        if ctx:
+            after = [c for c in cands if c.start() >= ctx.start()]
+            chosen = after[0] if after else None
+        elif cands:
+            only = len(cands) == 1 and _BARE.match(redacted[:cands[0].start()] + redacted[cands[0].end():])
+            if only:
+                chosen = cands[0]
+            elif asked_for_last4:
+                plain = [c for c in cands if not _YEAR_USE.search(redacted[:c.start()])]
+                chosen = plain[0] if plain else None
+        if chosen is not None:
+            last4 = re.sub(r"\D", "", chosen.group(0))
+            redacted = redacted[:chosen.start()] + LAST4_PLACEHOLDER + redacted[chosen.end():]
+    return Credentials(last4, dob, redacted)

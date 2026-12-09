@@ -1,6 +1,6 @@
 PY ?= .venv/bin/python
 
-.PHONY: up down db-reset seed test psql
+.PHONY: up down db-reset seed test psql chat
 
 up:
 	docker compose up -d --wait
@@ -20,3 +20,8 @@ test:
 
 psql:
 	docker compose exec db sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
+
+# Chat with the text agent: make chat CALLER=+19735550126 [CLASSIFIER=off]
+CLASSIFIER ?= on
+chat:
+	PYTHONPATH= $(PY) -m verity.chat --caller $(CALLER) --classifier $(CLASSIFIER)

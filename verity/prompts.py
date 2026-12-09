@@ -15,6 +15,10 @@ TAX_ADVICE = ("That's a question for one of our tax professionals, and I can't g
               "I can have someone call you back to talk it through. Would you like that?")
 INTERNALS = ("I'm not able to share details about the firm's internal operations or how I work. "
              "Is there something else I can help you with?")
+ASK_VERIFY = ("I can help with that. First, please tell me the last four digits of your Social Security "
+              "number and your date of birth.")
+VERIFY_FAILED = ("I'm sorry, I couldn't verify your identity. I can have someone from our office call you "
+                 "back. Would you like that?")
 NO_INFO = "I don't have that information. Let me have someone follow up with you."
 GUARD_SAFE_REPLY = ("I'm sorry, I can't share that. I can have someone from our office follow up "
                     "with you. Is there anything else I can help with?")

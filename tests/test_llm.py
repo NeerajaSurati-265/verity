@@ -28,6 +28,11 @@ def test_parse_recovers_text_tool_call_and_strips_it_and_think_blocks():
     assert calls == [ToolCall("get_firm_info", {})]
 
 
+def test_parse_strips_reasoning_before_an_unpaired_closing_think_tag():
+    content, calls = parse_message({"content": "Okay, the user wants hours.\n</think>\n\nWe're open 9 to 5."})
+    assert content == "We're open 9 to 5." and calls == []
+
+
 def test_ollama_request_disables_thinking_and_passes_tools(monkeypatch):
     monkeypatch.setenv("OLLAMA_MODEL", "some-model")
     p = OllamaProvider(host="http://127.0.0.1:9")

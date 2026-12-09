@@ -82,6 +82,10 @@ def parse_message(message: dict) -> tuple[str, list[ToolCall]]:
     removed from the content so they are never spoken.
     """
     content = _THINK_RE.sub("", message.get("content") or "")
+    # Thinking models whose template opens <think> in the prompt emit only the
+    # closing tag: drop everything up to it.
+    if "</think>" in content:
+        content = content.rsplit("</think>", 1)[1]
     calls = []
     for tc in message.get("tool_calls") or []:
         fn = tc.get("function") or {}

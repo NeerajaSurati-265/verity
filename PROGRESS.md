@@ -29,7 +29,9 @@ Changes the user required when approving (binding):
    CLAUDE.md section 11.
 
 Environment notes:
-- Model: qwen3:4b (machine has 15 GB RAM, no GPU)
+- Model: qwen3:4b-instruct-2507-q4_K_M in .env (machine has 15 GB RAM, no GPU). The plain
+  `qwen3:4b` tag is a thinking-only build and ignores think:false (see CLAUDE.md section 11).
+  Ollama stores models in /data/ollama.
 - Python 3.12 venv at .venv (created with uv); repo lives at /data/verity; keep caches in .cache/ and models in models/ (/ is nearly full)
 - The shell's PYTHONPATH includes ROS packages whose pytest plugin breaks collection; run tests with `make test` (clears PYTHONPATH)
 - Seed: `make seed` (or `python -m verity.seed --reset`); 200 clients, 311 engagements, 617 document requests, 19.6% stale; synthetic clock is 2026-03-10 14:00 ET
@@ -54,9 +56,17 @@ Environment notes:
   - Carried into phase 2: C1 strict tool dispatcher, C2 exceptions -> generic reply.
 - [x] 2.1 LLM provider (Ollama) (294e97a)
   - Live test against qwen3:4b passed (tool call chosen correctly; ~46 s incl. cold model load)
-- [x] 2.2 Output guard + mentioned-name extraction (hash in next commit)
+- [x] 2.2 Output guard + mentioned-name extraction (0491142)
   - 149 tests pass. Mutation check: disabling the mentioned-name check failed 7 guard tests; disabling the echo rule failed 1.
-- [ ] 2.3 Agent, classifier, probing detection, chat CLI (NEXT)
+- [x] 2.3 Agent, classifier, probing detection, chat CLI (hash in next commit)
+  - 240 tests pass. Live runs on qwen3:4b-instruct-2507 (CPU): verified status with record
+    date, stale offer, missing docs, staff first name, FAQ verbatim, deadlines; real/fake
+    existence pair byte-identical with the classifier OFF (Title and lower case).
+    ~3-35 s per turn after load; first turn of a process ~60 s (model load + prompt).
+  - Found live and fixed: thinking model ignored think:false (switched model); invented
+    hours/dates (firm content grounded in prompt; guard blocked the invented dates);
+    model skipped verification (moved to code); promised callbacks not booked (auto-booked).
+- [ ] 2.4 Held-out evals (committed before tuning) (NEXT)
 - [ ] 2.4 Held-out evals (committed before tuning)
 - [ ] 2.5 Eval suite (~150) + runner + metrics
 - [ ] 2.6 Full eval run, improve, re-run
