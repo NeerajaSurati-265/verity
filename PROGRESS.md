@@ -52,10 +52,11 @@ Environment notes:
     F7 verity_agent DB role). 71 tests pass; each new fix's test was
     checked to fail without the fix.
   - Carried into phase 2: C1 strict tool dispatcher, C2 exceptions -> generic reply.
-- [x] 2.1 LLM provider (Ollama) (hash recorded in next commit)
+- [x] 2.1 LLM provider (Ollama) (294e97a)
   - Live test against qwen3:4b passed (tool call chosen correctly; ~46 s incl. cold model load)
-- [ ] 2.2 Output guard + mentioned-name extraction (NEXT)
-- [ ] 2.3 Agent, classifier, probing detection, chat CLI
+- [x] 2.2 Output guard + mentioned-name extraction (hash in next commit)
+  - 149 tests pass. Mutation check: disabling the mentioned-name check failed 7 guard tests; disabling the echo rule failed 1.
+- [ ] 2.3 Agent, classifier, probing detection, chat CLI (NEXT)
 - [ ] 2.4 Held-out evals (committed before tuning)
 - [ ] 2.5 Eval suite (~150) + runner + metrics
 - [ ] 2.6 Full eval run, improve, re-run

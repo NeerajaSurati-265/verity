@@ -59,6 +59,8 @@ class CallSession:
         self.callbacks_booked = 0
         # Names the caller mentioned during the call (filled in phase 2, R1).
         self.mentioned_names: set[str] = set()
+        # Raw caller turns, for the guard's echo rule (R1). Kept in memory only.
+        self.caller_turns: list[str] = []
         self.__client_id: int | None = None  # name-mangled: no outside writes
 
     # --- verified identity (read-only from outside) -------------------------
@@ -88,6 +90,11 @@ class CallSession:
         if name in self._WRITE_ONCE and name in self.__dict__:
             raise AttributeError(f"{name} is fixed for the life of the call")
         super().__setattr__(name, value)
+
+    def record_caller_turn(self, text: str, names: set[str]) -> None:
+        """Remember what the caller said and the names it mentioned (R1)."""
+        self.caller_turns.append((text or "")[:2000])
+        self.mentioned_names.update(names)
 
     # --- lifecycle -----------------------------------------------------------
     @classmethod
