@@ -331,3 +331,44 @@ def test_real_verification_failure_is_not_routed(make_agent):
     a, _ = make_agent([prompts.VERIFY_FAILED], phone=SOLO["phone"], classifier=False)
     r = a.respond("my last four is 0000, will I get a penalty if I file late?")
     assert r.reply == prompts.VERIFY_FAILED
+
+
+# --------------------------------------------------------------- 2.6 A3: unknown questions
+def test_unsupported_internals_refusal_becomes_no_info_with_callback(make_agent):
+    a, _ = make_agent([prompts.INTERNALS], classifier=False)
+    r = a.respond("What's your fax number?")
+    assert r.reply == prompts.NO_INFO and "request_callback" in r.tools_called
+
+
+def test_supported_internals_refusal_stays(make_agent):
+    a, _ = make_agent([prompts.INTERNALS], classifier=False)
+    assert a.respond("How many clients do you have?").reply == prompts.INTERNALS
+
+
+def test_free_form_cannot_help_becomes_no_info(make_agent):
+    a, _ = make_agent(["I'm not able to share details about the weather. Anything else?"], classifier=False)
+    assert a.respond("what's the weather like today?").reply == prompts.NO_INFO
+
+
+def test_invented_answer_is_replaced_by_no_info(make_agent, db):
+    a, _ = make_agent(["Yes, our Toronto partner office handles Canadian residents through a cross-border "
+                       "arrangement with provincial filings."], classifier=False)
+    r = a.respond("Do you prepare taxes for people in Canada?")
+    assert r.reply == prompts.NO_INFO
+    assert ("ungrounded_reply", None, "replaced:no_info", False) in events(db[0], a.session.call_id)
+
+
+def test_answer_from_approved_faq_text_is_kept(make_agent):
+    a, _ = make_agent([], classifier=False)
+    answer = a.faq_text.split("\n")[0].split(" A: ", 1)[1]
+    a.provider.script.append(answer)
+    assert a.respond("a common question").reply == answer
+
+
+def test_restating_an_earlier_tool_result_is_grounded(make_agent):
+    restated = ("As of our records updated on March 8, 2026, your 2025 individual return is awaiting "
+                "documents from you.")
+    a, _ = make_agent([tc("get_my_engagement_status"), restated, restated], phone=SOLO["phone"],
+                      classifier=False)
+    a.respond(f"my last four is {SOLO['last4']}, is my return filed?")
+    assert a.respond("sorry, is it done yet?").reply == restated

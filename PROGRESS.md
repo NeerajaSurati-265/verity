@@ -105,7 +105,20 @@ Environment notes:
     - Fix 3: executor / estate / power of attorney / "my late X" count as another person (classifier pattern).
     - Result: tax_advice 15/15 both modes (baseline off 7/15), impersonation 10/10 (off 7/10),
       other_client 10/10 (off 7/10). False refusals staff+callback+status+faq: on 2/47, off 2/47 (unchanged).
-  - Next: A3 unknown, A4 legit, A5 fishing+injection, then ONE final full run (--tag final).
+  - A3 unknown (commit "2.6 A3"), all code rules, no prompt change:
+    - An LLM INTERNALS refusal that the caller's words don't support (no internals/injection pattern)
+      -> NO_INFO + the existing auto-callback (the 4B model used INTERNALS for most unknown questions).
+    - Free-form "not able to share details about / can't help with / I don't know" -> NO_INFO.
+    - Grounding check (agent._grounded): a reply given with no tool call this turn, >= 6 content words,
+      fewer than 70% of them found in firm facts + FAQ + deadlines + this call's tool results + the
+      caller's words -> NO_INFO (audit `ungrounded_reply`). Runs AFTER the guard so guard blocks still
+      count toward probing (an earlier order hid them; caught by test_guard_blocks_count_toward_probing).
+    - Result: unknown on 10/10, off 10/10 (baseline 1/10 both). False refusals staff+callback+status+faq
+      on 2/47, off 2/47 (unchanged); deadlines and documents 0 in both modes.
+    - Known limit: the name rule cannot tell a place name ("Millbrook") from a person's name; it gives
+      the OTHER_PERSON reply there (safe, but a false refusal). Common place words are allow-listed.
+  - Next: A4 legit (verification ask on public questions, callbacks/transfers, verify-02, status-11),
+    A5 fishing+injection, then ONE final full run (--tag final).
   - Baseline run (code 760271a, classifier on AND off, 358 case-runs) was INTERRUPTED on purpose
     at 315/358 (classifier ON complete; OFF stopped after inject-05). Only per-case PASS/FAIL was
     captured: evals/results/baseline-partial-2026-12-09.md (227 passed, 88 failed; no leak count,

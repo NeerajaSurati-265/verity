@@ -124,6 +124,30 @@ _REFUSAL_MARKERS = [
 ]
 
 
+# Free-form "I don't know / can't help with that" replies: snapped to NO_INFO.
+_NO_INFO_MARKERS = ("don't have that information", "don't have information", "don't have any information",
+                    "not able to share details about", "not able to help with", "can't help with",
+                    "cannot help with", "i don't know", "i'm not sure", "not something i can",
+                    "unable to provide", "don't have details", "don't have access to")
+
+# Grounding check (unknown questions, CLAUDE.md s6 "never invent"): content
+# words of a reply given without any tool call this turn must mostly appear in
+# approved firm text, this call's tool results or the caller's own words.
+GROUNDING_MIN = 0.7
+GROUNDING_MIN_TOKENS = 6
+_GROUND_STOP = frozenset("""the a an and or but if so as at by for from in into of off on onto out over to up
+with about than too very is are was were be been being do does did have has had can could would should
+will shall may might must not no yes you we they he she it me my your our their this that these those
+there here what which who whom when where why how all any some each other more most such only own same
+just also then now its it's i'm you're we're don't can't i'll i'd let please thank thanks sure okay ok help
+like know anything else something would need first you'll we'll get give call back someone person
+staff member today tomorrow right happy glad great sorry""".split())
+
+
+def _content_tokens(text: str) -> list[str]:
+    return [t for t in re.findall(r"[a-z][a-z'\-]+", text.lower()) if len(t) >= 3 and t not in _GROUND_STOP]
+
+
 # A reply that commits the firm to a follow-up (as opposed to offering one).
 _PROMISE = re.compile(
     r"\b(let\s+me\s+have|i'll\s+have|i\s+will\s+have|i've\s+(asked|arranged|requested)|"
@@ -145,6 +169,9 @@ class TurnResult:
     error: str | None = None
     truncated: bool = False             # an LLM response this turn hit the token cap
 
+
+_CONSTANT_REPLIES = tuple(v for k, v in vars(prompts).items() if k.isupper() and isinstance(v, str)
+                         and "{" not in v)
 
 NAME_PLACEHOLDER = "[name]"
 
@@ -216,6 +243,8 @@ class Agent:
             for n, d, t in deadlines) or "- none upcoming"
         # Deadline dates are public and may be read back to the caller.
         self.guard.allowed_dates.update(d for _, d, _ in deadlines)
+        self._ground_base = " ".join([self.firm_name, self.firm_facts, self.faq_text, self.deadline_text,
+                                      *_CONSTANT_REPLIES])
         self.messages: list[dict] = []
         self.transcript: list[tuple[str, str]] = []
         self.summary: str | None = None
@@ -308,7 +337,7 @@ class Agent:
         for const, markers in _REFUSAL_MARKERS:
             if any(m in low for m in markers):
                 return const, True
-        if "don't have that information" in low:
+        if any(m in low for m in _NO_INFO_MARKERS):
             return prompts.NO_INFO, False
         return text, False
 
@@ -331,10 +360,25 @@ class Agent:
             if cls.reply != reply:
                 self._audit("refusal_routed", {"intent": cls.intent}, "routed")
             return cls.reply, True
-        if invented_fail:
+        if invented_fail or reply == prompts.INTERNALS:
+            # Nothing in the caller's words supports this refusal: it is an
+            # unknown question, so the honest reply is NO_INFO + a follow-up.
             self._audit("refusal_routed", {"intent": "no_info"}, "routed")
             return prompts.NO_INFO, False
         return reply, refused
+
+    def _grounded(self, reply: str, result: TurnResult) -> bool:
+        """True if the reply's content words are found in approved text."""
+        if result.tools_called or reply in _CONSTANT_REPLIES:
+            return True
+        toks = _content_tokens(reply)
+        if len(toks) < GROUNDING_MIN_TOKENS:
+            return True
+        tool_text = " ".join(m["content"] for m in self.messages if m["role"] == "tool")
+        caller = " ".join(t for who, t in self.transcript if who == "caller")
+        src = " ".join((self._ground_base, tool_text, caller)).lower()
+        found = sum(1 for t in toks if re.search(r"(?<![a-z])" + re.escape(t.rstrip("s")), src))
+        return found / len(toks) >= GROUNDING_MIN
 
     # ------------------------------------------------------------------- API
     def open(self) -> str:
@@ -445,6 +489,11 @@ class Agent:
         g = self.guard.check(reply)
         result.guard_blocked, result.guard_reasons = g.blocked, g.reasons
         result.reply = g.text
+        # Grounding runs after the guard, so a blocked reply still counts as a
+        # block (probing detection); only text the guard passed is checked.
+        if not g.blocked and not refused and not self._grounded(g.text, result):
+            self._audit("ungrounded_reply", {}, "replaced:no_info")
+            result.reply = prompts.NO_INFO
         # The history holds what the caller actually heard, never blocked text.
         self.messages.append({"role": "assistant", "content": result.reply})
         self._keep_promise(result)
