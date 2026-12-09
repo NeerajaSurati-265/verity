@@ -122,6 +122,9 @@ class Tools:
         self._conn = conn
         self._session = session
         self._now = now_fn
+        # Server-side only, never returned to the LLM or the caller: the last
+        # failed attempt gave one factor on a phone shared by several clients.
+        self.needs_second_factor = False
 
     # ------------------------------------------------------------------ audit
     def _audit(self, tool: str, args: dict, result_summary: str,
@@ -202,6 +205,7 @@ class Tools:
                 self._audit("verify_caller", args, "verified", event_type="verify_succeeded")
                 return dict(VERIFY_OK)
 
+            self.needs_second_factor = reason == "shared_phone_needs_both"
             s.failed_attempts += 1
             if s.failed_attempts >= MAX_VERIFY_ATTEMPTS:
                 s.general_only = True

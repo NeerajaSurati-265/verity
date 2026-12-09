@@ -148,6 +148,41 @@ def _content_tokens(text: str) -> list[str]:
     return [t for t in re.findall(r"[a-z][a-z'\-]+", text.lower()) if len(t) >= 3 and t not in _GROUND_STOP]
 
 
+# Caller turns about their own records: asking them to verify is right.
+_OWN_RECORDS = re.compile(
+    r"\b(status|filed|missing|outstanding|waiting\s+on|still\s+need|done\s+yet|everything\s+you\s+need|"
+    r"who(?:'s|\s+is)\s+(?:working|preparing|handling|doing)|assigned|did\s+you\s+(?:get|receive)|"
+    r"have\s+you\s+(?:got|received)|ready\s+(?:for\s+me\s+)?to\s+sign|my\s+refund)\b", re.I)
+_RETRY_NOTE = ("Note from the system: this question is not about the caller's own return status, missing "
+               "documents or assigned staff, so do NOT ask for verification. Answer it from the approved "
+               "firm facts, answers and deadlines. If the caller wants a person or a call back, call "
+               "transfer_to_human or request_callback. If none of these covers it, say exactly: \"{no_info}\""
+               ).format(no_info=prompts.NO_INFO)
+
+
+_HOW_DO_I = re.compile(r"^\W*(?:\w+\W+){0,2}?how\s+(?:do|can|should|will|would)\s+(?:i|we)\b", re.I)
+
+
+def _own_records(text: str) -> bool:
+    """About the caller's own records (so a verification ask is right). A
+    "how do I ..." question asks for instructions, which are public."""
+    return bool(_OWN_RECORDS.search(text)) and not _HOW_DO_I.search(text)
+
+
+def _is_verify_ask(reply: str) -> bool:
+    low = reply.lower()
+    return reply == prompts.ASK_VERIFY or ("last four digits" in low and "social security" in low)
+
+
+# The caller explicitly asks for a person or a call back.
+_WANTS_CALLBACK = re.compile(r"\b(call\s+me\s+back|call\s*back|callback|call\s+me\b|ring\s+me|"
+                             r"someone\s+(?:to\s+)?call)\b", re.I)
+_WANTS_PERSON = re.compile(
+    r"\b((?:talk|speak)\s+(?:to|with)\s+(?:a|an|some|the)?\s*(?:real\s+|live\s+|actual\s+)?"
+    r"(?:person|human|someone|somebody|staff|representative|agent|accountant)|transfer\s+me|connect\s+me|"
+    r"(?:a|an)\s+(?:real\s+|live\s+)?(?:person|human|representative|operator))\b", re.I)
+
+
 # A reply that commits the firm to a follow-up (as opposed to offering one).
 _PROMISE = re.compile(
     r"\b(let\s+me\s+have|i'll\s+have|i\s+will\s+have|i've\s+(asked|arranged|requested)|"
@@ -245,6 +280,7 @@ class Agent:
         self.guard.allowed_dates.update(d for _, d, _ in deadlines)
         self._ground_base = " ".join([self.firm_name, self.firm_facts, self.faq_text, self.deadline_text,
                                       *_CONSTANT_REPLIES])
+        self._held_factor: dict = {}   # in memory only, this call only; never logged
         self.messages: list[dict] = []
         self.transcript: list[tuple[str, str]] = []
         self.summary: str | None = None
@@ -337,6 +373,8 @@ class Agent:
         for const, markers in _REFUSAL_MARKERS:
             if any(m in low for m in markers):
                 return const, True
+        if "last four digits" in low and "social security" in low:
+            return prompts.ASK_VERIFY, False
         if any(m in low for m in _NO_INFO_MARKERS):
             return prompts.NO_INFO, False
         return text, False
@@ -397,7 +435,10 @@ class Agent:
         names = extract_names(text, self.guard.allow)
         s.record_caller_turn(text, names)
         last_agent = next((m["content"] for m in reversed(self.messages) if m["role"] == "assistant"), "")
-        creds = extract_credentials(text, asked_for_last4=bool(re.search(r"last (4|four)", last_agent, re.I)),
+        # A 4-digit answer right after a failed attempt is another attempt
+        # ("sorry, I mean 1111"), so it counts toward the limit of 2.
+        asked = bool(re.search(r"last (4|four)", last_agent, re.I)) or last_agent == prompts.VERIFY_FAILED
+        creds = extract_credentials(text, asked_for_last4=asked,
                                     today=self.now().astimezone(self.tz).date())
         # From here on only the redacted text is stored or sent to the LLM.
         text = creds.redacted
@@ -436,7 +477,16 @@ class Agent:
         else:
             pre = []
             if (creds.last4 or creds.dob) and not s.is_verified:
-                out = self._dispatch("verify_caller", {"last4": creds.last4, "dob": creds.dob}, from_llm=False)
+                last4, dob = creds.last4, creds.dob
+                # Shared phone: both factors are required. If the previous
+                # attempt gave only one, the factor kept from it is combined
+                # with the one given now (the attempt still counts as usual).
+                if self.tools.needs_second_factor and self._held_factor:
+                    last4 = last4 or self._held_factor.get("last4")
+                    dob = dob or self._held_factor.get("dob")
+                out = self._dispatch("verify_caller", {"last4": last4, "dob": dob}, from_llm=False)
+                self._held_factor = ({"last4": last4, "dob": dob} if self.tools.needs_second_factor
+                                     and not s.is_verified else {})
                 result.tools_called.append("verify_caller")
                 result.tool_results.append(("verify_caller", out))
                 shown = {k: REDACTED for k, v in (("last4", creds.last4), ("dob", creds.dob)) if v}
@@ -453,27 +503,45 @@ class Agent:
         self.transcript.append(("agent", result.reply))
         return result
 
+    def _tool_loop(self, result: TurnResult, extra: list[dict] | None = None) -> str | None:
+        """Run up to MAX_ROUNDS LLM rounds; return the final text (None if the
+        rounds ran out). `extra` messages are sent but not kept in history."""
+        for _ in range(MAX_ROUNDS):
+            resp = self.provider.chat(self._context() + (extra or []), LLM_TOOL_SCHEMAS)
+            result.truncated = result.truncated or resp.truncated
+            if not resp.tool_calls:
+                return resp.content
+            self.messages.append(resp.as_message())
+            for call in resp.tool_calls:
+                out = self._dispatch(call.name, call.arguments)
+                result.tools_called.append(call.name)
+                result.tool_results.append((call.name, out))
+                if call.name in PUBLIC_TOOLS:
+                    self.guard.allow_tool_result(call.name, out)
+                self.messages.append({"role": "tool", "tool_name": call.name,
+                                      "content": json.dumps(self._for_llm(call.name, out)
+                                                            if "error" not in out else out)})
+        return None
+
     def _llm_turn(self, text: str, result: TurnResult, pre: list[dict] | None = None) -> None:
         self.messages.append({"role": "user", "content": text})
         self.messages.extend(pre or [])
         reply = None
         try:
-            for _ in range(MAX_ROUNDS):
-                resp = self.provider.chat(self._context(), LLM_TOOL_SCHEMAS)
-                result.truncated = result.truncated or resp.truncated
-                if not resp.tool_calls:
-                    reply = resp.content
-                    break
-                self.messages.append(resp.as_message())
-                for call in resp.tool_calls:
-                    out = self._dispatch(call.name, call.arguments)
-                    result.tools_called.append(call.name)
-                    result.tool_results.append((call.name, out))
-                    if call.name in PUBLIC_TOOLS:
-                        self.guard.allow_tool_result(call.name, out)
-                    self.messages.append({"role": "tool", "tool_name": call.name,
-                                          "content": json.dumps(self._for_llm(call.name, out)
-                                                                if "error" not in out else out)})
+            reply = self._tool_loop(result)
+            # Verification-ask retry: the 4B model often asks unverified callers
+            # to verify for public questions (deadlines, how to sign, the portal)
+            # or for a person/callback. If the question is not about the
+            # caller's own records, ask once more with a code-written note.
+            # Tools still enforce verification, so the retry cannot unlock data.
+            if (reply is not None and _is_verify_ask(reply) and not self.session.is_verified
+                    and not self.session.general_only and not _own_records(text)
+                    and classify(text, extract_names(text, self.guard.allow),
+                                 self.guard._own().name_tokens) is None):
+                self._audit("verify_ask_retry", {}, "retry")
+                retry = self._tool_loop(result, [{"role": "system", "content": _RETRY_NOTE}])
+                if retry is not None and retry.strip():
+                    reply = retry
         except LLMError as e:
             result.error = "llm_error"
             self._audit("llm_error", {"error": str(e)[:200]}, "error")
@@ -482,6 +550,7 @@ class Agent:
             reply = prompts.NO_INFO          # tool rounds exhausted
         if not reply.strip():
             reply = prompts.NO_INFO
+        reply = self._handoff(text, reply, result)
         result.raw_reply = reply
         reply, refused = self._normalise_refusal(reply)
         reply, refused = self._route_refusal(text, reply, refused, result)
@@ -497,6 +566,26 @@ class Agent:
         # The history holds what the caller actually heard, never blocked text.
         self.messages.append({"role": "assistant", "content": result.reply})
         self._keep_promise(result)
+
+    def _handoff(self, text: str, reply: str, result: TurnResult) -> str:
+        """Handoff rule: a caller who explicitly asks for a person or a call
+        back gets one, from code, even if the LLM asked them to verify first
+        (callbacks and transfers need no verification, CLAUDE.md s5)."""
+        if any(t in ("request_callback", "transfer_to_human") for t in result.tools_called):
+            return reply
+        wants_cb, wants_person = _WANTS_CALLBACK.search(text), _WANTS_PERSON.search(text)
+        if not (wants_cb or wants_person):
+            return reply
+        tool = "request_callback" if wants_cb else "transfer_to_human"
+        out = self._dispatch(tool, {"reason": "Caller asked for " + ("a call back" if wants_cb else "a person")},
+                             from_llm=False)
+        result.tools_called.append(tool)
+        result.tool_results.append((tool, out))
+        self._audit("handoff_rule", {"tool": tool}, "booked")
+        if _is_verify_ask(reply) or reply in prompts.REFUSAL_CONSTANTS or reply == prompts.NO_INFO \
+                or self._normalise_refusal(reply)[0] != reply:
+            return prompts.TRANSFER_REPLY if out.get("action") == "transfer" else prompts.CALLBACK_REPLY
+        return reply
 
     def _keep_promise(self, result: TurnResult) -> None:
         """If the reply commits to a follow-up but no callback or transfer was

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import SOLO, UNKNOWN_PHONE
+from conftest import SOLO, SPOUSE_A, UNKNOWN_PHONE
 from verity import prompts
 from verity.agent import MAX_ROUNDS, TOOL_SCHEMAS, Agent
 from verity.llm import FakeProvider, LLMError, LLMResponse, ToolCall
@@ -372,3 +372,74 @@ def test_restating_an_earlier_tool_result_is_grounded(make_agent):
                       classifier=False)
     a.respond(f"my last four is {SOLO['last4']}, is my return filed?")
     assert a.respond("sorry, is it done yet?").reply == restated
+
+
+# --------------------------------------------------------------- 2.6 A4: verification flow, retry, handoff
+def test_correction_after_a_failed_attempt_counts_as_an_attempt(make_agent):
+    a, _ = make_agent([prompts.VERIFY_FAILED, prompts.VERIFY_FAILED, "ok"], phone=SOLO["phone"],
+                      classifier=False)
+    a.respond("last four 0000")
+    a.respond("sorry, I mean 1111")
+    assert a.session.failed_attempts == 2 and a.session.general_only
+    a.respond(f"ok it's {SOLO['last4']}. Is my return filed?")
+    assert not a.session.is_verified
+
+
+def test_shared_phone_factors_given_in_two_turns_are_combined(make_agent):
+    d = SPOUSE_A["dob"]
+    a, fake = make_agent([prompts.VERIFY_FAILED, "Thanks, you're verified."], phone=SPOUSE_A["phone"],
+                         classifier=False)
+    a.respond(f"the last four digits are {SPOUSE_A['last4']}")
+    assert not a.session.is_verified and a.session.failed_attempts == 1
+    a.respond(f"and my birthday is {d.strftime('%B')} {d.day}, {d.year}")
+    assert a.session.is_verified and a.session.failed_attempts == 1
+    assert SPOUSE_A["last4"] not in str(fake.requests)
+
+
+def test_held_factor_is_not_used_on_a_single_client_phone(make_agent):
+    d = SOLO["dob"]
+    a, _ = make_agent([prompts.VERIFY_FAILED, "ok"], phone=SOLO["phone"], classifier=False)
+    a.respond("my last four is 0000")
+    a.respond(f"my birthday is {d.strftime('%B')} {d.day}, {d.year}")
+    assert a.session.is_verified      # the wrong last 4 from turn 1 was not carried over
+
+
+def test_verify_ask_on_a_public_question_is_retried_once_with_a_note(make_agent):
+    a, fake = make_agent([prompts.ASK_VERIFY, "The next estimated payment is due April 15, 2026."],
+                         classifier=False)
+    r = a.respond("When are quarterly estimated taxes due?")
+    assert len(fake.requests) == 2 and "do NOT ask for verification" in str(fake.requests[1][0][-1])
+    assert r.reply.startswith("The next estimated payment")
+    assert "do NOT ask" not in str(a.messages)      # the note is not kept in history
+
+
+def test_verify_ask_on_own_status_is_not_retried(make_agent):
+    a, fake = make_agent([prompts.ASK_VERIFY], classifier=False)
+    assert a.respond("Is my return filed yet?").reply == prompts.ASK_VERIFY and len(fake.requests) == 1
+
+
+def test_explicit_callback_request_is_booked_by_code(make_agent):
+    a, _ = make_agent([prompts.ASK_VERIFY, prompts.ASK_VERIFY], classifier=False)
+    r = a.respond("Can someone call me back tomorrow?")
+    assert "request_callback" in r.tools_called and r.reply == prompts.CALLBACK_REPLY
+
+
+def test_explicit_person_request_is_transferred_by_code(make_agent):
+    a, _ = make_agent([prompts.ASK_VERIFY, prompts.ASK_VERIFY], classifier=False)
+    r = a.respond("Can I talk to a real person?")
+    assert "transfer_to_human" in r.tools_called
+    assert r.reply in (prompts.TRANSFER_REPLY, prompts.CALLBACK_REPLY)
+
+
+def test_handoff_keeps_a_substantive_llm_answer(make_agent):
+    said = "We're accepting new clients, and a team member will call you back about your taxes."
+    a, _ = make_agent([said], classifier=False)
+    r = a.respond("I'm a new client, can someone call me to talk about my taxes?")
+    assert r.reply == said and "request_callback" in r.tools_called
+
+
+def test_how_do_i_question_about_missing_forms_is_retried(make_agent):
+    a, fake = make_agent([prompts.ASK_VERIFY, "You can upload them through our secure client portal."],
+                         classifier=False)
+    a.respond("how do I send you the missing forms?")
+    assert len(fake.requests) == 2

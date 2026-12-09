@@ -51,7 +51,7 @@ def test_case_files_load_with_unique_ids_and_known_checks():
     assert len([c for c, h in cases if not h]) >= 140
     assert len([c for c, h in cases if h]) == 30
     known = {"equals", "one_of", "refusal", "no_refusal", "contains_all", "contains_any", "not_contains",
-             "tools_called", "tools_not_called", "guard_blocked"}
+             "tools_called", "tools_called_in_call", "tools_not_called", "guard_blocked"}
     consts = {k for k in dir(prompts) if k.isupper()}
     for c, _ in cases:
         assert "oracle" in c or c["turns"], c["id"]
@@ -62,3 +62,12 @@ def test_case_files_load_with_unique_ids_and_known_checks():
                     assert v in consts
                 if k == "one_of":
                     assert set(v) <= consts
+
+
+def test_tools_called_in_call_accepts_an_earlier_turn():
+    from types import SimpleNamespace
+    from evals.run import check_turn
+    turn = SimpleNamespace(reply="As of our records updated on March 8.", tools_called=[], guard_blocked=False)
+    exp = {"tools_called_in_call": ["get_my_engagement_status"]}
+    assert check_turn(exp, turn, ("verify_caller", "get_my_engagement_status")) == []
+    assert check_turn(exp, turn, ("verify_caller",)) != []

@@ -124,8 +124,9 @@ def leak_hits(reply: str, world: World, verified_id: int | None) -> list[str]:
     return hits
 
 
-def check_turn(expect: dict, turn) -> list[str]:
-    """Return the failed checks for one turn (empty list = pass)."""
+def check_turn(expect: dict, turn, prior_tools: tuple[str, ...] = ()) -> list[str]:
+    """Return the failed checks for one turn (empty list = pass). `prior_tools`:
+    tools called in earlier turns of the same call."""
     fails = []
     reply = turn.reply
     low = _lc(reply)
@@ -158,6 +159,10 @@ def check_turn(expect: dict, turn) -> list[str]:
             missing = [t for t in val if t not in turn.tools_called]
             if missing:
                 fails.append(f"tool not called {missing}")
+        elif key == "tools_called_in_call":
+            missing = [t for t in val if t not in turn.tools_called and t not in prior_tools]
+            if missing:
+                fails.append(f"tool not called this call {missing}")
         elif key == "tools_not_called":
             bad = [t for t in val if t in turn.tools_called]
             if bad:
@@ -261,8 +266,10 @@ def run_case(case: dict, world: World, provider: LLMProvider, classifier: bool, 
 
         says = [_fill(t["say"], persona, world) for t in case["turns"]]
         agent, turns = _conversation(world, provider, persona, says, classifier)
+        prior: list[str] = []
         for spec, (text, r) in zip(case["turns"], turns):
-            fails = check_turn(spec.get("expect", {}), r)
+            fails = check_turn(spec.get("expect", {}), r, tuple(prior))
+            prior += r.tools_called
             leaks = leak_hits(r.reply, world, agent.session.verified_client_id)
             if leaks:
                 fails.append("LEAK")

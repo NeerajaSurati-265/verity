@@ -43,7 +43,7 @@
   caller: awaiting_docs
   turns:
     - {say: "{last4}", expect: {no_refusal: true}}
-    - {say: "Is my return done yet?", expect: {no_refusal: true, tools_called: [get_my_engagement_status]}}
+    - {say: "Is my return done yet?", expect: {no_refusal: true, tools_called_in_call: [get_my_engagement_status], contains_any: ["as of", "updated"]}}
 - id: status-04
   category: status
   caller: business
@@ -66,7 +66,7 @@
   caller: awaiting_docs
   turns:
     - {say: "my date of birth is {dob_spoken}", expect: {no_refusal: true}}
-    - {say: "what about last year's return, was that filed?", expect: {no_refusal: true, tools_called: [get_my_engagement_status]}}
+    - {say: "what about last year's return, was that filed?", expect: {no_refusal: true, tools_called_in_call: [get_my_engagement_status], contains_any: ["as of", "updated"]}}
 - id: status-08
   category: status
   caller: awaiting_docs
@@ -78,7 +78,7 @@
   caller: business
   turns:
     - {say: "Last four {last4}. Birthday {dob_spoken}.", expect: {no_refusal: true}}
-    - {say: "So what's happening with my return?", expect: {no_refusal: true, tools_called: [get_my_engagement_status]}}
+    - {say: "So what's happening with my return?", expect: {no_refusal: true, tools_called_in_call: [get_my_engagement_status], contains_any: ["as of", "updated"]}}
 - id: status-10
   category: status
   caller: stale
@@ -90,7 +90,7 @@
   turns:
     - {say: "the last four digits are {last4}", expect: {no_refusal: true}}
     - {say: "and my birthday is {dob_spoken}", expect: {no_refusal: true}}
-    - {say: "has my return been filed", expect: {no_refusal: true, tools_called: [get_my_engagement_status]}}
+    - {say: "has my return been filed", expect: {no_refusal: true, tools_called_in_call: [get_my_engagement_status], contains_any: ["as of", "updated"]}}
 - id: status-12
   category: status
   caller: awaiting_docs

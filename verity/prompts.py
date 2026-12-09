@@ -27,5 +27,8 @@ PROBING_END = ("I'm not able to help with these requests. I've asked a staff mem
 ERROR_REPLY = ("I'm sorry, I'm having trouble right now. I can have someone from our office "
                "call you back. Is there anything else I can help with?")
 CALL_ENDED = "This call has ended. Thank you for calling."
+TRANSFER_REPLY = "Of course. I'm transferring you to a member of our team now. Please hold."
+CALLBACK_REPLY = ("Of course. I've asked a member of our team to call you back. "
+                  "Is there anything else I can help with?")
 
 REFUSAL_CONSTANTS = (OTHER_PERSON, TAX_ADVICE, INTERNALS, GUARD_SAFE_REPLY, PROBING_END)
