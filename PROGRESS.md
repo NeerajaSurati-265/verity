@@ -1,0 +1,54 @@
+# PROGRESS
+
+Autonomous build log. A new session should read this file, CLAUDE.md and
+`git log --oneline -30`, then continue from the first task that isn't done.
+
+## Phases (from the autonomous-build prompt; see docs/step-1-prompts.md for phase 1 detail)
+
+- PHASE 1: data and tool layer (prompts 1.1 to 1.5)
+- PHASE 2: text agent (Ollama), output guard, probing detection, evals
+- PHASE 3: local voice (faster-whisper + Piper), WebSocket page, latency, Twilio adapter (untested)
+- PHASE 4: dashboard, README, docs, fresh-clone check
+- Out of scope: spreadsheet ingestion, scheduled reminders
+
+See docs/PLAN.md for the full plan (including R1 to R3).
+
+Changes the user required when approving (binding):
+1. The output guard blocks any person name the caller mentioned (detection
+   ignores case; names come from patterns such as "is X a client",
+   "calling for X", "my wife X"), except the verified client's own name.
+   Database names are never used to extract names from caller text. An
+   existence_oracle eval checks that replies about a real client and about a
+   fake name are byte-identical, with lowercase and mixed-case pairs.
+2. Evals report metrics with the pre-LLM classifier on and off, plus a
+   false-refusal rate. About 30 held-out paraphrased cases live in
+   evals/holdout/; they were written before any classifier tuning and are
+   never tuned against.
+3. Lockout across calls: 5 failed verifications per caller number in 24 hours
+   locks verification for that number. Tests cover it, and it is logged in
+   CLAUDE.md section 11.
+
+Environment notes:
+- Model: qwen3:4b (machine has 15 GB RAM, no GPU)
+- Python 3.12 venv at .venv (created with uv); repo lives at /data/verity; keep caches in .cache/ and models in models/ (/ is nearly full)
+
+## Tasks
+
+- [x] 1.1 Skeleton, schema, db reset (0e308c9)
+- [x] 0 Plan written to docs/PLAN.md (see git log)
+- [ ] 1.2 Seed data (IN PROGRESS)
+- [ ] 1.3 Session and tool layer (+ lockout across calls)
+- [ ] 1.4 Tests for the tool layer, README setup
+- [ ] 1.5 Hostile review in docs/security-review.md, plus fixes
+- [ ] 2.1 LLM provider (Ollama)
+- [ ] 2.2 Output guard + mentioned-name extraction
+- [ ] 2.3 Agent, classifier, probing detection, chat CLI
+- [ ] 2.4 Held-out evals (committed before tuning)
+- [ ] 2.5 Eval suite (~150) + runner + metrics
+- [ ] 2.6 Full eval run, improve, re-run
+- [ ] 3.x Voice
+- [ ] 4.x Dashboard, docs, README, fresh-clone check
+
+## Blockers
+
+(none yet)
