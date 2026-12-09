@@ -1,0 +1,80 @@
+# Verity
+
+A phone-based AI receptionist for small US CPA firms, built as a **personal
+portfolio project**. All client data is **synthetic**; it is not deployed at
+any real firm.
+
+Most AI receptionists for accounting firms handle intake and scheduling. This
+one focuses on the harder part: answering *client-specific* status questions
+safely, with caller verification, structurally scoped data access, refusal of
+tax advice, and a measured evaluation suite. See [CLAUDE.md](CLAUDE.md) for the
+full design and [PROGRESS.md](PROGRESS.md) for what is built so far.
+
+> Status: phase 1 (data and tool layer) is in progress. The agent, voice
+> pipeline and dashboard are not built yet.
+
+## How the data boundary works
+
+The LLM will never see SQL or a client list. It can only call 9 tools
+(`verity/tools.py`). None of them accepts a client id, name or phone number:
+the client is whoever `verify_caller` matched, and that id is held server-side
+in `CallSession` (`verity/session.py`).
+
+- Verification needs the caller ID to equal `phone_on_file` **and** a correct
+  SSN last 4 or date of birth, matching exactly one client.
+- Every failure (unknown phone, wrong answer, two spouses matching, lockout)
+  returns the same response.
+- 2 failures in a call switch it to general-only mode. 5 failures for one
+  caller number within 24 hours lock verification for that number.
+- Callbacks go to the number on file (verified) or the caller ID, never to a
+  number the caller speaks.
+- Every tool call is written to `audit_events`, with last 4 and DOB redacted.
+- SSN last 4 is stored only as HMAC-SHA256 keyed with a pepper that lives
+  outside the database.
+
+## Setup
+
+Requirements: Docker (for Postgres 16), Python 3.12 and
+[uv](https://docs.astral.sh/uv/) (or plain `pip`).
+
+```bash
+cp .env.example .env
+# Edit .env: set POSTGRES_PASSWORD, and SSN_PEPPER to the output of
+python3 -c "import secrets; print(secrets.token_hex(32))"
+
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python -e '.[dev]'
+
+make up          # start Postgres on 127.0.0.1:5432
+make db-reset    # drop and recreate the schema from db/schema.sql
+make seed        # load synthetic data (200 fake clients)
+```
+
+`make seed` prints row counts and writes `demo_callers.local.json`
+(gitignored): 5 synthetic clients with their phone, DOB and last 4, for trying
+verification by hand. The synthetic world's clock is 2026-03-10 14:00 Eastern,
+so status "staleness" is computed against that date.
+
+## Tests
+
+```bash
+make test
+```
+
+The tests use a separate database, `verity_test` (override with
+`POSTGRES_TEST_DB`). It is created if needed and rebuilt from `db/schema.sql`
+on every run, with small hand-made fixtures reloaded before each test; the
+tests never depend on the seed data. They cover the tool signatures, identical
+failure responses, spouses sharing a phone, general-only mode, the 24-hour
+lockout, exact return keys, callback destinations, audit redaction, staleness
+and office hours (frozen clock).
+
+`make test` clears `PYTHONPATH` so pytest plugins from system packages are not
+loaded.
+
+## Honest positioning
+
+AI receptionists for accounting firms already exist. This project's
+differentiation is authenticated client-specific answers, structural data
+scoping, a measured eval suite, and a design shaped by the regulations
+(FTC Safeguards Rule, IRC §7216). It has no customers and no production use.

@@ -39,9 +39,13 @@ Environment notes:
 - [x] 1.1 Skeleton, schema, db reset (0e308c9)
 - [x] 0 Plan written to docs/PLAN.md (see git log)
 - [x] 1.2 Seed data (48923c1)
-- [x] 1.3 Session and tool layer (+ lockout across calls) (hash recorded in next commit)
-- [ ] 1.4 Tests for the tool layer, README setup (IN PROGRESS)
-- [ ] 1.5 Hostile review in docs/security-review.md, plus fixes
+- [x] 1.3 Session and tool layer (+ lockout across calls) (5d7be49)
+- [x] 1.4 Tests for the tool layer, README setup (hash recorded in next commit)
+  - 54 tests pass (`make test`). Mutation check: each of these, applied alone,
+    made a test fail: client_id param on a tool; failure reason in the reply;
+    lockout disabled; general-only disabled; verified callback sent to caller ID;
+    raw last 4 in audit args; client table read while unverified.
+- [ ] 1.5 Hostile review in docs/security-review.md, plus fixes (NEXT)
 - [ ] 2.1 LLM provider (Ollama)
 - [ ] 2.2 Output guard + mentioned-name extraction
 - [ ] 2.3 Agent, classifier, probing detection, chat CLI

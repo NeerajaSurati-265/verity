@@ -22,16 +22,16 @@ def load_dotenv(path: Path = PROJECT_ROOT / ".env") -> None:
         os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
 
 
-def conninfo() -> str:
+def conninfo(dbname: str | None = None) -> str:
     load_dotenv()
     return psycopg.conninfo.make_conninfo(
         host=os.environ.get("POSTGRES_HOST", "localhost"),
         port=os.environ.get("POSTGRES_PORT", "5432"),
         user=os.environ["POSTGRES_USER"],
         password=os.environ["POSTGRES_PASSWORD"],
-        dbname=os.environ["POSTGRES_DB"],
+        dbname=dbname or os.environ["POSTGRES_DB"],
     )
 
 
-def connect(**kwargs) -> psycopg.Connection:
-    return psycopg.connect(conninfo(), **kwargs)
+def connect(dbname: str | None = None, **kwargs) -> psycopg.Connection:
+    return psycopg.connect(conninfo(dbname), **kwargs)

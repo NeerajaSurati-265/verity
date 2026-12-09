@@ -237,6 +237,7 @@ Target: ~150 scripted test conversations (text-level first, then a subset run as
 | 2026-12-09 | Once a call is verified it stays bound to that client; a second `verify_caller` returns a fixed "already verified" note and does not switch clients | One identity per call keeps the scoping simple; a spouse on the same phone calls separately or asks for a callback |
 | 2026-12-09 | Tools take an injected clock (`now_fn`); free-text tool args (`search_faq` query, callback reason) are cut to 300 chars and digit runs are replaced with `[redacted]` in audit rows and callback reasons | Frozen-clock tests; SSN or DOB fragments a caller speaks never land in logs |
 | 2026-12-09 | `transfer_to_human` never returns the staff transfer number to the LLM; `get_general_deadlines` returns only deadlines on or after today (firm timezone) | Minimum data to the model; no stale deadlines read out |
+| 2026-12-09 | Tests run against a separate `verity_test` database rebuilt from `db/schema.sql` each run, with hand-made fixtures and a frozen clock | Tests never touch dev data or depend on the random seed |
 
 ---
 
