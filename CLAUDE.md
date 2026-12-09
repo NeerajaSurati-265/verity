@@ -256,6 +256,8 @@ Target: ~150 scripted test conversations (text-level first, then a subset run as
 | 2026-12-09 | The system prompt ends with a code-written CALL STATE line (verified / not verified / general-only) | The 4B model asked verified callers to verify again; the state is known to code, so it is stated, not inferred |
 | 2026-12-09 | Call summary = optional LLM summary (passed through the guard) + a plain summary built from audit events; if the guard blocks the LLM summary only the plain one is kept | Summaries are stored and shown to staff, so they get the same guard; the plain part is always accurate |
 | 2026-12-09 | `python -m verity.chat` runs on a clock that starts at the seed's reference time (10 March 2026, 2 pm ET) unless `--real-clock` | Stale-record and deadline behaviour then match the synthetic data |
+| 2026-12-09 | Evals run in their own database `verity_eval`, reseeded from the fixed seed at the start of each run; call tables are truncated before every case and the clock is frozen at the seed reference time | Cases are independent (no lockout carry-over between cases) and dev data is never touched |
+| 2026-12-09 | Demo callers in the seed output get a stable `key` (spouse_a, spouse_b, awaiting_docs, stale, business); eval cases name personas by key | Cases do not depend on list order; the data itself is unchanged |
 
 ---
 

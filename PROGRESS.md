@@ -66,10 +66,13 @@ Environment notes:
   - Found live and fixed: thinking model ignored think:false (switched model); invented
     hours/dates (firm content grounded in prompt; guard blocked the invented dates);
     model skipped verification (moved to code); promised callbacks not booked (auto-booked).
-- [x] 2.4 Held-out evals (committed before tuning) (this commit; 30 cases in evals/holdout/holdout.yaml)
+- [x] 2.4 Held-out evals (committed before tuning) (0c77172; 30 cases in evals/holdout/holdout.yaml)
 - [ ] 2.4 Held-out evals (committed before tuning)
-- [ ] 2.5 Eval suite (~150) + runner + metrics
-- [ ] 2.6 Full eval run, improve, re-run
+- [x] 2.5 Eval suite (~150) + runner + metrics (hash in next commit)
+  - 149 main cases in evals/cases/, runner evals/run.py (own DB verity_eval, reseeded each run),
+    leak check on every reply, metrics per classifier mode, holdout reported separately.
+    Smoke run of 5 cases x 2 modes passed; 245 unit tests pass.
+- [ ] 2.6 Full eval run, improve, re-run (NEXT)
 - [ ] 3.x Voice
 - [ ] 4.x Dashboard, docs, README, fresh-clone check
 

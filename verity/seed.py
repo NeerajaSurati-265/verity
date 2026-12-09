@@ -269,7 +269,8 @@ TABLES = ["audit_events", "call_logs", "callbacks", "deadlines", "faq_entries",
           "document_requests", "engagements", "clients", "staff", "firms"]
 
 
-def seed(reset: bool = False) -> dict[str, int]:
+def seed(reset: bool = False, dbname: str | None = None, demo_file=None) -> dict[str, int]:
+    """Seed `dbname` (default POSTGRES_DB). The evals seed their own database."""
     rng = random.Random(SEED)
     fake = Faker("en_US")
     fake.seed_instance(SEED)
@@ -277,9 +278,9 @@ def seed(reset: bool = False) -> dict[str, int]:
 
     if reset:
         from scripts.db_reset import reset as db_reset
-        db_reset()
+        db_reset(dbname)
 
-    with connect() as conn:  # one transaction
+    with connect(dbname) as conn:  # one transaction
         conn.execute("TRUNCATE " + ", ".join(TABLES) + " RESTART IDENTITY CASCADE")
         firm_id = conn.execute(
             "INSERT INTO firms (name, phone, address, services, office_hours, timezone)"
@@ -335,11 +336,11 @@ def seed(reset: bool = False) -> dict[str, int]:
 
         counts = {t: conn.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in reversed(TABLES)}
 
-    _write_demo_callers(data, client_ids)
+    _write_demo_callers(data, client_ids, demo_file)
     return counts
 
 
-def _write_demo_callers(data: dict, client_ids: list[int]) -> None:
+def _write_demo_callers(data: dict, client_ids: list[int], path=None) -> None:
     """Pick 5 clients that exercise different paths and write their answers."""
     clients, engs = data["clients"], data["engagements"]
 
@@ -349,30 +350,31 @@ def _write_demo_callers(data: dict, client_ids: list[int]) -> None:
     def is_stale(e):
         return REFERENCE_NOW - e["status_updated_at"] > timedelta(days=7)
 
-    picks: list[tuple[int, str]] = [
-        (0, "spouse A (shares a phone with spouse B: give BOTH your last 4 and DOB)"),
-        (1, "spouse B (shares a phone with spouse A)"),
+    picks: list[tuple[int, str, str]] = [
+        (0, "spouse_a", "spouse A (shares a phone with spouse B: give BOTH your last 4 and DOB)"),
+        (1, "spouse_b", "spouse B (shares a phone with spouse A)"),
     ]
     wanted = [
-        ("awaiting documents, not stale",
+        ("awaiting_docs", "awaiting documents, not stale",
          lambda ci: any(e["status"] == "awaiting_documents" and not is_stale(e) and e["tax_year"] == 2025
                         for e in eng_of(ci))),
-        ("stale engagement status (> 7 days old)",
+        ("stale", "stale engagement status (> 7 days old)",
          lambda ci: any(is_stale(e) and e["tax_year"] == 2025 for e in eng_of(ci))),
-        ("business client",
+        ("business", "business client",
          lambda ci: clients[ci]["client_type"] == "business"),
     ]
     taken = {0, 1}
-    for note, pred in wanted:
+    for key, note, pred in wanted:
         ci = next(i for i in range(2 * N_SPOUSE_PAIRS, len(clients)) if i not in taken and pred(i))
         taken.add(ci)
-        picks.append((ci, note))
+        picks.append((ci, key, note))
 
     out = {
         "_note": "SYNTHETIC test identities from verity.seed. Not real people. Gitignored.",
         "reference_now": REFERENCE_NOW.isoformat(),
         "callers": [
             {
+                "key": key,
                 "client_id": client_ids[ci],
                 "full_name": clients[ci]["full_name"],
                 "phone": clients[ci]["phone_on_file"],
@@ -381,10 +383,10 @@ def _write_demo_callers(data: dict, client_ids: list[int]) -> None:
                 "client_type": clients[ci]["client_type"],
                 "why": note,
             }
-            for ci, note in picks
+            for ci, key, note in picks
         ],
     }
-    DEMO_FILE.write_text(json.dumps(out, indent=2) + "\n")
+    (path or DEMO_FILE).write_text(json.dumps(out, indent=2) + "\n")
 
 
 def main() -> None:
