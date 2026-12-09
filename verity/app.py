@@ -1,0 +1,184 @@
+"""FastAPI app (localhost only): browser voice demo, staff dashboard, and the
+untested Twilio adapter routes.
+
+    uvicorn verity.app:app --host 127.0.0.1 --port 8000
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+import os
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from starlette.concurrency import run_in_threadpool
+
+from verity.agent import Agent
+from verity.db import connect_agent, load_dotenv
+from verity.llm import OllamaProvider
+from verity.session import normalize_phone
+from verity.voice.audio import wav_bytes
+
+STATIC = Path(__file__).resolve().parent / "static"
+
+app = FastAPI(title="Verity (portfolio demo, synthetic data)")
+_models_lock = threading.Lock()
+_models: dict = {}
+_turn_lock = threading.Lock()       # one CPU: run one voice turn at a time
+
+
+def _clock():
+    """Seed clock (default) or real clock (VERITY_CLOCK=real)."""
+    load_dotenv()
+    if os.environ.get("VERITY_CLOCK", "seed") == "real":
+        return lambda: datetime.now(timezone.utc)
+    from verity.chat import seed_clock
+    return seed_clock()
+
+
+def voice_models():
+    with _models_lock:
+        if not _models:
+            from verity.voice.stt import WhisperSTT
+            from verity.voice.tts import PiperTTS
+            _models["stt"] = WhisperSTT()
+            _models["tts"] = PiperTTS()
+        return _models["stt"], _models["tts"]
+
+
+def _turn_json(turn) -> dict:
+    return {"type": "turn", "transcript": turn.transcript, "reply": turn.reply,
+            "audio_wav_b64": base64.b64encode(wav_bytes(turn.audio_pcm, turn.audio_rate)).decode(),
+            "timings_ms": {k: round(v) for k, v in turn.timings_ms.items()},
+            "ended": turn.ended, "handoff": turn.handoff}
+
+
+@app.get("/")
+def index():
+    return RedirectResponse("/voice")
+
+
+@app.get("/voice", response_class=HTMLResponse)
+def voice_page():
+    return (STATIC / "voice.html").read_text()
+
+
+@app.websocket("/ws/voice")
+async def ws_voice(ws: WebSocket):
+    """Browser demo. Client sends binary frames (one utterance of 16 kHz mono
+    16-bit PCM, push-to-talk) or JSON {"type": "text", "text": ...}."""
+    from verity.voice.pipeline import VoicePipeline
+
+    await ws.accept()
+    caller = normalize_phone(ws.query_params.get("caller", ""))
+    classifier = ws.query_params.get("classifier", "on") != "off"
+    stt, tts = await run_in_threadpool(voice_models)
+    conn = connect_agent(autocommit=True)
+    firm_id = conn.execute("SELECT id FROM firms ORDER BY id LIMIT 1").fetchone()[0]
+    agent = Agent(conn, firm_id, caller, OllamaProvider(), _clock(), classifier=classifier)
+    pipe = VoicePipeline(agent, stt, tts)
+    try:
+        greeting = await run_in_threadpool(pipe.greeting)
+        await ws.send_json(_turn_json(greeting) | {"call_id": agent.session.call_id})
+        while True:
+            msg = await ws.receive()
+            if msg.get("type") == "websocket.disconnect":
+                break
+
+            def run():
+                with _turn_lock:
+                    if msg.get("bytes"):
+                        return pipe.handle_audio(msg["bytes"], 16000)
+                    data = json.loads(msg.get("text") or "{}")
+                    if data.get("type") == "hangup":
+                        return None
+                    return pipe.handle_text(str(data.get("text", ""))[:2000])
+
+            turn = await run_in_threadpool(run)
+            if turn is None:
+                break
+            await ws.send_json(_turn_json(turn))
+            if turn.ended:
+                break
+    except WebSocketDisconnect:
+        pass
+    finally:
+        summary = await run_in_threadpool(agent.close)
+        try:
+            await ws.send_json({"type": "ended", "summary": summary})
+            await ws.close()
+        except Exception:
+            pass
+        conn.close()
+
+
+# ---------------------------------------------------------------- Twilio (UNTESTED)
+@app.post("/twilio/voice")
+async def twilio_voice(request: Request):
+    """UNTESTED. Voice webhook: answer with a media stream. A real deployment
+    must validate X-Twilio-Signature before trusting any field."""
+    from verity.voice.twilio_adapter import twiml_connect
+
+    form = await request.form()
+    host = request.headers.get("host", "localhost")
+    return Response(twiml_connect(f"wss://{host}/ws/twilio", str(form.get("From", ""))),
+                    media_type="application/xml")
+
+
+@app.websocket("/ws/twilio")
+async def ws_twilio(ws: WebSocket):
+    """UNTESTED: needs a Twilio account. See verity/voice/twilio_adapter.py."""
+    from verity.voice.pipeline import VoicePipeline
+    from verity.voice.twilio_adapter import (Endpointer, media_message, pcm_to_twilio_payloads,
+                                             twilio_payload_to_pcm16k)
+
+    await ws.accept()
+    stt, tts = await run_in_threadpool(voice_models)
+    conn = connect_agent(autocommit=True)
+    firm_id = conn.execute("SELECT id FROM firms ORDER BY id LIMIT 1").fetchone()[0]
+    pipe, stream_sid, ep = None, None, Endpointer()
+    try:
+        while True:
+            data = json.loads(await ws.receive_text())
+            event = data.get("event")
+            if event == "start":
+                stream_sid = data["start"]["streamSid"]
+                caller = data["start"].get("customParameters", {}).get("caller", "")
+                agent = Agent(conn, firm_id, caller, OllamaProvider(), _clock())
+                pipe = VoicePipeline(agent, stt, tts)
+                turn = await run_in_threadpool(pipe.greeting)
+            elif event == "media" and pipe is not None:
+                utt = ep.push(twilio_payload_to_pcm16k(data["media"]["payload"]))
+                if utt is None:
+                    continue
+                turn = await run_in_threadpool(pipe.handle_audio, utt, 16000)
+            elif event == "stop":
+                break
+            else:
+                continue
+            for payload in pcm_to_twilio_payloads(turn.audio_pcm, turn.audio_rate):
+                await ws.send_text(media_message(stream_sid, payload))
+            if turn.ended:
+                break
+    except WebSocketDisconnect:
+        pass
+    finally:
+        if pipe is not None:
+            await run_in_threadpool(pipe.agent.close)
+        conn.close()
+
+
+def _mount_dashboard() -> None:
+    try:
+        from verity.dashboard import router
+    except ImportError:
+        return
+    app.include_router(router)
+
+
+_mount_dashboard()

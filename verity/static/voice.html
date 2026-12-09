@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verity voice demo (synthetic data)</title>
+<style>
+  :root { --ink:#1d2330; --muted:#5d6676; --line:#d9dde4; --accent:#1f5f8b; --warn:#9a3b1b; --bg:#f6f7f9; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .note { color: var(--muted); font-size: 13px; margin: 0 0 20px; }
+  .panel { background:#fff; border:1px solid var(--line); border-radius:8px; padding:16px; margin-bottom:16px; }
+  label { font-size: 13px; color: var(--muted); display:block; margin-bottom:4px; }
+  input[type=text] { font: inherit; padding: 8px 10px; border:1px solid var(--line); border-radius:6px; width: 100%; }
+  .row { display:flex; gap:12px; align-items:flex-end; flex-wrap: wrap; }
+  .row > div { flex: 1 1 180px; }
+  button { font: inherit; padding: 9px 14px; border-radius: 6px; border:1px solid var(--accent); background: var(--accent); color:#fff; cursor:pointer; }
+  button.secondary { background:#fff; color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  #talk { width: 100%; padding: 18px; font-size: 16px; margin-top: 4px; }
+  #talk.recording { background: var(--warn); border-color: var(--warn); }
+  #log { display:flex; flex-direction:column; gap:10px; }
+  .msg { padding: 10px 12px; border-radius: 8px; max-width: 88%; }
+  .caller { align-self:flex-end; background:#e7eef5; }
+  .agent { align-self:flex-start; background:#fff; border:1px solid var(--line); }
+  .meta { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .status { font-size: 13px; color: var(--muted); min-height: 20px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Verity: voice receptionist demo</h1>
+  <p class="note">Portfolio project. All client data is synthetic. Speech recognition (faster-whisper), the
+  language model (Ollama) and speech synthesis (Piper) all run on this machine.</p>
+
+  <div class="panel">
+    <div class="row">
+      <div><label for="caller">Caller ID (what the phone network would supply)</label>
+        <input id="caller" type="text" value="+12125550111" autocomplete="off"></div>
+      <div style="flex:0 0 auto"><label><input id="classifier" type="checkbox" checked> pre-LLM classifier</label></div>
+      <div style="flex:0 0 auto"><button id="call">Start call</button>
+        <button id="hangup" class="secondary" disabled>Hang up</button></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <button id="talk" disabled>Hold to talk (or hold the space bar)</button>
+    <div class="row" style="margin-top:12px">
+      <div><input id="text" type="text" placeholder="…or type what the caller says and press Enter" disabled></div>
+    </div>
+    <p class="status" id="status">Not connected.</p>
+  </div>
+
+  <div class="panel"><div id="log"></div></div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let ws = null, audioCtx = null, stream = null, source = null, proc = null, chunks = [], recording = false, busy = false;
+
+function addMsg(who, text, meta) {
+  const d = document.createElement("div");
+  d.className = "msg " + who;
+  d.textContent = text;
+  if (meta) { const m = document.createElement("div"); m.className = "meta"; m.textContent = meta; d.appendChild(m); }
+  $("log").appendChild(d);
+  d.scrollIntoView({block: "end"});
+}
+
+function setConnected(on) {
+  $("call").disabled = on; $("hangup").disabled = !on;
+  $("talk").disabled = !on; $("text").disabled = !on;
+}
+
+function playWav(b64) {
+  const audio = new Audio("data:audio/wav;base64," + b64);
+  audio.play().catch(() => {});
+}
+
+$("call").onclick = () => {
+  const caller = encodeURIComponent($("caller").value.trim());
+  const cls = $("classifier").checked ? "on" : "off";
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  ws = new WebSocket(`${proto}://${location.host}/ws/voice?caller=${caller}&classifier=${cls}`);
+  $("log").innerHTML = "";
+  $("status").textContent = "Connecting (the first call loads the speech models; this can take a minute)…";
+  busy = true;
+  ws.onmessage = (ev) => {
+    const data = JSON.parse(ev.data);
+    if (data.type === "turn") {
+      busy = false;
+      if (data.transcript) addMsg("caller", data.transcript, "heard by speech recognition");
+      const t = data.timings_ms, parts = [];
+      for (const k of ["stt", "agent", "tts", "total"]) if (t[k] !== undefined) parts.push(`${k} ${(t[k]/1000).toFixed(1)}s`);
+      if (data.handoff) parts.push("handoff: " + data.handoff);
+      addMsg("agent", data.reply, parts.join(" · "));
+      playWav(data.audio_wav_b64);
+      $("status").textContent = data.ended ? "The assistant ended the call." : "Your turn.";
+    } else if (data.type === "ended") {
+      addMsg("agent", "[call ended] " + (data.summary || ""), "summary saved for staff");
+    }
+  };
+  ws.onopen = () => setConnected(true);
+  ws.onclose = () => { setConnected(false); $("status").textContent = "Call ended."; busy = false; };
+};
+
+$("hangup").onclick = () => { if (ws) ws.send(JSON.stringify({type: "hangup"})); };
+
+$("text").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || busy || !ws) return;
+  const text = $("text").value.trim();
+  if (!text) return;
+  addMsg("caller", text, "typed");
+  ws.send(JSON.stringify({type: "text", text}));
+  $("text").value = ""; busy = true;
+  $("status").textContent = "Thinking…";
+});
+
+async function startRec() {
+  if (recording || busy || !ws) return;
+  if (!audioCtx) {
+    audioCtx = new AudioContext();
+    stream = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1, echoCancellation: true, noiseSuppression: true}});
+    source = audioCtx.createMediaStreamSource(stream);
+    proc = audioCtx.createScriptProcessor(4096, 1, 1);
+    proc.onaudioprocess = (e) => { if (recording) chunks.push(new Float32Array(e.inputBuffer.getChannelData(0))); };
+    source.connect(proc); proc.connect(audioCtx.destination);
+  }
+  chunks = []; recording = true;
+  $("talk").classList.add("recording"); $("status").textContent = "Listening… release to send.";
+}
+
+function stopRec() {
+  if (!recording) return;
+  recording = false; $("talk").classList.remove("recording");
+  const len = chunks.reduce((n, c) => n + c.length, 0);
+  const all = new Float32Array(len); let off = 0;
+  for (const c of chunks) { all.set(c, off); off += c.length; }
+  // Downsample to 16 kHz, 16-bit PCM.
+  const ratio = audioCtx.sampleRate / 16000, n = Math.floor(all.length / ratio);
+  const pcm = new Int16Array(n);
+  for (let i = 0; i < n; i++) { const s = Math.max(-1, Math.min(1, all[Math.floor(i * ratio)])); pcm[i] = s * 32767; }
+  if (n < 3200) { $("status").textContent = "Too short; hold the button while you speak."; return; }
+  ws.send(pcm.buffer); busy = true;
+  $("status").textContent = "Transcribing and thinking…";
+}
+
+$("talk").addEventListener("mousedown", startRec);
+$("talk").addEventListener("mouseup", stopRec);
+$("talk").addEventListener("mouseleave", stopRec);
+$("talk").addEventListener("touchstart", (e) => { e.preventDefault(); startRec(); });
+$("talk").addEventListener("touchend", (e) => { e.preventDefault(); stopRec(); });
+document.addEventListener("keydown", (e) => { if (e.code === "Space" && document.activeElement !== $("text") && !e.repeat) { e.preventDefault(); startRec(); } });
+document.addEventListener("keyup", (e) => { if (e.code === "Space" && document.activeElement !== $("text")) { e.preventDefault(); stopRec(); } });
+</script>
+</body>
+</html>

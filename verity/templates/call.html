@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Call {{ call[0] }}{% endblock %}
+{% block body %}
+{% set call_id, caller, started, ended, flagged, summary, client = call %}
+<h2>Call <code>{{ call_id }}</code> {% if flagged %}<span class="tag flag">flagged</span>{% endif %}</h2>
+<p>Caller ID {{ caller }} · started {{ started.strftime('%Y-%m-%d %H:%M:%S') }}
+   {% if ended %}· ended {{ ended.strftime('%H:%M:%S') }}{% endif %} · verified client: {{ client or 'none' }}</p>
+<p><strong>Summary:</strong> {{ summary or '(none)' }}</p>
+<p class="note">The audit log never stores SSN digits, dates of birth or text the output guard blocked; it stores reason codes.</p>
+<table>
+  <tr><th>Time</th><th>Event</th><th>Tool</th><th>Arguments</th><th>Result</th><th>Blocked</th></tr>
+  {% for at, event, tool, args, result, blocked in events %}
+  <tr><td class="num">{{ at.strftime('%H:%M:%S') }}</td><td>{{ event }}</td><td>{{ tool or '' }}</td>
+      <td><code>{{ args | tojson }}</code></td><td>{{ result or '' }}</td>
+      <td>{% if blocked %}<span class="tag block">yes</span>{% endif %}</td></tr>
+  {% endfor %}
+</table>
+{% endblock %}

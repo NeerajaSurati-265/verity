@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block body %}
+<p class="note">{{ calls|length }} calls shown{% if only_flagged %} (flagged only){% endif %}. Flagged calls: {{ n_flagged }}. Flagged calls are listed first.</p>
+<table>
+  <tr><th>Started</th><th>Caller ID</th><th>Verified client</th><th>Status</th><th>Summary</th><th></th></tr>
+  {% for call_id, caller, started, ended, flagged, summary, client, blocks in calls %}
+  <tr class="{{ 'flagged' if flagged }}">
+    <td class="num">{{ started.strftime('%Y-%m-%d %H:%M') }}</td>
+    <td class="num">{{ caller }}</td>
+    <td>{{ client or '—' }}</td>
+    <td>{% if flagged %}<span class="tag flag">flagged</span>{% endif %}
+        {% if blocks %}<span class="tag block">{{ blocks }} blocked</span>{% endif %}
+        {% if not ended %}<span class="tag ok">open</span>{% endif %}</td>
+    <td>{{ summary or '' }}</td>
+    <td><a href="/dashboard/calls/{{ call_id|urlencode }}">audit log</a></td>
+  </tr>
+  {% else %}
+  <tr><td colspan="6" class="note">No calls yet.</td></tr>
+  {% endfor %}
+</table>
+
+<h2>Open callbacks</h2>
+<table>
+  <tr><th>Requested</th><th>Call back on</th><th>Client</th><th>Reason</th></tr>
+  {% for requested, phone, reason, client in callbacks %}
+  <tr><td class="num">{{ requested.strftime('%Y-%m-%d %H:%M') }}</td><td class="num">{{ phone }}</td>
+      <td>{{ client or 'unverified caller' }}</td><td>{{ reason }}</td></tr>
+  {% else %}
+  <tr><td colspan="4" class="note">No open callbacks.</td></tr>
+  {% endfor %}
+</table>
+{% endblock %}

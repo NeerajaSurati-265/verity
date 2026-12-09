@@ -11,16 +11,22 @@ dependencies = [
     "psycopg[binary]>=3.2",
     "faker>=30",
     "pyyaml>=6",
+    "numpy",
+    "fastapi>=0.110",
+    "uvicorn>=0.29",
+    "jinja2>=3.1",
+    "faster-whisper>=1.0",
+    "piper-tts>=1.2",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "httpx"]
 
 [tool.setuptools.packages.find]
 include = ["verity*"]
 
 [tool.setuptools.package-data]
-verity = ["data/*.txt"]
+verity = ["data/*.txt", "static/*.html", "templates/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

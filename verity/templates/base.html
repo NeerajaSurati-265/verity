@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Verity staff dashboard{% endblock %}</title>
+<style>
+  :root { --ink:#1d2330; --muted:#5d6676; --line:#d9dde4; --accent:#1f5f8b; --flag:#9a3b1b; --bg:#f6f7f9; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
+  header { background:#fff; border-bottom:1px solid var(--line); padding:12px 20px; display:flex; gap:20px; align-items:baseline; }
+  header h1 { font-size:16px; margin:0; }
+  header a { color:var(--accent); text-decoration:none; }
+  main { padding:20px; max-width:1200px; }
+  .note { color:var(--muted); font-size:12px; }
+  table { border-collapse:collapse; width:100%; background:#fff; border:1px solid var(--line); }
+  th, td { text-align:left; padding:7px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { font-size:12px; color:var(--muted); font-weight:600; background:#fafbfc; }
+  td.num { font-variant-numeric: tabular-nums; white-space:nowrap; }
+  tr.flagged td:first-child { border-left:3px solid var(--flag); }
+  .tag { display:inline-block; padding:1px 7px; border-radius:10px; font-size:12px; }
+  .tag.flag { background:#f7e6df; color:var(--flag); }
+  .tag.ok { background:#e5f0f6; color:var(--accent); }
+  .tag.block { background:#f7e6df; color:var(--flag); }
+  h2 { font-size:15px; margin:24px 0 8px; }
+  code { font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Verity staff dashboard</h1>
+  <a href="/dashboard">All calls</a>
+  <a href="/dashboard?flagged=true">Flagged</a>
+  <a href="/voice">Voice demo</a>
+  <span class="note">Portfolio demo. Synthetic data only. Localhost only.</span>
+</header>
+<main>{% block body %}{% endblock %}</main>
+</body>
+</html>

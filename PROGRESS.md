@@ -72,9 +72,20 @@ Environment notes:
   - 149 main cases in evals/cases/, runner evals/run.py (own DB verity_eval, reseeded each run),
     leak check on every reply, metrics per classifier mode, holdout reported separately.
     Smoke run of 5 cases x 2 modes passed; 245 unit tests pass.
-- [ ] 2.6 Full eval run, improve, re-run (NEXT)
-- [ ] 3.x Voice
+- [ ] 2.6 Full eval run, improve, re-run (IN PROGRESS: baseline run started at 760271a,
+  classifier on AND off, main 149 + holdout 30 = 358 case-runs)
+- [ ] 3.x Voice (code committed early, at the user's request, so the laptop is not the only copy)
+  - Tested with fakes (tests/test_voice.py): mu-law codec (byte-identical to CPython audioop),
+    resampling, WAV, endpointer, pipeline through the agent + guard, handoff logging,
+    browser WebSocket text turn.
+  - UNTESTED with the real models: faster-whisper STT, Piper TTS, the browser microphone path,
+    scripts/make_test_wavs.py and scripts/voice_latency.py (waiting for the eval to finish so
+    CPU contention does not skew either).
+  - UNTESTED, needs a Twilio account: verity/voice/twilio_adapter.py and the /twilio routes.
 - [ ] 4.x Dashboard, docs, README, fresh-clone check
+  - Dashboard (/dashboard, /dashboard/calls/{id}) written and tested (tests/test_dashboard.py:
+    flagged first, escaping, localhost only). docs/subprocessors.md, data-flow.md,
+    demo-script.md written. README update and fresh-clone check NOT done yet.
 
 ## Blockers
 
