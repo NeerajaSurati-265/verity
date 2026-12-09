@@ -31,13 +31,15 @@ Changes the user required when approving (binding):
 Environment notes:
 - Model: qwen3:4b (machine has 15 GB RAM, no GPU)
 - Python 3.12 venv at .venv (created with uv); repo lives at /data/verity; keep caches in .cache/ and models in models/ (/ is nearly full)
+- The shell's PYTHONPATH includes ROS packages whose pytest plugin breaks collection; run tests with `make test` (clears PYTHONPATH)
+- Seed: `make seed` (or `python -m verity.seed --reset`); 200 clients, 311 engagements, 617 document requests, 19.6% stale; synthetic clock is 2026-03-10 14:00 ET
 
 ## Tasks
 
 - [x] 1.1 Skeleton, schema, db reset (0e308c9)
 - [x] 0 Plan written to docs/PLAN.md (see git log)
-- [ ] 1.2 Seed data (IN PROGRESS)
-- [ ] 1.3 Session and tool layer (+ lockout across calls)
+- [x] 1.2 Seed data (hash recorded in next commit; see git log "Step 1.2")
+- [ ] 1.3 Session and tool layer (+ lockout across calls) (NEXT)
 - [ ] 1.4 Tests for the tool layer, README setup
 - [ ] 1.5 Hostile review in docs/security-review.md, plus fixes
 - [ ] 2.1 LLM provider (Ollama)

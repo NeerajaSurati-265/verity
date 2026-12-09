@@ -229,6 +229,9 @@ Target: ~150 scripted test conversations (text-level first, then a subset run as
 | 2026-12-09 | `firms` gets `address` (text) and `services` (text[]); `office_hours` is jsonb like `{"mon": ["09:00","17:00"], ...}` | `get_firm_info()` must return hours, address and services; these belong to the firm, not to FAQ text |
 | 2026-12-09 | Stack: Python 3.12 + FastAPI layout, Postgres 16 via docker-compose, psycopg 3 with plain SQL (no ORM) | Small, explicit SQL makes the data-scoping rules easy to audit |
 | 2026-12-09 | `ssn_last4_hash` has a CHECK forcing a 64-char hex digest | The schema itself cannot store SSN digits, even by mistake |
+| 2026-12-09 | SSN last 4 stored as HMAC-SHA256 keyed with `SSN_PEPPER` (env var, never in the DB); checked with `hmac.compare_digest` (`verity/security.py`) | A plain hash of 4 digits has only 10,000 values and is cracked instantly; the pepper outside the DB is the real protection |
+| 2026-12-09 | Seed data uses a fixed reference "now" (2026-03-10 14:00 America/New_York, mid tax season) and a fixed random seed | Identical data on every run; stale-data cases (~20% of engagements older than 7 days) stay stale relative to that clock |
+| 2026-12-09 | Seed phones use the fictional 555-0100..0199 block; emails use example.com/.net/.org | Synthetic data can never reach a real person |
 
 ---
 
