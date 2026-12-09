@@ -242,6 +242,8 @@ Target: ~150 scripted test conversations (text-level first, then a subset run as
 | 2026-12-09 | `verify_caller` holds a Postgres advisory lock per (firm, caller number) for its transaction (F1) | Parallel calls must not all read the failure count before any failure is recorded |
 | 2026-12-09 | Agent runtime connects as the `verity_agent` role (`db/roles.sql`, `connect_agent()`): read-only on client data, append-only on `audit_events` (F7) | Enforces "agent is read-only" in the database, not just in code; tests run as this role |
 | 2026-12-09 | Max 2 callbacks per call; extra requests get the same confirmation and are audited as suppressed (F6) | One call cannot flood the staff queue |
+| 2026-12-09 | LLM is local Ollama via `/api/chat` (stdlib HTTP, no SDK) with `think: false`, temperature 0 and a fixed seed; model from `OLLAMA_MODEL` (default `qwen3:8b`, this machine `qwen3:4b`) | $0 budget, no data leaves the machine, repeatable evals |
+| 2026-12-09 | Tool calls a small model writes as `<tool_call>` text are recovered and stripped from the reply; `<think>` blocks are stripped | Small models sometimes skip the structured field; raw tool JSON must never be spoken |
 
 ---
 

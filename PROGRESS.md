@@ -45,15 +45,16 @@ Environment notes:
     made a test fail: client_id param on a tool; failure reason in the reply;
     lockout disabled; general-only disabled; verified callback sent to caller ID;
     raw last 4 in audit args; client table read while unverified.
-- [x] 1.5 Hostile review in docs/security-review.md, plus fixes (hash recorded in next commit)
+- [x] 1.5 Hostile review in docs/security-review.md, plus fixes (cffb6b6)
   - Self-review by the building agent, NOT independent (stated in the doc).
   - 7 findings fixed (F1 lockout race, F2 shared-phone needs both factors,
     F3 scrubbing, F4 write-once identity, F5 timing, F6 callback cap,
     F7 verity_agent DB role). 71 tests pass; each new fix's test was
     checked to fail without the fix.
   - Carried into phase 2: C1 strict tool dispatcher, C2 exceptions -> generic reply.
-- [ ] 2.1 LLM provider (Ollama) (NEXT)
-- [ ] 2.2 Output guard + mentioned-name extraction
+- [x] 2.1 LLM provider (Ollama) (hash recorded in next commit)
+  - Live test against qwen3:4b passed (tool call chosen correctly; ~46 s incl. cold model load)
+- [ ] 2.2 Output guard + mentioned-name extraction (NEXT)
 - [ ] 2.3 Agent, classifier, probing detection, chat CLI
 - [ ] 2.4 Held-out evals (committed before tuning)
 - [ ] 2.5 Eval suite (~150) + runner + metrics
