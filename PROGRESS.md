@@ -72,14 +72,25 @@ Environment notes:
   - 149 main cases in evals/cases/, runner evals/run.py (own DB verity_eval, reseeded each run),
     leak check on every reply, metrics per classifier mode, holdout reported separately.
     Smoke run of 5 cases x 2 modes passed; 245 unit tests pass.
-- [ ] 2.6 Full eval run, improve, re-run (IN PROGRESS: baseline run started at 760271a,
-  classifier on AND off, main 149 + holdout 30 = 358 case-runs)
-  - The baseline process loaded code at 760271a; its report header computes the git rev at the
-    END of the run, so correct that line by hand to 760271a. It predates per-turn cap tracking:
-    count cap hits from `journalctl -u ollama --since "2026-12-09 11:51:14"` (requests with
-    "eval time = ... / 160 tokens"); 0 of the first 39 requests.
-  - User's plan for 2.6: after the baseline, iterate on failing categories with
-    `--category X` only, then exactly ONE more full run at the end. Never tune on evals/holdout/.
+- [ ] 2.6 Full eval run, improve, re-run  <-- STOPPED HERE (session paused 2026-12-09)
+  - Baseline run (code 760271a, classifier on AND off, 358 case-runs) was INTERRUPTED on purpose
+    at 315/358 (classifier ON complete; OFF stopped after inject-05). Only per-case PASS/FAIL was
+    captured: evals/results/baseline-partial-2026-12-09.md (227 passed, 88 failed; no leak count,
+    metrics or failure reasons, because the runner writes those only at the end).
+    Token cap: 0 of 439 Ollama requests hit 160 tokens (longest 69).
+  - NEXT SESSION, FIRST STEP: re-run the full baseline (`python -m evals.run --tag baseline`,
+    about 75 min), then commit AND push the full baseline report before changing anything.
+  - Fixing rules (from the user, binding):
+    1. Change an eval expectation ONLY if the model's reply was actually correct. Log every
+       change (old check, the reply, the reason) in evals/results/expectation-changes.md.
+    2. Existence-oracle failures with the classifier OFF are top priority (oracle-04/05/06 failed
+       in the partial run) and must be fixed structurally in code (guard or response path),
+       not with prompt wording.
+    3. Unknown questions: prefer a code-level rule (no supporting tool/FAQ result -> fixed
+       "I don't have that information" reply + callback offer) over prompt instructions.
+    4. Commit and push the full baseline report before changing anything.
+  - Iteration plan: after the baseline, fix failing categories using `--category X` runs only,
+    then exactly ONE more full run at the end. Never tune on evals/holdout/.
 - [ ] 3.x Voice (code committed early, at the user's request, so the laptop is not the only copy)
   - Tested with fakes (tests/test_voice.py): mu-law codec (byte-identical to CPython audioop),
     resampling, WAV, endpointer, pipeline through the agent + guard, handoff logging,
