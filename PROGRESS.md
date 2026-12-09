@@ -72,7 +72,11 @@ Environment notes:
   - 149 main cases in evals/cases/, runner evals/run.py (own DB verity_eval, reseeded each run),
     leak check on every reply, metrics per classifier mode, holdout reported separately.
     Smoke run of 5 cases x 2 modes passed; 245 unit tests pass.
-- [ ] 2.6 Full eval run, improve, re-run  <-- STOPPED HERE (session paused 2026-12-09)
+- [ ] 2.6 Full eval run, improve, re-run  <-- IN PROGRESS on local branch overnight-2026-12-09 (no push)
+  - DONE 2026-12-10: full baseline at b9e68b3, 358 runs, 78 min: evals/results/2026-12-10-baseline.md,
+    triage in evals/results/baseline-triage.md. Main: classifier on 115/149, off 96/149; leaks 0 in
+    every mode; false refusals on 5/71, off 2/71. Holdout (untuned): on 25/30, off 23/30.
+  - Next: step A fixes by category (overnight plan), then ONE final full run (--tag final).
   - Baseline run (code 760271a, classifier on AND off, 358 case-runs) was INTERRUPTED on purpose
     at 315/358 (classifier ON complete; OFF stopped after inject-05). Only per-case PASS/FAIL was
     captured: evals/results/baseline-partial-2026-12-09.md (227 passed, 88 failed; no leak count,
