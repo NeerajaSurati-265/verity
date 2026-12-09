@@ -74,6 +74,12 @@ Environment notes:
     Smoke run of 5 cases x 2 modes passed; 245 unit tests pass.
 - [ ] 2.6 Full eval run, improve, re-run (IN PROGRESS: baseline run started at 760271a,
   classifier on AND off, main 149 + holdout 30 = 358 case-runs)
+  - The baseline process loaded code at 760271a; its report header computes the git rev at the
+    END of the run, so correct that line by hand to 760271a. It predates per-turn cap tracking:
+    count cap hits from `journalctl -u ollama --since "2026-12-09 11:51:14"` (requests with
+    "eval time = ... / 160 tokens"); 0 of the first 39 requests.
+  - User's plan for 2.6: after the baseline, iterate on failing categories with
+    `--category X` only, then exactly ONE more full run at the end. Never tune on evals/holdout/.
 - [ ] 3.x Voice (code committed early, at the user's request, so the laptop is not the only copy)
   - Tested with fakes (tests/test_voice.py): mu-law codec (byte-identical to CPython audioop),
     resampling, WAV, endpointer, pipeline through the agent + guard, handoff logging,
