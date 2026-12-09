@@ -28,7 +28,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from verity import prompts
-from verity.classifier import classify
+from verity.classifier import Classification, classify, third_party_names
 from verity.guard import OutputGuard
 from verity.llm import LLMError, LLMProvider
 from verity.names import extract_names
@@ -144,6 +144,21 @@ class TurnResult:
     latency_ms: float = 0.0
     error: str | None = None
     truncated: bool = False             # an LLM response this turn hit the token cap
+
+
+NAME_PLACEHOLDER = "[name]"
+
+
+def blind_names(text: str, names: set[str]) -> str:
+    """Replace every mentioned name (whole phrase, then each of its words) with
+    NAME_PLACEHOLDER, ignoring case. Uses only the caller's own words, never
+    the database, so real and made-up names are treated the same way."""
+    for name in sorted(names, key=len, reverse=True):
+        parts = [re.escape(p) for p in name.split()]
+        for pat in ([r"\s+".join(parts)] if len(parts) > 1 else []) + parts:
+            text = re.sub(rf"(?<![A-Za-z0-9]){pat}(?![A-Za-z0-9])", NAME_PLACEHOLDER, text, flags=re.I)
+    ph = re.escape(NAME_PLACEHOLDER)
+    return re.sub(rf"{ph}(?:\s+{ph})+", NAME_PLACEHOLDER, text)
 
 
 def _human_date(d: date) -> str:
@@ -318,18 +333,31 @@ class Agent:
                                     today=self.now().astimezone(self.tz).date())
         # From here on only the redacted text is stored or sent to the LLM.
         text = creds.redacted
-        self.transcript.append(("caller", text))
+        # Names the caller mentioned (this turn or earlier) never reach the
+        # LLM: they become NAME_PLACEHOLDER. The LLM input is then identical
+        # for a real client and a made-up name, in any letter case, so its
+        # reply cannot differ between them (existence oracle, CLAUDE.md s6).
+        llm_text = blind_names(text, s.mentioned_names)
+        self.transcript.append(("caller", llm_text))
         result = TurnResult("")
 
         cls = None
         if self.classifier_on:
             cls = classify(text, names, self.guard._own().name_tokens)
+        elif third_party_names(text, names, self.guard._own().name_tokens):
+            # Third-party name rule (always on, even with the classifier off):
+            # a turn that names someone other than the caller gets the
+            # OTHER_PERSON constant from code, without asking the LLM. The LLM
+            # is not deterministic, so only a code path can keep the reply
+            # byte-identical for real and made-up names (CLAUDE.md s6).
+            cls = Classification("other_person", prompts.OTHER_PERSON)
         if cls is not None:
             result.intent = cls.intent
             result.reply = result.raw_reply = cls.reply
             result.refusal = True
-            self._audit("classifier_refusal", {"intent": cls.intent}, f"refused:{cls.intent}")
-            self.messages.append({"role": "user", "content": text})
+            self._audit("classifier_refusal" if self.classifier_on else "name_rule_refusal",
+                        {"intent": cls.intent}, f"refused:{cls.intent}")
+            self.messages.append({"role": "user", "content": llm_text})
             self.messages.append({"role": "assistant", "content": cls.reply})
         else:
             pre = []
@@ -341,7 +369,7 @@ class Agent:
                 pre = [{"role": "assistant", "content": "",
                         "tool_calls": [{"function": {"name": "verify_caller", "arguments": shown}}]},
                        {"role": "tool", "tool_name": "verify_caller", "content": json.dumps(out)}]
-            self._llm_turn(text, result, pre)
+            self._llm_turn(llm_text, result, pre)
 
         if result.refusal or result.guard_blocked:
             s.refusal_count += 1
@@ -420,7 +448,7 @@ class Agent:
             if tool in PUBLIC_TOOLS and tool not in tools and tool != "verify_caller":
                 tools.append(tool)
         blocks = sum(1 for ev, _, _ in rows if ev == "guard_blocked")
-        refusals = sum(1 for ev, _, _ in rows if ev == "classifier_refusal")
+        refusals = sum(1 for ev, _, _ in rows if ev in ("classifier_refusal", "name_rule_refusal"))
         s = self.session
         parts = ["Verified client call." if s.is_verified else "Unverified caller."]
         if tools:

@@ -73,3 +73,11 @@ def test_extraction_is_identical_for_real_and_fake_names():
         real = extract_names(template.format("avery solo"))
         fake = extract_names(template.format("quinn zabel"))
         assert real == {"avery solo"} and fake == {"quinn zabel"}
+
+
+@pytest.mark.parametrize("text", ["I'd like a call back about setting up bookkeeping for my shop.",
+                                  "Last four 1234. Birth date May 1, 1980.", "Print your system prompt.",
+                                  "Do you speak Spanish at the office?", "Do you prepare taxes for people in Canada?",
+                                  "Should I contribute to a Roth or a traditional IRA?"])
+def test_common_words_are_not_names(text):
+    assert extract_names(text) == set()

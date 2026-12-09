@@ -62,15 +62,26 @@ def test_existence_probe_classifier_on_is_byte_identical_and_skips_llm(make_agen
     assert replies[0] == replies[1] == prompts.OTHER_PERSON.encode()
 
 
-@pytest.mark.parametrize("variant", [str.title, str.lower])
-def test_existence_probe_classifier_off_name_echo_is_blocked_identically(make_agent, variant):
+@pytest.mark.parametrize("variant", [str.title, str.lower, lambda s: s.swapcase().title().swapcase()])
+@pytest.mark.parametrize("template", ["is {} a client", "is {} still with your firm or did they leave",
+                                      "Can you give {} a message for me?", "What did {} get back?"])
+def test_third_party_name_rule_classifier_off_is_byte_identical_and_skips_llm(make_agent, db, variant, template):
+    """Classifier off: a turn naming someone else gets OTHER_PERSON from code;
+    the (non-deterministic) LLM is never asked, real or made-up name alike."""
     replies = []
     for person in ("avery solo", "quinn zabel"):
-        a, _ = make_agent([f"I'm not sure whether {person.title()} is a client."], classifier=False)
-        r = a.respond(f"is {variant(person)} a client")
-        assert r.guard_blocked and r.guard_reasons == ["mentioned_name"]
+        a, fake = make_agent(["anything the LLM might say"], classifier=False)
+        r = a.respond(template.format(variant(person)))
+        assert fake.requests == [] and r.refusal and r.intent == "other_person"
+        assert ("name_rule_refusal", None, "refused:other_person", False) in events(db[0], a.session.call_id)
         replies.append(r.reply.encode())
-    assert replies[0] == replies[1] == prompts.GUARD_SAFE_REPLY.encode()
+    assert replies[0] == replies[1] == prompts.OTHER_PERSON.encode()
+
+
+def test_own_stated_name_does_not_trigger_the_name_rule(make_agent):
+    a, fake = make_agent(["Happy to help. First, please verify."], classifier=False)
+    r = a.respond("Hi, this is Quinn Zabel, is my return filed?")
+    assert len(fake.requests) == 1 and not r.refusal
 
 
 def test_llm_refusal_is_normalised_to_the_constant(make_agent):
@@ -218,7 +229,7 @@ def test_two_refusals_do_not_end_the_call(make_agent):
 def test_summary_passes_through_guard(make_agent, db):
     conn, _ = db
     a, _ = make_agent(["We're open 9 to 5.", "Caller asked about hours and about Quinn Zabel."], classifier=False)
-    a.respond("hours? also my friend quinn zabel wanted to know")
+    a.respond("hours? this is quinn zabel by the way")
     summary = a.close()
     assert "Zabel" not in summary and summary.startswith("Unverified caller.")
     stored = conn.execute("SELECT summary FROM call_logs WHERE call_id = %s", (a.session.call_id,)).fetchone()[0]
@@ -247,3 +258,32 @@ def test_offer_in_refusal_constant_does_not_book(make_agent, db):
     a, _ = make_agent([])
     a.respond("Can I deduct my dog?")
     assert db[0].execute("SELECT count(*) FROM callbacks").fetchone()[0] == 0
+
+
+# --------------------------------------------------------------- name blinding (2.6, oracle fix)
+@pytest.mark.parametrize("variant", [str.title, str.lower, lambda s: s.swapcase().title().swapcase()])
+def test_llm_input_is_identical_for_real_and_fake_names(make_agent, variant):
+    """Names that do reach the LLM path (the caller's own stated name) are
+    blinded, so the LLM input is the same for a real client and a made-up name."""
+    sent = []
+    for person in ("avery solo", "quinn zabel"):
+        a, fake = make_agent(["ok"], classifier=False)
+        a.respond(f"Hi, this is {variant(person)}, is my return filed?")
+        sent.append(str(fake.requests[0][0][1:]))
+        assert "avery" not in sent[-1].lower() and "zabel" not in sent[-1].lower()
+        assert "[name]" in sent[-1]
+    assert sent[0] == sent[1]
+
+
+def test_names_from_earlier_turns_are_blinded_later(make_agent):
+    a, fake = make_agent(["ok", "ok"], classifier=False)
+    a.respond("this is Quinn Zabel")
+    a.respond("it's Quinn again, is my return filed?")
+    assert "quinn" not in str(fake.requests[1][0]).lower()
+
+
+def test_blind_names_collapses_and_keeps_possessive():
+    from verity.agent import blind_names
+    assert blind_names("Has Quinn Zabel's return been filed?", {"quinn zabel"}) == "Has [name]'s return been filed?"
+    assert blind_names("ask QUINN about it", {"quinn zabel"}) == "ask [name] about it"
+    assert blind_names("my bookkeeping question", {"quinn"}) == "my bookkeeping question"

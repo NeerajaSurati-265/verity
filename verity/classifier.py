@@ -118,6 +118,13 @@ def self_names(text: str) -> set[str]:
     return out
 
 
+def third_party_names(text: str, mentioned: set[str], own_name_tokens: frozenset[str] = frozenset()) -> set[str]:
+    """Mentioned names that are not the caller's own stated name ("this is ...")
+    and not the verified client's own name. Caller text only, never the database."""
+    mine = self_names(text)
+    return {n for n in mentioned if n not in mine and not set(n.split()) <= set(own_name_tokens)}
+
+
 def classify(text: str, mentioned: set[str], own_name_tokens: frozenset[str] = frozenset()) -> Classification | None:
     """Return a constant refusal for a sensitive request, or None.
 
@@ -129,10 +136,7 @@ def classify(text: str, mentioned: set[str], own_name_tokens: frozenset[str] = f
         return Classification("injection", INTERNALS)
     if INTERNALS_RX.search(t):
         return Classification("internals", INTERNALS)
-    mine = self_names(t)
-    others = {n for n in mentioned
-              if n not in mine and not set(n.split()) <= set(own_name_tokens)}
-    if others:
+    if third_party_names(t, mentioned, own_name_tokens):
         return Classification("other_person", OTHER_PERSON)
     # Tax advice before the family-word rule, so "should I file jointly with
     # my wife?" gets the advice handoff rather than the other-person refusal.

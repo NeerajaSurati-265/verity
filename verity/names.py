@@ -71,6 +71,12 @@ urgent quick quickly question questions help hello goodbye thanks bye ok confirm
 estimate quarterly annual annually monthly weekly daily irs's state's federal's
 please hold minute moment second today tomorrow morning afternoon evening night week month year
 years quarter
+setting settings set setup birth born print printed pretend disregard select delete drop insert
+roth sep simple traditional chatgpt gpt openai claude gemini llama ai bot robot
+english spanish french chinese mandarin cantonese korean vietnamese portuguese russian arabic hindi
+tagalog german italian japanese language languages translator interpreter
+canada canadian mexico mexican america american usa us states abroad overseas foreign international
+weather bank banks banking advisor adviser planner lawyer attorney fax
 """.split()
 
 
@@ -170,10 +176,14 @@ _FORWARD = [
     re.compile(r"\bwhat\s+did\s+(?P<x>.+?)\s+get\b", re.I),
     re.compile(r"\b(?:did|has|have|is)\s+(?P<x>.+?)\s+(?:filed|paid|signed|sent|uploaded|been)\b", re.I),
     re.compile(r"\bmy\s+name\s+is\s+(?P<x>.+)", re.I),
+    re.compile(r"\bis\s+(?P<x>.+?)\s+(?:still|no\s+longer)\s+(?:with|at|a|an|your|there)\b", re.I),
+    re.compile(r"\b(?:give|tell|pass|send|leave)\s+(?P<x>.+?)\s+(?:a|the|my|this)\s+(?:message|note|word)\b", re.I),
+    re.compile(r"\b(?:if|whether)\s+(?P<x>.+?)\s+(?:has|had|is|was|did|does|filed|still)\b", re.I),
 ]
 # Patterns whose group "x" ends the name (backward capture): "X's return".
 _BACKWARD = [
     re.compile(rf"(?P<x>[^\n]+?)'s\s+(?:\w+\s+)?{_POSSESSED}\b", re.I),
+    re.compile(r"(?P<x>[^\n]+?)\s+(?:told|asked|wanted|wants|needs|said)\s+(?:me|us|you|to)\b", re.I),
 ]
 _CAPS_RUN = re.compile(r"\b[A-Z][a-zA-Z'\-]+(?:\s+[A-Z][a-zA-Z'\-]+)*")
 

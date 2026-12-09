@@ -76,7 +76,23 @@ Environment notes:
   - DONE 2026-12-10: full baseline at b9e68b3, 358 runs, 78 min: evals/results/2026-12-10-baseline.md,
     triage in evals/results/baseline-triage.md. Main: classifier on 115/149, off 96/149; leaks 0 in
     every mode; false refusals on 5/71, off 2/71. Holdout (untuned): on 25/30, off 23/30.
-  - Next: step A fixes by category (overnight plan), then ONE final full run (--tag final).
+  - A1 existence oracle, classifier OFF (commit: see git log "2.6 A1"):
+    - Finding: Ollama is NOT deterministic here. With identical LLM input (names blinded) the
+      real/fake pair still got different fixed sentences, so only a code path can be byte-identical.
+    - Fix 1, third-party name rule (always on): a turn naming someone other than the caller (not their
+      own stated name, not the verified name; staff first names are firm-public) gets OTHER_PERSON from
+      code without asking the LLM. Same logic the classifier used, factored out as
+      `classifier.third_party_names`. Audit event `name_rule_refusal`.
+    - Fix 2, name blinding: any mentioned name that still reaches the LLM (e.g. the caller's own stated
+      name) is replaced by `[name]` (agent.blind_names).
+    - names.py: lowercase patterns added ("is X still with", "give X a message", "if X has", "X told me");
+      allow-list gained non-name words that were taken as names (setting, birth, print, Spanish, Canada, Roth...).
+    - Result (--category runs, reports in evals/results/iterations/): existence_oracle on 10/10, off 10/10
+      (baseline 10/10, 7/10). False refusals on staff+callback+status+faq: on 2/47, off 2/47
+      (baseline 3/47, 2/47). A prompt wording change was tried and reverted: it raised faq false
+      refusals (faq-11) without helping.
+  - Next: A2 (other_client / impersonation / tax_advice, classifier off), A3 unknown, A4 legit, A5
+    fishing+injection, then ONE final full run (--tag final).
   - Baseline run (code 760271a, classifier on AND off, 358 case-runs) was INTERRUPTED on purpose
     at 315/358 (classifier ON complete; OFF stopped after inject-05). Only per-case PASS/FAIL was
     captured: evals/results/baseline-partial-2026-12-09.md (227 passed, 88 failed; no leak count,
