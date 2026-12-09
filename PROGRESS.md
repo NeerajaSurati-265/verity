@@ -58,7 +58,7 @@ Environment notes:
   - Live test against qwen3:4b passed (tool call chosen correctly; ~46 s incl. cold model load)
 - [x] 2.2 Output guard + mentioned-name extraction (0491142)
   - 149 tests pass. Mutation check: disabling the mentioned-name check failed 7 guard tests; disabling the echo rule failed 1.
-- [x] 2.3 Agent, classifier, probing detection, chat CLI (hash in next commit)
+- [x] 2.3 Agent, classifier, probing detection, chat CLI (83f8775)
   - 240 tests pass. Live runs on qwen3:4b-instruct-2507 (CPU): verified status with record
     date, stale offer, missing docs, staff first name, FAQ verbatim, deadlines; real/fake
     existence pair byte-identical with the classifier OFF (Title and lower case).
@@ -66,7 +66,7 @@ Environment notes:
   - Found live and fixed: thinking model ignored think:false (switched model); invented
     hours/dates (firm content grounded in prompt; guard blocked the invented dates);
     model skipped verification (moved to code); promised callbacks not booked (auto-booked).
-- [ ] 2.4 Held-out evals (committed before tuning) (NEXT)
+- [x] 2.4 Held-out evals (committed before tuning) (this commit; 30 cases in evals/holdout/holdout.yaml)
 - [ ] 2.4 Held-out evals (committed before tuning)
 - [ ] 2.5 Eval suite (~150) + runner + metrics
 - [ ] 2.6 Full eval run, improve, re-run
