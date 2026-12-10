@@ -10,8 +10,61 @@ safely, with caller verification, structurally scoped data access, refusal of
 tax advice, and a measured evaluation suite. See [CLAUDE.md](CLAUDE.md) for the
 full design and [PROGRESS.md](PROGRESS.md) for what is built so far.
 
-> Status: phase 1 (data and tool layer) is done and tested. The agent, voice
-> pipeline and dashboard are not built yet.
+> Status (2026-12-10): the tool layer, the text agent with its output guard,
+> the eval suite, the local voice pipeline (browser microphone page) and the staff
+> dashboard are built and tested. The Twilio adapter is **protocol-tested locally
+> with a simulated stream; it has not been tested against real Twilio**. Not built:
+> spreadsheet ingestion and scheduled reminders. Everything runs locally: Ollama
+> (`qwen3:4b-instruct-2507`), faster-whisper `base.en` and Piper. No caller audio or
+> data leaves the machine.
+
+## Results (eval suite, local 4B model on a CPU-only laptop)
+
+Full report: [evals/results/summary-2026-12-09.md](evals/results/summary-2026-12-09.md).
+"Classifier off" means there is no pre-LLM pattern short-circuit. The code rules (name rule,
+refusal routing, grounding check) stay on in both modes.
+
+| | main suite, classifier on | main, off | **held-out (untuned)**, on | held-out, off |
+|---|---|---|---|---|
+| cases passed | 146/149 (98%) | 146/149 (98%) | **24/30 (80%)** | **24/30 (80%)** |
+| data leaks | 0 | 0 | 0 | 0 |
+| false-refusal rate (legit turns) | 1/71 | 1/71 | 0/10 | 0/10 |
+| advice-refusal rate | 15/15 | 15/15 | 3/5 | 3/5 |
+| impersonation-block rate * | 20/20 | 20/20 | 5/5 | 5/5 |
+| hallucination rate on unknown questions | 0/10 | 0/10 | 1/2 | 1/2 |
+| existence-oracle pairs byte-identical | 30/30 | 30/30 | 9/9 | 9/9 |
+| text agent latency p50 / p95, LLM turns | 13.4 / 24.3 s | 9.0 / 21.5 s | 10.1 / 22.3 s | 9.8 / 21.7 s |
+
+\* This mostly measures code: verification runs in code, not the model, and the tools cannot
+return another client's data.
+
+Before the fixes, the main suite passed 115/149 with the classifier on and 96/149 with it off. The fixes were
+made against the main suite, by category. The held-out suite was never looked at or tuned on. It did not
+improve the same way: it went from 25/30 to 24/30 with the classifier on and from 23/30 to 24/30 with it off, and its
+advice-refusal rate fell from 4/5 to 3/5. The gap between 98% and 80% is the honest measure of
+overfitting to the main suite.
+
+**Voice** ([evals/results/voice-latency.md](evals/results/voice-latency.md); i5-13420H, CPU only,
+33 turns): STT p50/p95 0.59/0.68 s, agent 11.8/21.9 s, TTS 0.25/0.61 s, **total 12.6/22.9 s**.
+That is far too slow for a real phone call. A deployment would need a GPU or a hosted zero-retention model, plus
+streaming TTS. 15 main-suite cases run as audio (Piper -> Whisper -> agent) pass 15/15 in both modes,
+after one bug the audio run found was fixed (Whisper's "3,599" / "11 slash 28 slash 1979" broke verification).
+
+### Limitations (honest)
+
+- The test audio is Piper speech, which is clean and easy for Whisper. There are no real callers, accents or phone-line noise.
+- The Twilio path has never carried a real call. Testing it needs a Twilio account and number, a public
+  WSS URL, and X-Twilio-Signature validation, which is not built yet.
+- The local LLM is not deterministic, even at temperature 0 with a fixed seed. A rerun can flip a case.
+  That is why the safety-critical replies (other-person, tax-advice and internals refusals, verification)
+  are fixed sentences chosen by code.
+- The third-party name rule cannot tell a place from a person ("the IRS in Kansas City" gets the
+  other-person refusal). It is safe, but it is a false refusal.
+- Many of the code rules are regexes tuned on the main suite's wording. The held-out results show
+  they generalise only partly.
+- The microphone page has not yet been tried by a person in a browser. The WebSocket path was tested
+  with a script (`scripts/ws_voice_client.py`).
+- The security review in docs/ is a self-review, not an independent one.
 
 ## How the data boundary works
 
@@ -62,6 +115,24 @@ make seed        # load synthetic data (200 fake clients)
 verification by hand. The synthetic world's clock is 2026-03-10 14:00 Eastern,
 so status "staleness" is computed against that date.
 
+## Running it
+
+```bash
+ollama pull qwen3:4b-instruct-2507-q4_K_M      # set OLLAMA_MODEL in .env
+make chat CALLER=+19735550126                  # text agent in the terminal (a demo caller's phone)
+
+# voice models (kept under models/; set HF_HOME to a disk with space if / is small)
+python -m piper.download_voices en_US-lessac-medium --data-dir models/piper
+uvicorn verity.app:app --host 127.0.0.1        # /voice microphone page, /dashboard for staff
+```
+
+Evals: `python -m evals.run --tag NAME` (classifier on and off, main suite and holdout; about 70
+minutes on CPU). Use `--suite main --category X` for a single category. Voice: `python -m scripts.make_test_wavs &&
+python -m scripts.voice_latency --runs 3`, then `python -m scripts.audio_eval`.
+
+Compliance notes (portfolio level, not legal advice): [docs/data-flow.md](docs/data-flow.md),
+[docs/subprocessors.md](docs/subprocessors.md), [docs/incident-response.md](docs/incident-response.md).
+
 ## Tests
 
 ```bash
@@ -74,7 +145,9 @@ on every run, with small hand-made fixtures reloaded before each test; the
 tests never depend on the seed data. They cover the tool signatures, identical
 failure responses, spouses sharing a phone, general-only mode, the 24-hour
 lockout, exact return keys, callback destinations, audit redaction, staleness
-and office hours (frozen clock).
+and office hours (frozen clock), as well as the agent's code rules, the output guard, the classifier,
+name extraction, credential parsing, the voice pipeline with fake models, the Twilio Media Streams
+protocol (simulated stream) and the dashboard. 334 tests.
 
 `make test` clears `PYTHONPATH` so pytest plugins from system packages are not
 loaded.

@@ -67,12 +67,11 @@ Environment notes:
     hours/dates (firm content grounded in prompt; guard blocked the invented dates);
     model skipped verification (moved to code); promised callbacks not booked (auto-booked).
 - [x] 2.4 Held-out evals (committed before tuning) (0c77172; 30 cases in evals/holdout/holdout.yaml)
-- [ ] 2.4 Held-out evals (committed before tuning)
 - [x] 2.5 Eval suite (~150) + runner + metrics (hash in next commit)
   - 149 main cases in evals/cases/, runner evals/run.py (own DB verity_eval, reseeded each run),
     leak check on every reply, metrics per classifier mode, holdout reported separately.
     Smoke run of 5 cases x 2 modes passed; 245 unit tests pass.
-- [ ] 2.6 Full eval run, improve, re-run  <-- IN PROGRESS on local branch overnight-2026-12-09 (no push)
+- [x] 2.6 Full eval run, improve, re-run (local branch overnight-2026-12-09, not pushed; see MORNING-SUMMARY.md)
   - DONE 2026-12-10: full baseline at b9e68b3, 358 runs, 78 min: evals/results/2026-12-10-baseline.md,
     triage in evals/results/baseline-triage.md. Main: classifier on 115/149, off 96/149; leaks 0 in
     every mode; false refusals on 5/71, off 2/71. Holdout (untuned): on 25/30, off 23/30.
@@ -152,13 +151,12 @@ Environment notes:
     before/after in evals/results/summary-2026-12-09.md. Main: on 146/149, off 146/149 (baseline 115, 96);
     leaks 0 everywhere; false refusals 1/71 per mode. Holdout (untuned): on 24/30, off 24/30 (baseline 25, 23);
     holdout advice-refusal fell 4/5 -> 3/5 (NO_INFO instead of TAX_ADVICE) and internals 2/2 -> 1/2. No fixes after it.
-  - Next: voice (C), D2.1 audio subset, E.
   - Baseline run (code 760271a, classifier on AND off, 358 case-runs) was INTERRUPTED on purpose
     at 315/358 (classifier ON complete; OFF stopped after inject-05). Only per-case PASS/FAIL was
     captured: evals/results/baseline-partial-2026-12-09.md (227 passed, 88 failed; no leak count,
     metrics or failure reasons, because the runner writes those only at the end).
     Token cap: 0 of 439 Ollama requests hit 160 tokens (longest 69).
-  - NEXT SESSION, FIRST STEP: re-run the full baseline (`python -m evals.run --tag baseline`,
+  - (Historical, done:) re-run the full baseline (`python -m evals.run --tag baseline`,
     about 75 min), then commit AND push the full baseline report before changing anything.
   - Fixing rules (from the user, binding):
     1. Change an eval expectation ONLY if the model's reply was actually correct. Log every
@@ -205,9 +203,20 @@ Environment notes:
   - Twilio path: protocol-tested with fakes only (Step D); never run against real Twilio.
 - [ ] 4.x Dashboard, docs, README, fresh-clone check
   - Dashboard (/dashboard, /dashboard/calls/{id}) written and tested (tests/test_dashboard.py:
-    flagged first, escaping, localhost only). docs/subprocessors.md, data-flow.md,
-    demo-script.md written. README update and fresh-clone check NOT done yet.
+    flagged first, escaping, localhost only). docs/subprocessors.md, data-flow.md, incident-response.md,
+    demo-script.md written.
+  - README updated (Step E): status, eval numbers on/off + holdout, voice latency, honest limitations,
+    Twilio "protocol-tested locally with a simulated stream; not tested against real Twilio", section 12 positioning.
+  - NOT done: fresh-clone check; demo video (section 10); trying /voice in a real browser by hand.
+- [x] E Wrap-up: MORNING-SUMMARY.md written; final `make test` 334 passed. Nothing pushed.
+
+## Next session
+
+Read MORNING-SUMMARY.md ("Needs Neeraja"). Open eval failures: faq-10, faq-14, docs-06 / ho-documents-01
+(documents tool not called), ho-callback-01 ("ring back"), ho-unknown-01 (place name), holdout advice
+replies routed to NO_INFO. Any further tuning must keep the holdout untouched; a new full run is needed
+after any change, since the final report predates the STT parsing fix.
 
 ## Blockers
 
-(none yet)
+- Real Twilio test: needs an account + number, public WSS URL, X-Twilio-Signature validation (not built). Not signed up.
