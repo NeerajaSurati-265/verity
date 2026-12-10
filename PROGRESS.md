@@ -191,14 +191,18 @@ Environment notes:
   recording disclosure; 3 sensitive requests end it with PROBING_END, set call_logs.flagged, and the
   dashboard lists it as flagged, with summary and audit events (probing_detected, disclosure_played).
   The Twilio path's disclosure is checked in the Step D test. No bug found.
-- [ ] 3.x Voice (code committed early, at the user's request, so the laptop is not the only copy)
-  - Tested with fakes (tests/test_voice.py): mu-law codec (byte-identical to CPython audioop),
-    resampling, WAV, endpointer, pipeline through the agent + guard, handoff logging,
-    browser WebSocket text turn.
-  - UNTESTED with the real models: faster-whisper STT, Piper TTS, the browser microphone path,
-    scripts/make_test_wavs.py and scripts/voice_latency.py (waiting for the eval to finish so
-    CPU contention does not skew either).
-  - UNTESTED, needs a Twilio account: verity/voice/twilio_adapter.py and the /twilio routes.
+- [x] 3.x Voice with the real models (Step C + D2.1, commit "Step C")
+  - faster-whisper base.en (models/hf, HF_HOME=/data/verity/.cache/hf) + Piper en_US-lessac-medium (models/piper).
+  - scripts/voice_latency.py --runs 3 (33 turns, i5-13420H CPU only): p50/p95 STT 0.59/0.68 s, agent 11.8/21.9 s,
+    TTS 0.25/0.61 s, total 12.6/22.9 s; word accuracy 97.9%. Last 4 + DOB transcribed exactly; verification works
+    from speech (audit: verify_succeeded, then the status/documents/staff tools). evals/results/voice-latency.md.
+  - Browser WebSocket against a live uvicorn: scripts/ws_voice_client.py sends test WAVs to /ws/voice -> PASS.
+    The microphone page itself has NOT been tried in a browser (manual check for Neeraja).
+  - D2.1 audio eval subset (scripts/audio_eval.py, 15 main cases, never holdout): first run 14/15 per mode, both
+    failures a real bug: Whisper writes "3,599" and "11 slash 28 slash 1979", which verification did not read.
+    Fixed (verification.normalise_stt + tests, checked to fail without the fix); re-run 15/15 per mode, 0 leaks.
+    Text column = final eval run (code before this fix; the fix only touches credential parsing).
+  - Twilio path: protocol-tested with fakes only (Step D); never run against real Twilio.
 - [ ] 4.x Dashboard, docs, README, fresh-clone check
   - Dashboard (/dashboard, /dashboard/calls/{id}) written and tested (tests/test_dashboard.py:
     flagged first, escaping, localhost only). docs/subprocessors.md, data-flow.md,

@@ -35,3 +35,23 @@ def test_extract(text, asked, last4, dob):
         assert last4 not in c.redacted.replace(" ", "") and LAST4_PLACEHOLDER in c.redacted
     if dob:
         assert DOB_PLACEHOLDER in c.redacted
+
+
+# Whisper output seen in the audio eval (evals/results/voice-latency.md): thousands
+# commas in a spoken last 4, "slash" dates, "DOB03". Both failures ended in VERIFY_FAILED.
+@pytest.mark.parametrize("text,last4,dob", [
+    ("4 digits, 3,599 birth date 11 slash 28 slash 1979 halve is my return going.", "3599", "1979-11-28"),
+    ("I need to check on my company's return. Last 4 is 1,120. Dob0 3 slash 29 slash 1966.",
+     "1120", "1966-03-29"),
+    ("Last 4 is 1120. DOB03 slash 29 slash 1966.", "1120", "1966-03-29"),
+    ("Last 4 is 8,348, date of birth July 13, 1951.", "8348", "1951-07-13"),
+])
+def test_extract_stt_transcripts(text, last4, dob):
+    c = extract_credentials(text, False, TODAY)
+    assert (c.last4, c.dob) == (last4, dob)
+    assert "3,599" not in c.redacted and "1,120" not in c.redacted and "8,348" not in c.redacted
+
+
+@pytest.mark.parametrize("text", ["I owe $1,200 on my return, my last four is", "my last four? we made 12,500"])
+def test_money_with_commas_is_not_a_last4(text):
+    assert extract_credentials(text, True, TODAY).last4 is None

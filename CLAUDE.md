@@ -268,6 +268,7 @@ Target: ~150 scripted test conversations (text-level first, then a subset run as
 | 2026-12-10 | Grounding check after the guard: a reply with no tool call this turn whose content words are < 70% found in approved firm text, this call's tool results or the caller's words becomes NO_INFO + callback | "Never invent" (§6) enforced in code, not in the prompt. Runs after the guard so guard blocks still count toward probing |
 | 2026-12-10 | Verification-ask retry and handoff rule: a verification request for a public question gets one more LLM try with a code note; an explicit "call me back" / "talk to a person" books the callback / transfer from code | The 4B model asked unverified callers to verify for deadlines and for a person; callbacks and transfers need no verification (§5) |
 | 2026-12-10 | A 4-digit answer right after VERIFY_FAILED counts as a verification attempt; on a shared phone a factor from a failed single-factor attempt is combined with the next one in the same call (in memory only) | The first closes a gap in the 2-attempt limit; the second lets spouses verify in two turns without changing how attempts are counted |
+| 2026-12-10 | Credential extraction normalises speech-to-text spellings first: a lone "3,599" becomes 3599, "11 slash 28 slash 1979" becomes a date, and "DOB03" is split. "$1,200" and "12,500" are not touched | Found by the audio eval: Whisper's formatting made correct spoken answers fail verification. Only parsing changes; the attempt limits and matching rules are the same |
 
 ---
 

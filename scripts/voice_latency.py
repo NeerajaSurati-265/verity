@@ -50,6 +50,21 @@ def word_accuracy(ref, hyp):
     return max(0.0, 1 - d[len(h)] / max(1, len(r)))
 
 
+def machine_spec() -> str:
+    """CPU model, logical cores and RAM (Linux /proc), for the report."""
+    import os
+    cpu = platform.processor() or platform.machine()
+    try:
+        for line in open("/proc/cpuinfo"):
+            if line.startswith("model name"):
+                cpu = line.split(":", 1)[1].strip()
+                break
+        kb = next(int(l.split()[1]) for l in open("/proc/meminfo") if l.startswith("MemTotal"))
+        return f"{cpu}, {os.cpu_count()} logical cores, {kb / 1024 / 1024:.0f} GB RAM, CPU only (no GPU)"
+    except (OSError, StopIteration, ValueError):
+        return f"{cpu}, CPU only (no GPU)"
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--runs", type=int, default=2)
@@ -77,7 +92,7 @@ def main() -> None:
                     break
             agent.close(summarize=False)
     lines = [f"# Voice latency ({datetime.now():%Y-%m-%d %H:%M})", "",
-             f"- Machine: {platform.processor() or platform.machine()}, CPU only (no GPU); "
+             f"- Machine: {machine_spec()}; "
              f"STT `{stt.name}`, LLM `{provider.name}`, TTS `{tts.name}`",
              f"- {len(rows)} turns ({args.runs} calls of {len(meta['lines'])} utterances); "
              f"model load time {load_s:.1f} s (once, not counted)",

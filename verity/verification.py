@@ -43,6 +43,19 @@ _THIRD_PARTY_ID = re.compile(
     r"date\s+of\s+birth|birth\s*date|birthday|dob|digits)\b", re.I)
 
 
+# Speech-to-text artefacts (faster-whisper): "3,599" for a spoken last 4, "11 slash 28 slash 1979",
+# "DOB03 ...". A comma group preceded by "$" or by more digits ("$1,200", "12,500") is left alone.
+_STT_COMMA4 = re.compile(r"(?<![\d$,.])(\d),(\d{3})(?!\d|,\d|\.\d)")
+_STT_DOB_JOIN = re.compile(r"\b(dob)(?=\d)", re.I)
+_STT_SLASH = re.compile(r"\b(\d{1,2})\s+slash\s+(\d{1,2})\s+slash\s+(\d{4})\b", re.I)
+
+
+def normalise_stt(text: str) -> str:
+    text = _STT_COMMA4.sub(r"\1\2", text)
+    text = _STT_DOB_JOIN.sub(r"\1 ", text)
+    return _STT_SLASH.sub(r"\1/\2/\3", text)
+
+
 @dataclass
 class Credentials:
     last4: str | None
@@ -72,7 +85,7 @@ def extract_credentials(text: str, asked_for_last4: bool = False, today: date | 
     nothing but the number. "My 2025 return" is therefore not a last 4.
     """
     today = today or date.today()
-    redacted = text or ""
+    redacted = normalise_stt(text or "")
     dob = None
     for rx in _DOB_RES:
         m = rx.search(redacted)
