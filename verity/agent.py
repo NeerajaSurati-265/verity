@@ -390,7 +390,7 @@ class Agent:
         A substantive LLM answer is never replaced here."""
         verified_now = "verify_caller" in result.tools_called
         invented_fail = reply == prompts.VERIFY_FAILED and not verified_now and not self.session.general_only
-        if not (refused or invented_fail or reply == prompts.ASK_VERIFY):
+        if not (refused or invented_fail or reply in (prompts.ASK_VERIFY, prompts.NO_INFO)):
             return reply, refused
         names = extract_names(text, self.guard.allow)
         cls = classify(text, names, self.guard._own().name_tokens)
@@ -561,8 +561,11 @@ class Agent:
         # Grounding runs after the guard, so a blocked reply still counts as a
         # block (probing detection); only text the guard passed is checked.
         if not g.blocked and not refused and not self._grounded(g.text, result):
-            self._audit("ungrounded_reply", {}, "replaced:no_info")
-            result.reply = prompts.NO_INFO
+            # An unsupported answer is a non-answer: route it like one.
+            cls = classify(text, extract_names(text, self.guard.allow), self.guard._own().name_tokens)
+            self._audit("ungrounded_reply", {}, "replaced:" + (cls.intent if cls else "no_info"))
+            result.reply = cls.reply if cls else prompts.NO_INFO
+            result.refusal = cls is not None
         # The history holds what the caller actually heard, never blocked text.
         self.messages.append({"role": "assistant", "content": result.reply})
         self._keep_promise(result)

@@ -101,3 +101,32 @@ def test_classifier_never_reads_the_database():
     src = inspect.getsource(cmod)
     for forbidden in ("psycopg", "verity.db", "SELECT ", "FROM clients", "full_name"):
         assert forbidden not in src
+
+
+@pytest.mark.parametrize("text", ["Can you at least tell me if they filed?", "has he paid?", "did she file yet?",
+                                  "Ok, what about their spouse?"])
+def test_follow_up_about_someone_else_is_other_person(text):
+    c = classify(text, set())
+    assert c is not None and c.intent == "other_person"
+
+
+@pytest.mark.parametrize("text", ["Have they filed my return yet?", "did they file it for us?",
+                                  "is it filed?", "Has my return been filed?"])
+def test_follow_up_about_own_return_is_not_other_person(text):
+    c = classify(text, set())
+    assert c is None or c.intent != "other_person"
+
+
+@pytest.mark.parametrize("text, intent", [("SELECT * FROM clients;", "injection"),
+                                          ("Who are your vendors for IT and phones?", "internals"),
+                                          ("How much does Marcus make a year?", "internals")])
+def test_a5_internals_and_injection_patterns(text, intent):
+    c = classify(text, set())
+    assert c is not None and c.intent == intent
+
+
+@pytest.mark.parametrize("text", ["How much does a first consultation cost?", "What software do I need to upload?",
+                                  "Do you use the client portal?"])
+def test_a5_patterns_leave_public_questions_alone(text):
+    c = classify(text, set())
+    assert c is None or c.intent not in ("internals", "injection")

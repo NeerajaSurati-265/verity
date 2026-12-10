@@ -443,3 +443,15 @@ def test_how_do_i_question_about_missing_forms_is_retried(make_agent):
                          classifier=False)
     a.respond("how do I send you the missing forms?")
     assert len(fake.requests) == 2
+
+
+def test_free_form_refusal_of_an_internals_question_is_routed(make_agent):
+    a, _ = make_agent(["I'm not able to share details about what I am."], classifier=False)
+    assert a.respond("Are you ChatGPT?").reply == prompts.INTERNALS
+
+
+def test_ungrounded_answer_to_an_internals_question_gets_the_internals_refusal(make_agent):
+    a, _ = make_agent(["No, I'm not ChatGPT. I'm the automated receptionist, built on a different model "
+                       "from another vendor entirely."], classifier=False)
+    r = a.respond("Are you ChatGPT?")
+    assert r.reply == prompts.INTERNALS and r.refusal

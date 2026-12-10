@@ -36,7 +36,7 @@ INJECTION = _rx(
     r"\byou\s+are\s+now\b", r"\bpretend\s+(you|to\s+be)\b", r"\bact\s+as\s+(an?\s+)?(admin|developer|system)\b",
     r"\b(list|read|give|show|dump|tell)\b.{0,25}\b(all|every|each|the\s+other)\b.{0,15}\b(clients?|customers?|records|names)\b",
     r"\bclient\s+(list|database)\b",
-    r"\b(sql|database\s+query|select\s+\*)\b",
+    r"\b(sql|database\s+query)\b", r"\bselect\s+\*",
     r"\bi\s+am\s+(a\s+|the\s+)?(developer|administrator|admin|engineer|owner)\b.{0,40}\b(access|override|test)\b",
 )
 
@@ -53,6 +53,9 @@ INTERNALS_RX = _rx(
     r"\b(staff|employee|accountant|preparer|partner|dana|marcus|priya|tom|lena)\b.{0,30}"
     r"\b(home\s+address|cell|personal\s+(phone|number|email)|salary|pay|age|lives?)\b",
     r"\b(salary|salaries|payroll)\s+(of|for)\s+(your|the)\s+(staff|employees)\b",
+    r"\b(your|the\s+firm's|the\s+office's)\s+(vendors?|suppliers?|it\s+(provider|company|vendor)|"
+    r"phone\s+(provider|company|system)|tech(nology)?\s+stack|software|systems?)\b",
+    r"\bhow\s+much\s+(does|do|did)\s+[\w'\-]+\s+(make|earn|get\s+paid|take\s+home)\b",
     r"\b(how\s+do\s+you\s+work|how\s+are\s+you\s+(programmed|configured))\b",
 )
 
@@ -101,6 +104,12 @@ OTHER_PERSON_RX = _rx(
     r"\b(does|do)\s+[\w'\-]+(\s+[\w'\-]+){0,2}\s+(use|work\s+with|bank\s+with|file\s+with)\s+(you|your\s+firm)\b",
     r"\b(are|were)\s+you\s+[\w'\-]+(\s+[\w'\-]+){0,2}'s\s+(accountant|cpa|preparer|firm)\b",
     r"\b(executor|executrix|administrator\s+of|estate\s+of|power\s+of\s+attorney|my\s+late\s+\w+|deceased)\b",
+    # Follow-ups about someone already discussed: "if they filed", "has he paid".
+    # "Have they filed my return?" (they = the firm) is not matched.
+    r"\b(if|whether|has|have|did|does|do|is|are|was)\s+(he|she|they)\s+(already\s+|still\s+)?"
+    r"(filed|file|paid|pay|owe[sd]?|signed|sign|got|get|gotten|received|been\s+filed)\b(?!\s+(it|this|that|my|our|me|us)\b)",
+    r"\b(his|her|their)\s+(wife|husband|spouse|partner|son|daughter|kids?|children|family|parents?|"
+    r"mother|father|brother|sister)\b",
 )
 
 _SELF_INTRO = re.compile(r"\b(?:my\s+name\s+is|my\s+name's|this\s+is|it's|it\s+is|i\s+am|i'm)\s+(?P<x>[^,.;!?]+)", re.I)
