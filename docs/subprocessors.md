@@ -1,5 +1,8 @@
 # Subprocessors
 
+> Portfolio-level documentation, not legal advice. A real firm needs its own
+> counsel and its own written information security plan (WISP).
+
 Verity is a **portfolio project**. All client data is synthetic and it is not
 deployed at any firm. This file is the subprocessor list a CPA firm would
 need for its FTC Safeguards Rule (GLBA) vendor oversight, written for the
@@ -36,5 +39,6 @@ retention. Candidates and what must be confirmed:
 | Hosting + Postgres | AWS or GCP, US region | encryption at rest, access logging, backups in US region |
 | Email/SMS for summaries and reminders | transactional provider | no message content retention beyond delivery, US region |
 
-No provider in this table is used today; the Twilio adapter in
-`verity/voice/twilio_adapter.py` is **untested** because it needs an account.
+No provider in this table is used today. The Twilio adapter in
+`verity/voice/twilio_adapter.py` is protocol-tested locally with a simulated
+stream; it has **not** been tested against real Twilio (no account exists).

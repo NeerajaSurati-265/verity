@@ -1,6 +1,7 @@
 # Data flow
 
-Portfolio project; synthetic data only; not deployed. This shows where data
+Portfolio project; synthetic data only; not deployed. Portfolio-level
+documentation, not legal advice. This shows where data
 goes during one call, and the controls at each step.
 
 ```mermaid
@@ -11,12 +12,14 @@ flowchart LR
 
     subgraph agent[Agent.respond]
       direction TB
-      names[Name extraction<br/>caller words only] --> cred[Verification finder<br/>last 4 / DOB -> verify_caller<br/>then replaced by placeholders]
-      cred --> cls[Pre-LLM classifier<br/>constant refusals]
-      cls --> llm[LLM tool loop<br/>Ollama, local, max 5 rounds]
-      llm --> norm[Refusal normaliser]
+      names[Name extraction<br/>caller words only] --> cred[Verification finder<br/>last 4 / DOB -> verify_caller<br/>then replaced by placeholders<br/>someone else's -> not verified]
+      cred --> cls[Third-party name rule always on<br/>+ pre-LLM classifier if on<br/>constant refusals]
+      cls --> blind[Name blinding<br/>names -> placeholder]
+      blind --> llm[LLM tool loop<br/>Ollama, local, max 5 rounds<br/>verification-ask retry]
+      llm --> norm[Handoff rule, refusal<br/>normaliser + routing]
       norm --> guard[Output guard<br/>names, echo, DB names,<br/>amounts, SSN, phones, emails,<br/>ids, dates]
-      guard --> probe[Probing check<br/>3 refusals/blocks -> end + flag]
+      guard --> ground[Grounding check<br/>unsupported -> NO_INFO]
+      ground --> probe[Probing check<br/>3 refusals/blocks -> end + flag]
     end
 
     llm <-->|8 scoped tools,<br/>no ids as arguments| tools[Tool layer<br/>session-scoped client_id]
@@ -28,7 +31,8 @@ flowchart LR
     db --> dash[Staff dashboard<br/>localhost only, escaped]
 ```
 
-\* The Twilio adapter is written but untested (needs an account).
+\* The Twilio adapter is protocol-tested locally with a simulated stream; it
+has not been tested against real Twilio (needs an account).
 
 ## What each component can see
 
@@ -51,13 +55,22 @@ flowchart LR
    ID must match `phone_on_file` and the knowledge check must match exactly one
    client; both factors on shared phones; 2 failures per call -> general-only;
    5 per number per 24 h -> locked. The LLM never sees the answers.
-4. **Classifier** (`verity/classifier.py`): existence probes, other people,
-   tax advice, internals and injection get constant replies without the LLM.
+4. **Rules before the LLM** (`verity/agent.py`, `verity/classifier.py`):
+   always on: a turn naming someone other than the caller, or giving someone
+   else's last 4 / birthday, gets the OTHER_PERSON constant without the LLM
+   (the LLM is not deterministic, so only code keeps replies byte-identical).
+   Optional classifier: existence probes, other people, tax advice, internals
+   and injection get constant replies without the LLM. Any name that still
+   reaches the LLM is replaced by `[name]`.
 5. **LLM + tools** (`verity/agent.py`, `verity/tools.py`): 8 tools offered,
    strict dispatch, no tool takes an identifier; `client_id` comes from the
    server-side session.
-6. **Output guard** (`verity/guard.py`): the whole reply is replaced by a
-   constant if anything not belonging to the verified caller is found.
+6. **After the LLM** (`verity/agent.py`): explicit callback / person requests
+   are booked by code; an LLM non-answer is mapped to the right constant;
+   **output guard** (`verity/guard.py`) replaces the whole reply with a
+   constant if anything not belonging to the verified caller is found; then a
+   grounding check replaces unsupported answers with "I don't have that
+   information" plus a callback.
 7. **Audit** (`audit_events`): every tool call, refusal, block and dispatch
    rejection, with free text scrubbed of digit runs and dates.
 8. **Retention**: call logs and audit events stay in the firm's database; a

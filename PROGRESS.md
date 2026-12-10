@@ -177,6 +177,11 @@ Environment notes:
   - Status everywhere: "protocol-tested locally with a simulated stream; not tested against real
     Twilio". A real test still needs a Twilio account + number, a public HTTPS/WSS URL (tunnel), and
     X-Twilio-Signature validation (not built).
+- [x] D2.3 Compliance docs (portfolio-level, "not legal advice"): docs/subprocessors.md (all local,
+  no subprocessors), docs/data-flow.md (diagram updated with the 2.6 code rules), docs/incident-response.md (new)
+- [x] D2.4 CLAUDE.md section 11: local models, scope cuts, browser-mic channel / Twilio status, and the
+  2.6 code rules (name rule, blinding, third-party credentials, routing, grounding, retry, handoff,
+  verification-flow changes)
 - [ ] 3.x Voice (code committed early, at the user's request, so the laptop is not the only copy)
   - Tested with fakes (tests/test_voice.py): mu-law codec (byte-identical to CPython audioop),
     resampling, WAV, endpointer, pipeline through the agent + guard, handoff logging,
