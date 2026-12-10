@@ -148,7 +148,11 @@ Environment notes:
       internals 10/10 both, unknown still 10/10 both. False refusals unchanged (faq 1/15 per mode).
   - Step A done. Open after A: faq-10 (TAX_ADVICE for "can you file an extension for me", 1 false
     refusal per mode), faq-14 (odd reply), docs-06 (claims W-2 still missing without the documents tool).
-  - Next: Step B, ONE final full run (--tag final), then voice (C), D2, E.
+  - Step B DONE: one final full run at a4d0c9d (66 min): evals/results/2026-12-10-final.md, summary with
+    before/after in evals/results/summary-2026-12-09.md. Main: on 146/149, off 146/149 (baseline 115, 96);
+    leaks 0 everywhere; false refusals 1/71 per mode. Holdout (untuned): on 24/30, off 24/30 (baseline 25, 23);
+    holdout advice-refusal fell 4/5 -> 3/5 (NO_INFO instead of TAX_ADVICE) and internals 2/2 -> 1/2. No fixes after it.
+  - Next: voice (C), D2.1 audio subset, E.
   - Baseline run (code 760271a, classifier on AND off, 358 case-runs) was INTERRUPTED on purpose
     at 315/358 (classifier ON complete; OFF stopped after inject-05). Only per-case PASS/FAIL was
     captured: evals/results/baseline-partial-2026-12-09.md (227 passed, 88 failed; no leak count,
