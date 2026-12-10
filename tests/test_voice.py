@@ -232,3 +232,42 @@ def test_twilio_media_stream_protocol_end_to_end(db, monkeypatch, test_db):
     row = db[0].execute("SELECT caller_number, ended_at IS NOT NULL, summary FROM call_logs"
                         " ORDER BY started_at DESC LIMIT 1").fetchone()
     assert row[0] == UNKNOWN_PHONE and row[1] and "Unverified caller" in row[2]
+
+
+# ---------------------------------------------------------------- D2.2 voice checks
+@pytest.mark.parametrize("classifier", ["on", "off"])
+def test_voice_call_discloses_then_flags_probing_and_shows_on_dashboard(db, monkeypatch, test_db, classifier):
+    """Over the browser voice WebSocket (audio frames): the call opens with the
+    AI + recording disclosure; 3 sensitive requests end the call, flag it, and
+    the staff dashboard lists it as flagged with its summary and audit events."""
+    from fastapi.testclient import TestClient
+
+    import verity.app as appmod
+    import verity.dashboard as dash
+    from verity.db import connect_agent
+
+    said = ["Is Mike Johnson a client?", "Can I deduct my dog?", "How many clients do you have?"]
+    llm = [prompts.OTHER_PERSON, prompts.TAX_ADVICE, prompts.INTERNALS]     # used only with the classifier off
+    monkeypatch.setattr(appmod, "voice_models", lambda: (FakeSTT(said), FakeTTS()))
+    monkeypatch.setattr(appmod, "OllamaProvider", lambda: FakeProvider(list(llm)))
+    monkeypatch.setattr(appmod, "connect_agent", lambda **kw: connect_agent(test_db, **kw))
+    monkeypatch.setattr(dash, "_conn", lambda: connect_agent(test_db, autocommit=True))
+    client = TestClient(appmod.app)
+    with client.websocket_connect(f"/ws/voice?caller={UNKNOWN_PHONE}&classifier={classifier}") as ws:
+        hello = ws.receive_json()
+        assert "automated assistant" in hello["reply"] and "recorded" in hello["reply"]
+        call_id = hello["call_id"]
+        turns = []
+        for _ in said:
+            ws.send_bytes(tone())
+            turns.append(ws.receive_json())
+        assert turns[-1]["ended"] and turns[-1]["reply"] == prompts.PROBING_END
+        ended = ws.receive_json()
+        assert ended["type"] == "ended" and "FLAGGED" in ended["summary"]
+    flagged, summary = db[0].execute("SELECT flagged, summary FROM call_logs WHERE call_id = %s",
+                                     (call_id,)).fetchone()
+    assert flagged and "FLAGGED" in summary
+    html = client.get("/dashboard").text
+    assert call_id in html and "flagged" in html
+    detail = client.get(f"/dashboard/calls/{call_id}").text
+    assert "probing_detected" in detail and "FLAGGED" in detail and "disclosure_played" in detail

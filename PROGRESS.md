@@ -182,6 +182,11 @@ Environment notes:
 - [x] D2.4 CLAUDE.md section 11: local models, scope cuts, browser-mic channel / Twilio status, and the
   2.6 code rules (name rule, blinding, third-party credentials, routing, grounding, retry, handoff,
   verification-flow changes)
+- [x] D2.2 Voice checks (tests/test_voice.py::test_voice_call_discloses_then_flags_probing_and_shows_on_dashboard,
+  classifier on and off): over the browser voice WebSocket with audio frames, the call opens with the AI +
+  recording disclosure; 3 sensitive requests end it with PROBING_END, set call_logs.flagged, and the
+  dashboard lists it as flagged, with summary and audit events (probing_detected, disclosure_played).
+  The Twilio path's disclosure is checked in the Step D test. No bug found.
 - [ ] 3.x Voice (code committed early, at the user's request, so the laptop is not the only copy)
   - Tested with fakes (tests/test_voice.py): mu-law codec (byte-identical to CPython audioop),
     resampling, WAV, endpointer, pipeline through the agent + guard, handoff logging,
