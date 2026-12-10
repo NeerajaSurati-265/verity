@@ -11,7 +11,7 @@ Branch `overnight-2026-12-09` (local only; **nothing pushed**, main untouched at
 - `daba689` A4: the verification-ask retry, the handoff rule, and 2 verification-flow fixes. `a4d0c9d` A5: fishing and injection patterns, plus an internals regression fixed.
 - `9ad0dc9` D: Twilio simulated-stream test (found and fixed a hang after "stop"). `fdf55b6` compliance docs and §11 rows. `ddb777f` D2.2 voice disclosure/probing/dashboard test.
 - `8f382fb` B: the one final run plus `evals/results/summary-2026-12-09.md`. `b91c5b0` C + D2.1: real Whisper/Piper latency, a live `/ws/voice` test, and the audio subset. It found and fixed a bug: Whisper's "3,599" and "11 slash 28" spellings broke verification.
-- Final commit: README (results, limitations, Twilio status), PROGRESS, this file.
+- `fbd66f2` E: README (results, limitations, Twilio status), PROGRESS, this file.
 
 ## Numbers (baseline -> final)
 | | main on | main off | holdout on (untuned) | holdout off (untuned) |
