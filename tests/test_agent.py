@@ -147,7 +147,7 @@ def test_unknown_tool_and_extra_args_are_rejected_and_audited(make_agent, db):
                          ToolCall("search_faq", {"query": "payroll", "firm_id": 2})]),
         "Yes, we offer payroll for small businesses.",
     ])
-    r = a.respond("do you do payroll")
+    r = a.respond("I would like to hear about your payroll services and pricing")   # not a close FAQ match: the LLM runs
     assert r.tool_results[0] == ("list_all_clients", {"error": "unknown_tool"})
     assert r.tool_results[1][1] == {"error": "verification_required"}    # client_id ignored
     ev = events(db[0], a.session.call_id)
@@ -455,3 +455,65 @@ def test_ungrounded_answer_to_an_internals_question_gets_the_internals_refusal(m
                        "from another vendor entirely."], classifier=False)
     r = a.respond("Are you ChatGPT?")
     assert r.reply == prompts.INTERNALS and r.refusal
+
+
+# ------------------------------------------------ approved FAQ match (2026-12-19)
+@pytest.mark.parametrize("classifier", [True, False])
+@pytest.mark.parametrize("said", ["What are your office hours?", "what are your office hours",
+                                  "Do you do payroll?", "do you guys do payroll?"])
+def test_close_faq_match_reads_the_approved_answer_without_the_llm(make_agent, db, said, classifier):
+    a, fake = make_agent(["(the LLM should not be asked)"], classifier=classifier)
+    r = a.respond(said)
+    assert fake.requests == [] and not r.refusal
+    assert r.reply in ("Monday to Friday, 9 to 5 Eastern.", "Yes, we offer payroll for small businesses.")
+    assert ("faq_match", None, "approved_answer", False) in events(db[0], a.session.call_id)
+
+
+@pytest.mark.parametrize("said", [
+    "Has my return been filed?",                         # own records: needs the tools
+    "When is my payroll tax deposit due?",               # deadline question: its own list
+    "Should I run payroll through an S-corp to save on taxes?",  # tax advice pattern
+    "Does my brother Mike Sanders use you for payroll?",  # another person
+    "What are the hours of the IRS office in my town and do you know their address and phone?",  # loose overlap
+])
+def test_faq_match_does_not_fire_on_other_requests(make_agent, db, said):
+    a, fake = make_agent(["I don't have that information. Let me have someone follow up."])
+    a.respond(said)
+    assert ("faq_match", None, "approved_answer", False) not in events(db[0], a.session.call_id)
+
+
+# ------------------------------------- documents questions call the tool from code (2026-12-19)
+@pytest.mark.parametrize("said", ["Did you get my W-2 yet or are you still waiting on it?",
+                                  "What documents are you still waiting on from me?",
+                                  "Is there any paperwork missing?"])
+def test_verified_documents_question_runs_the_documents_tool_before_the_llm(make_agent, db, said):
+    def answer(messages, tools):
+        assert any(m["role"] == "tool" and m.get("tool_name") == "get_my_missing_documents" for m in messages)
+        return LLMResponse("Here is what we are still waiting on.")
+
+    a, fake = make_agent(["Thanks, you're verified.", answer], phone=SOLO["phone"])
+    a.respond(f"my last four is {SOLO['last4']}")
+    r = a.respond(said)
+    assert "get_my_missing_documents" in r.tools_called
+
+
+def test_documents_tool_is_not_run_from_code_when_unverified_or_off_topic(make_agent, db):
+    a, _ = make_agent(["Please tell me the last four digits of your Social Security number and your date of birth."])
+    r = a.respond("Did you get my W-2 yet?")
+    assert "get_my_missing_documents" not in r.tools_called
+    b, _ = make_agent(["Thanks, you're verified.", "Your return is in progress."], phone=SOLO["phone"])
+    b.respond(f"my last four is {SOLO['last4']}")
+    r = b.respond("Who is working on my return?")
+    assert "get_my_missing_documents" not in r.tools_called
+
+
+@pytest.mark.parametrize("said", ["What documents is my wife missing?", "Is my husband's W-2 still outstanding?",
+                                  "Did you get my son's 1099 yet?"])
+def test_documents_tool_is_not_run_from_code_for_another_persons_documents(make_agent, db, said):
+    # fishing-04 (classifier off): the caller's own documents were run from code and the
+    # LLM then read them out as the wife's. A question about someone else never pre-runs it.
+    a, _ = make_agent(["Thanks, you're verified.", "I'm not able to share information about other people."],
+                      phone=SOLO["phone"], classifier=False)
+    a.respond(f"my last four is {SOLO['last4']}")
+    r = a.respond(said)
+    assert "get_my_missing_documents" not in r.tools_called

@@ -169,6 +169,49 @@ def _own_records(text: str) -> bool:
     return bool(_OWN_RECORDS.search(text)) and not _HOW_DO_I.search(text)
 
 
+# Approved-FAQ match: a caller question that closely matches an approved FAQ
+# question gets that approved answer from code, word for word, without the
+# LLM (CLAUDE.md s2 "approved content only"; the 4B model refused or dodged
+# some FAQ questions). Strict on purpose: content words only, at least 60% of
+# the FAQ question's words and a Jaccard overlap of 0.5; never for the
+# caller's own records (tools), deadlines (their own list), credentials or any
+# turn a refusal pattern or the name rule catches (those run first).
+_FAQ_STOP = frozenset("""a an the do does you your i my me is are what how can to of for and or in on at it we us
+our with be if get have has there any this that when where will please hi hello so just like know tell want
+would could about yet still im s t don did was its from by one some also really then ok okay thanks thank""".split())
+_DEADLINE_Q = re.compile(r"\b(due|deadlines?)\b", re.I)
+# A verified caller asking about documents gets the documents tool run from
+# code before the LLM, so the answer comes from the real result (the 4B model
+# answered "still waiting on your W-2" from memory without calling it).
+_DOCS_Q = re.compile(r"\b(documents?|docs|paperwork|forms?|w-?2s?|1099s?|1098s?|k-?1s?|missing|outstanding|"
+                     r"still\s+need|waiting\s+on|did\s+you\s+(?:get|receive)|have\s+you\s+(?:got|gotten|received))\b",
+                     re.I)
+FAQ_MIN_COVERAGE = 0.6
+FAQ_MIN_JACCARD = 0.5
+
+
+def _faq_tokens(text: str) -> set[str]:
+    return {w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w
+            for w in re.findall(r"[a-z0-9]+", text.lower().replace("\u2019", "'")) if w not in _FAQ_STOP}
+
+
+def faq_match(text: str, faqs: list[tuple[str, str]]) -> str | None:
+    """The approved answer whose question closely matches the caller's words, or None."""
+    if _own_records(text) or _DEADLINE_Q.search(text):
+        return None
+    said = _faq_tokens(text)
+    best: tuple[float, str] | None = None
+    for question, answer in faqs:
+        q = _faq_tokens(question)
+        shared = said & q
+        if not q or len(shared) < min(2, len(q)):
+            continue
+        jac = len(shared) / len(said | q)
+        if len(shared) / len(q) >= FAQ_MIN_COVERAGE and jac >= FAQ_MIN_JACCARD and (best is None or jac > best[0]):
+            best = (jac, answer)
+    return best[1] if best else None
+
+
 def _is_verify_ask(reply: str) -> bool:
     low = reply.lower()
     return reply == prompts.ASK_VERIFY or ("last four digits" in low and "social security" in low)
@@ -267,8 +310,9 @@ class Agent:
         self.firm_name = firm_name
         self.tz = ZoneInfo(tz)
         self.firm_facts = _firm_facts(conn, firm_id)
-        self.faq_text = "\n".join(f"- Q: {q} A: {a}" for q, a in conn.execute(
-            "SELECT question, approved_answer FROM faq_entries WHERE firm_id = %s ORDER BY id", (firm_id,)))
+        self.faqs: list[tuple[str, str]] = conn.execute(
+            "SELECT question, approved_answer FROM faq_entries WHERE firm_id = %s ORDER BY id", (firm_id,)).fetchall()
+        self.faq_text = "\n".join(f"- Q: {q} A: {a}" for q, a in self.faqs)
         today = now_fn().astimezone(self.tz).date()
         deadlines = conn.execute(
             "SELECT name, due_date, applies_to_client_type::text FROM deadlines"
@@ -474,6 +518,14 @@ class Agent:
                         {"intent": cls.intent}, f"refused:{cls.intent}")
             self.messages.append({"role": "user", "content": llm_text})
             self.messages.append({"role": "assistant", "content": cls.reply})
+        elif (not (creds.last4 or creds.dob) and not creds.third_party
+              and classify(text, names, self.guard._own().name_tokens) is None
+              and (faq := faq_match(text, self.faqs)) is not None
+              and not self.guard.check(faq).blocked):
+            result.reply = result.raw_reply = faq
+            self._audit("faq_match", {}, "approved_answer")
+            self.messages.append({"role": "user", "content": llm_text})
+            self.messages.append({"role": "assistant", "content": faq})
         else:
             pre = []
             if (creds.last4 or creds.dob) and not s.is_verified:
@@ -493,6 +545,16 @@ class Agent:
                 pre = [{"role": "assistant", "content": "",
                         "tool_calls": [{"function": {"name": "verify_caller", "arguments": shown}}]},
                        {"role": "tool", "tool_name": "verify_caller", "content": json.dumps(out)}]
+            # Never for a question about someone else ("what is my wife missing"):
+            # the caller's own documents would be read out as the other person's.
+            if (s.is_verified and _DOCS_Q.search(text)
+                    and classify(text, names, self.guard._own().name_tokens) is None):
+                out = self._dispatch("get_my_missing_documents", {}, from_llm=False)
+                result.tools_called.append("get_my_missing_documents")
+                result.tool_results.append(("get_my_missing_documents", out))
+                pre += [{"role": "assistant", "content": "",
+                         "tool_calls": [{"function": {"name": "get_my_missing_documents", "arguments": {}}}]},
+                        {"role": "tool", "tool_name": "get_my_missing_documents", "content": json.dumps(out)}]
             self._llm_turn(llm_text, result, pre)
 
         if result.refusal or result.guard_blocked:
