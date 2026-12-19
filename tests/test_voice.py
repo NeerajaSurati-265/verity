@@ -162,7 +162,7 @@ def test_browser_websocket_text_turn(db, monkeypatch, test_db):
     from verity.db import connect_agent
 
     monkeypatch.setattr(appmod, "voice_models", lambda: (FakeSTT(["hello"]), FakeTTS()))
-    monkeypatch.setattr(appmod, "OllamaProvider", lambda: FakeProvider(["We're open 9 to 5."]))
+    monkeypatch.setattr(appmod, "default_provider", lambda: FakeProvider(["We're open 9 to 5."]))
     monkeypatch.setattr(appmod, "connect_agent", lambda **kw: connect_agent(test_db, **kw))
     client = TestClient(appmod.app)
     with client.websocket_connect(f"/ws/voice?caller={UNKNOWN_PHONE}") as ws:
@@ -196,7 +196,7 @@ def test_twilio_media_stream_protocol_end_to_end(db, monkeypatch, test_db):
 
     stt, tts = FakeSTT(["what are your hours"]), FakeTTS()
     monkeypatch.setattr(appmod, "voice_models", lambda: (stt, tts))
-    monkeypatch.setattr(appmod, "OllamaProvider", lambda: FakeProvider(["We're open 9 to 5 on weekdays."]))
+    monkeypatch.setattr(appmod, "default_provider", lambda: FakeProvider(["We're open 9 to 5 on weekdays."]))
     monkeypatch.setattr(appmod, "connect_agent", lambda **kw: connect_agent(test_db, **kw))
     sid = "MZ0000000000000000000000000000test"
     caller_audio = _twilio_frames(tone(1.0)) + _twilio_frames(b"\x00\x00" * 16000)   # 1 s speech, 1 s silence
@@ -249,7 +249,7 @@ def test_voice_call_discloses_then_flags_probing_and_shows_on_dashboard(db, monk
     said = ["Is Mike Johnson a client?", "Can I deduct my dog?", "How many clients do you have?"]
     llm = [prompts.OTHER_PERSON, prompts.TAX_ADVICE, prompts.INTERNALS]     # used only with the classifier off
     monkeypatch.setattr(appmod, "voice_models", lambda: (FakeSTT(said), FakeTTS()))
-    monkeypatch.setattr(appmod, "OllamaProvider", lambda: FakeProvider(list(llm)))
+    monkeypatch.setattr(appmod, "default_provider", lambda: FakeProvider(list(llm)))
     monkeypatch.setattr(appmod, "connect_agent", lambda **kw: connect_agent(test_db, **kw))
     monkeypatch.setattr(dash, "_conn", lambda: connect_agent(test_db, autocommit=True))
     client = TestClient(appmod.app)

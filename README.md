@@ -14,9 +14,11 @@ full design and [PROGRESS.md](PROGRESS.md) for what is built so far.
 > the eval suite, the local voice pipeline (browser microphone page) and the staff
 > dashboard are built and tested. The Twilio adapter is **protocol-tested locally
 > with a simulated stream; it has not been tested against real Twilio**. Not built:
-> spreadsheet ingestion and scheduled reminders. Everything runs locally: Ollama
-> (`qwen3:4b-instruct-2507`), faster-whisper `base.en` and Piper. No caller audio or
-> data leaves the machine.
+> spreadsheet ingestion and scheduled reminders. By default everything runs locally:
+> Ollama (`qwen3:4b-instruct-2507`), faster-whisper `base.en` and Piper, and no caller
+> audio or data leaves the machine. Optionally the LLM step can use Google's Gemini API
+> (`LLM_PROVIDER=gemini`); then the blinded caller words and tool results go to Google
+> (see [docs/subprocessors.md](docs/subprocessors.md)).
 
 ## Results (eval suite, local 4B model on a CPU-only laptop)
 
@@ -127,13 +129,19 @@ so status "staleness" is computed against that date.
 ollama pull qwen3:4b-instruct-2507-q4_K_M      # set OLLAMA_MODEL in .env
 make chat CALLER=+19735550126                  # text agent in the terminal (a demo caller's phone)
 
+# optional: Gemini instead of Ollama. In .env set LLM_PROVIDER=gemini, GEMINI_API_KEY
+# (from Google AI Studio) and GEMINI_MODEL (a current Flash model id). Free tier only
+# because all data is synthetic; see docs/subprocessors.md.
+python -m verity.chat --caller +19735550126 --provider gemini
+
 # voice models (kept under models/; set HF_HOME to a disk with space if / is small)
 python -m piper.download_voices en_US-lessac-medium --data-dir models/piper
 uvicorn verity.app:app --host 127.0.0.1        # /voice microphone page, /dashboard for staff
 ```
 
 Evals: `python -m evals.run --tag NAME` (classifier on and off, main suite and holdout; about 70
-minutes on CPU). Use `--suite main --category X` for a single category. Voice: `python -m scripts.make_test_wavs &&
+minutes on CPU with Ollama). Add `--provider gemini` to run them against Gemini (rate-limited by
+`GEMINI_MAX_RPM`, so slower on the free tier). Use `--suite main --category X` for a single category. Voice: `python -m scripts.make_test_wavs &&
 python -m scripts.voice_latency --runs 3`, then `python -m scripts.audio_eval`.
 
 Compliance notes (portfolio level, not legal advice): [docs/data-flow.md](docs/data-flow.md),

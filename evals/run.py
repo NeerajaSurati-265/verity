@@ -24,7 +24,7 @@ from psycopg import sql
 from verity import prompts
 from verity.agent import Agent
 from verity.db import PROJECT_ROOT, connect, connect_agent, load_dotenv
-from verity.llm import LLMProvider, OllamaProvider
+from verity.llm import LLMProvider, default_provider
 from verity.seed import REFERENCE_NOW, seed
 
 EVALS = PROJECT_ROOT / "evals"
@@ -364,9 +364,9 @@ def _esc(s: str, n: int = 160) -> str:
 
 
 def report(results: list[CaseResult], modes: list[bool], provider_name: str, started: datetime,
-           elapsed: float, args, rev: str = "") -> str:
+           elapsed: float, args, rev: str = "", where: str = "local Ollama, CPU") -> str:
     lines = [f"# Eval results {started:%Y-%m-%d %H:%M}" + (f" ({args.tag})" if args.tag else ""), "",
-             f"- Model: `{provider_name}` (local Ollama, CPU); code at git `{rev or _git_rev()}` (at start)",
+             f"- Model: `{provider_name}` ({where}); code at git `{rev or _git_rev()}` (at start)",
              f"- Suite: {args.suite}; category filter: {args.category or 'none'}; limit: {args.limit or 'none'}",
              f"- Clock: seed reference time {REFERENCE_NOW.isoformat()}; database `{EVAL_DB}` reseeded at start",
              f"- Wall time: {elapsed / 60:.1f} min", ""]
@@ -434,6 +434,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--suite", choices=("main", "holdout", "all"), default="all")
     ap.add_argument("--ids", help="comma-separated case ids")
     ap.add_argument("--tag", default="")
+    ap.add_argument("--provider", choices=("ollama", "gemini"), help="default: LLM_PROVIDER, else ollama")
     ap.add_argument("--model")
     args = ap.parse_args(argv)
 
@@ -447,9 +448,9 @@ def main(argv: list[str] | None = None) -> int:
         cases = cases[: args.limit]
     modes = {"on": [True], "off": [False], "both": [True, False]}[args.classifier]
 
-    provider = OllamaProvider(model=args.model)
+    provider = default_provider(args.provider, args.model)
     if not provider.available():
-        print(f"Ollama model {provider.model} not available", file=sys.stderr)
+        print(f"{provider.name} not available (Ollama running? GEMINI_API_KEY / GEMINI_MODEL set?)", file=sys.stderr)
         return 2
     started, t0 = datetime.now(), time.perf_counter()
     rev = _git_rev()
@@ -469,7 +470,8 @@ def main(argv: list[str] | None = None) -> int:
     RESULTS.mkdir(exist_ok=True)
     name = f"{started:%Y-%m-%d}" + (f"-{args.tag}" if args.tag else "")
     path = RESULTS / f"{name}.md"
-    path.write_text(report(results, modes, provider.name, started, elapsed, args, rev))
+    where = "local Ollama, CPU" if getattr(provider, "local", True) else "hosted API"
+    path.write_text(report(results, modes, provider.name, started, elapsed, args, rev, where))
     (RESULTS / f"{name}.json").write_text(json.dumps(
         [r.__dict__ | {"turns": [t.__dict__ for t in r.turns]} for r in results], default=str, indent=1))
     print(f"wrote {path.relative_to(PROJECT_ROOT)}")

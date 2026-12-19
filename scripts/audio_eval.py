@@ -19,7 +19,7 @@ import time
 
 import evals.run as er
 from verity.db import PROJECT_ROOT
-from verity.llm import OllamaProvider
+from verity.llm import default_provider
 from verity.voice.audio import float_to_pcm16, pcm16_to_float, resample
 from verity.voice.stt import WhisperSTT
 from verity.voice.tts import PiperTTS
@@ -54,7 +54,7 @@ def main() -> int:
     cases = [(c, h) for c, h in er.load_cases("main") if c["id"] in CASE_IDS]
     assert len(cases) == len(CASE_IDS), "missing case ids"
     modes = {"on": [True], "off": [False], "both": [True, False]}[args.classifier]
-    provider = OllamaProvider()
+    provider = default_provider()
     world = er.setup_world()
     t0 = time.perf_counter()
     results = []

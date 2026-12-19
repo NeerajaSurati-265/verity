@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 
 from verity.agent import Agent
 from verity.db import connect_agent
-from verity.llm import OllamaProvider
+from verity.llm import default_provider
 from verity.seed import REFERENCE_NOW
 
 
@@ -35,13 +35,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--classifier", choices=("on", "off"), default="on")
     ap.add_argument("--real-clock", action="store_true")
     ap.add_argument("--no-summary", action="store_true", help="skip the LLM call summary at the end")
-    ap.add_argument("--model", help="Ollama model (default: OLLAMA_MODEL)")
+    ap.add_argument("--provider", choices=("ollama", "gemini"), help="LLM provider (default: LLM_PROVIDER, else ollama)")
+    ap.add_argument("--model", help="model name (default: OLLAMA_MODEL or GEMINI_MODEL)")
     args = ap.parse_args(argv)
 
-    provider = OllamaProvider(model=args.model)
+    provider = default_provider(args.provider, args.model)
     if not provider.available():
-        print(f"Ollama model {provider.model} is not available at {provider.host}. "
-              f"Start Ollama and run: ollama pull {provider.model}", file=sys.stderr)
+        hint = (f"Start Ollama and run: ollama pull {provider.model}" if provider.local else
+                "Set GEMINI_API_KEY and GEMINI_MODEL in .env")
+        print(f"{provider.name} is not available. {hint}", file=sys.stderr)
         return 2
     now_fn = (lambda: datetime.now(timezone.utc)) if args.real_clock else seed_clock()
     with connect_agent(autocommit=True) as conn:

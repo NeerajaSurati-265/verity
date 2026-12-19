@@ -18,7 +18,7 @@ from datetime import datetime
 
 from verity.agent import Agent
 from verity.db import PROJECT_ROOT, connect_agent
-from verity.llm import OllamaProvider
+from verity.llm import default_provider
 from verity.seed import REFERENCE_NOW
 from verity.voice.audio import read_wav
 from verity.voice.pipeline import VoicePipeline
@@ -73,7 +73,7 @@ def main() -> None:
     t0 = time.perf_counter()
     stt, tts = WhisperSTT(), PiperTTS()
     load_s = time.perf_counter() - t0
-    provider = OllamaProvider()
+    provider = default_provider()
     provider.chat([{"role": "user", "content": "hi"}])       # warm the model
     rows = []
     with connect_agent(autocommit=True) as conn:

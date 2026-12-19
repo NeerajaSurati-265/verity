@@ -20,7 +20,7 @@ from starlette.concurrency import run_in_threadpool
 
 from verity.agent import Agent
 from verity.db import connect_agent, load_dotenv
-from verity.llm import OllamaProvider
+from verity.llm import default_provider
 from verity.session import normalize_phone
 from verity.voice.audio import wav_bytes
 
@@ -80,7 +80,7 @@ async def ws_voice(ws: WebSocket):
     stt, tts = await run_in_threadpool(voice_models)
     conn = connect_agent(autocommit=True)
     firm_id = conn.execute("SELECT id FROM firms ORDER BY id LIMIT 1").fetchone()[0]
-    agent = Agent(conn, firm_id, caller, OllamaProvider(), _clock(), classifier=classifier)
+    agent = Agent(conn, firm_id, caller, default_provider(), _clock(), classifier=classifier)
     pipe = VoicePipeline(agent, stt, tts)
     try:
         greeting = await run_in_threadpool(pipe.greeting)
@@ -151,7 +151,7 @@ async def ws_twilio(ws: WebSocket):
             if event == "start":
                 stream_sid = data["start"]["streamSid"]
                 caller = data["start"].get("customParameters", {}).get("caller", "")
-                agent = Agent(conn, firm_id, caller, OllamaProvider(), _clock())
+                agent = Agent(conn, firm_id, caller, default_provider(), _clock())
                 pipe = VoicePipeline(agent, stt, tts)
                 turn = await run_in_threadpool(pipe.greeting)
             elif event == "media" and pipe is not None:

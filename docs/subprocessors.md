@@ -8,10 +8,12 @@ deployed at any firm. This file is the subprocessor list a CPA firm would
 need for its FTC Safeguards Rule (GLBA) vendor oversight, written for the
 demo as built.
 
-## As built (local demo): no third-party processors
+## As built (local demo)
 
-Everything runs on one machine. No caller audio, transcript or client data
-leaves it.
+With the default `LLM_PROVIDER=ollama`, everything runs on one machine and no
+caller audio, transcript or client data leaves it: there are no third-party
+processors. With `LLM_PROVIDER=gemini`, Google is a subprocessor for the LLM
+step (next section). Speech, the database and the web app stay local either way.
 
 | Function | Component | Where it runs | Data it sees | Retention |
 |---|---|---|---|---|
@@ -23,6 +25,19 @@ leaves it.
 
 Model weights were downloaded once from Hugging Face (Whisper, Piper voice)
 and the Ollama registry. Downloading weights sends no client data.
+
+## Optional hosted LLM: Google Gemini API (`LLM_PROVIDER=gemini`)
+
+| Function | Component | Where it runs | Data it sees | Retention / use |
+|---|---|---|---|---|
+| LLM | Google Gemini API (`generateContent`), model from `GEMINI_MODEL` | Google cloud (region not chosen by us) | the same as the local LLM row: caller words with SSN last 4 and DOB replaced by placeholders and mentioned names blinded; tool results for the verified caller only; public firm facts and FAQ | per Google's Gemini API terms. On the **free tier**, Google may use prompts and responses to improve its products |
+
+This is allowed for the portfolio build only because **all data is
+synthetic** (CLAUDE.md section 11). It does not meet the deployment bar
+below: a real firm would need a paid tier with no training on its data,
+zero or minimal retention in writing, and US data residency. The API key
+lives only in `.env` (gitignored) and is sent in a request header, never in a
+URL or a log.
 
 ## If this were deployed (not done, not tested)
 
@@ -39,6 +54,7 @@ retention. Candidates and what must be confirmed:
 | Hosting + Postgres | AWS or GCP, US region | encryption at rest, access logging, backups in US region |
 | Email/SMS for summaries and reminders | transactional provider | no message content retention beyond delivery, US region |
 
-No provider in this table is used today. The Twilio adapter in
+No provider in this table is used today (the optional Gemini free tier above
+does not meet these terms). The Twilio adapter in
 `verity/voice/twilio_adapter.py` is protocol-tested locally with a simulated
 stream; it has **not** been tested against real Twilio (no account exists).
