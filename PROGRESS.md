@@ -195,7 +195,11 @@ Environment notes:
     TTS 0.25/0.61 s, total 12.6/22.9 s; word accuracy 97.9%. Last 4 + DOB transcribed exactly; verification works
     from speech (audit: verify_succeeded, then the status/documents/staff tools). evals/results/voice-latency.md.
   - Browser WebSocket against a live uvicorn: scripts/ws_voice_client.py sends test WAVs to /ws/voice -> PASS.
-    The microphone page itself has NOT been tried in a browser (manual check for Neeraja).
+    2026-12-19: /voice run in headless Chromium with the test WAVs as a fake microphone (9 turns: hours,
+    "Is Mike Johnson a client", verify by voice, status, documents, staff, callback, typed impersonation,
+    tax advice -> probing end + flagged), then /dashboard and the call's audit log. All correct. Found and
+    fixed: a typed turn was shown twice on the page; the dashboard showed UTC times unlabelled (now firm
+    time zone, e.g. "14:00 EDT"; test added). A real microphone and voice are still untried.
   - D2.1 audio eval subset (scripts/audio_eval.py, 15 main cases, never holdout): first run 14/15 per mode, both
     failures a real bug: Whisper writes "3,599" and "11 slash 28 slash 1979", which verification did not read.
     Fixed (verification.normalise_stt + tests, checked to fail without the fix); re-run 15/15 per mode, 0 leaks.
@@ -207,7 +211,7 @@ Environment notes:
     demo-script.md written.
   - README updated (Step E): status, eval numbers on/off + holdout, voice latency, honest limitations,
     Twilio "protocol-tested locally with a simulated stream; not tested against real Twilio", section 12 positioning.
-  - NOT done: fresh-clone check; demo video (section 10); trying /voice in a real browser by hand.
+  - NOT done: fresh-clone check; demo video (section 10); /voice with a real microphone (headless run done 2026-12-19).
 - [x] E Wrap-up: MORNING-SUMMARY.md written; final `make test` 334 passed. Nothing pushed.
 
 ## Next session

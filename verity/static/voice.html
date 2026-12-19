@@ -57,7 +57,7 @@
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
-let ws = null, audioCtx = null, stream = null, source = null, proc = null, chunks = [], recording = false, busy = false;
+let ws = null, audioCtx = null, stream = null, source = null, proc = null, chunks = [], recording = false, busy = false, typed = false;
 
 function addMsg(who, text, meta) {
   const d = document.createElement("div");
@@ -90,11 +90,13 @@ $("call").onclick = () => {
     const data = JSON.parse(ev.data);
     if (data.type === "turn") {
       busy = false;
-      if (data.transcript) addMsg("caller", data.transcript, "heard by speech recognition");
+      // A typed turn is already shown as "typed"; only speech gets a transcript line.
+      if (data.transcript && !typed) addMsg("caller", data.transcript, "heard by speech recognition");
       const t = data.timings_ms, parts = [];
       for (const k of ["stt", "agent", "tts", "total"]) if (t[k] !== undefined) parts.push(`${k} ${(t[k]/1000).toFixed(1)}s`);
       if (data.handoff) parts.push("handoff: " + data.handoff);
       addMsg("agent", data.reply, parts.join(" · "));
+      typed = false;
       playWav(data.audio_wav_b64);
       $("status").textContent = data.ended ? "The assistant ended the call." : "Your turn.";
     } else if (data.type === "ended") {
@@ -113,7 +115,7 @@ $("text").addEventListener("keydown", (e) => {
   if (!text) return;
   addMsg("caller", text, "typed");
   ws.send(JSON.stringify({type: "text", text}));
-  $("text").value = ""; busy = true;
+  $("text").value = ""; busy = true; typed = true;
   $("status").textContent = "Thinking…";
 });
 

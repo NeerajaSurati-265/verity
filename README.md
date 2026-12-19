@@ -67,8 +67,9 @@ after one bug the audio run found was fixed (Whisper's "3,599" / "11 slash 28 sl
   other-person refusal). It is safe, but it is a false refusal.
 - Many of the code rules are regexes tuned on the main suite's wording. The held-out results show
   they generalise only partly.
-- The microphone page has not yet been tried by a person in a browser. The WebSocket path was tested
-  with a script (`scripts/ws_voice_client.py`).
+- The microphone page has been run in headless Chromium, with the Piper test recordings fed in as the
+  microphone (push-to-talk, capture, 16 kHz downsampling, reply playback). It has not been tried with a
+  real microphone and a real voice.
 - The security review in docs/ is a self-review, not an independent one.
 
 ## How the data boundary works

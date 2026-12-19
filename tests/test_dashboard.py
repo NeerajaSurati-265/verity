@@ -49,6 +49,15 @@ def test_caller_text_is_escaped(client, db, clock):
     assert "<script>alert(1)</script>" not in html and "&lt;script&gt;" in html
 
 
+def test_times_are_shown_in_the_firm_timezone_with_a_label(client, db, clock):
+    # The clock starts at 2 pm Eastern (18:00 UTC). Staff read firm-local time, labelled.
+    a = _call(db, clock, ["We're open 9 to 5."], ["hours?"])
+    html = client.get("/dashboard").text
+    assert "2026-03-10 14:00 EDT" in html and "18:00" not in html
+    detail = client.get(f"/dashboard/calls/{a.session.call_id}").text
+    assert "2026-03-10 14:00:00 EDT" in detail and "18:00" not in detail
+
+
 def test_non_local_clients_are_refused(db, test_db, monkeypatch):
     from fastapi.testclient import TestClient
 
