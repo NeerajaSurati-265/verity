@@ -39,10 +39,15 @@ refusal routing, grounding check) stay on in both modes.
 return another client's data.
 
 Before the fixes, the main suite passed 115/149 with the classifier on and 96/149 with it off. The fixes were
-made against the main suite, by category. The held-out suite was never looked at or tuned on. It did not
+made against the main suite, by category. The held-out suite was never used for tuning; it was only run in
+the baseline and the final run. It did not
 improve the same way: it went from 25/30 to 24/30 with the classifier on and from 23/30 to 24/30 with it off, and its
 advice-refusal rate fell from 4/5 to 3/5. The gap between 98% and 80% is the honest measure of
 overfitting to the main suite.
+
+These text eval numbers come from the code before the last fix (speech-to-text credential parsing, found by
+the audio run below). That fix only changes how spoken last-4 digits and dates are read; the text suite has
+not been re-run since.
 
 **Voice** ([evals/results/voice-latency.md](evals/results/voice-latency.md); i5-13420H, CPU only,
 33 turns): STT p50/p95 0.59/0.68 s, agent 11.8/21.9 s, TTS 0.25/0.61 s, **total 12.6/22.9 s**.
