@@ -32,13 +32,10 @@ Voice (CPU only): STT p50 0.59 s, agent 11.8 s, TTS 0.25 s, **total p50 12.6 s /
 - After the final run, only the STT parsing fix (found by the audio eval, Step C) changed code. The text eval numbers come from the code before it.
 
 ## Needs Neeraja
-1. **Decisions:**
-   - On a shared phone, a failed single-factor attempt counts as an attempt, and its factor is kept in memory for the next turn. Is that OK?
-   - The name rule gives false refusals on place names. Accept this, or add a place list?
-   - "Classifier off" now means no pre-LLM short-circuit, because refusal routing still uses its patterns. Do you agree with how this is reported?
-   - The lockout-spoofing trade-off (§11).
+1. **Decisions:** DECIDED 2026-12-19, all four kept as built (CLAUDE.md §11): shared-phone factor carry-over,
+   place names as a documented false refusal, the "classifier off" wording, and the lockout-spoofing trade-off.
 2. **Blocked:** a real Twilio test needs an account and number, a public WSS URL, and X-Twilio-Signature validation (not built). Nothing was signed up for.
-3. **Manual checks:**
+3. **Manual checks:** (2026-12-19: /voice and /dashboard checked in headless Chromium with recorded audio; see PROGRESS)
    - Try the `/voice` mic page in a browser (only scripted so far).
    - Look at `/dashboard`.
    - Record the demo video (§10, including the impersonation refusal).
