@@ -1,0 +1,159 @@
+"""Streaming voice: per-sentence audio, acknowledgement clip, barge-in, provider fallback. Fakes only."""
+
+from __future__ import annotations
+
+import time
+
+import pytest
+
+from verity.llm import LLMResponse, ToolCall
+from verity.voice.streaming import StreamingVoice
+
+pytestmark = pytest.mark.usefixtures("domains_db")
+
+
+class FakeTTS:
+    name = "fake-tts"
+
+    def __init__(self):
+        self.said = []
+
+    def synthesize(self, text):
+        self.said.append(text)
+        return b"\x00\x00" * 160, 16000, 1.0
+
+
+class FakeSTT:
+    name = "fake-stt"
+
+    def __init__(self, text):
+        self.text = text
+
+    def transcribe(self, pcm, sample_rate=16000):
+        return self.text, 5.0
+
+
+def test_each_sentence_is_spoken_as_soon_as_it_is_ready(domain_agent):
+    a, _ = domain_agent("max", ["Screens are ₹8,500. Batteries are ₹4,500."])
+    tts = FakeTTS()
+    chunks = []
+    StreamingVoice(a, FakeSTT("Prices?"), tts).handle_audio(b"\x00" * 3200, 16000, chunks.append)
+    kinds = [c.kind for c in chunks]
+    assert kinds == ["transcript", "sentence", "sentence", "done"]
+    assert tts.said == ["Screens are ₹8,500.", "Batteries are ₹4,500."]
+    assert chunks[-1].meta["under_the_hood"]["guard"] == "passed"
+
+
+def test_slow_tool_gets_the_acknowledgement_clip(domain_agent):
+    def slow(messages, tools):
+        time.sleep(0.25)
+        return LLMResponse("", [ToolCall("get_quote", {"problem": "battery"})])
+    a, _ = domain_agent("max", [slow, "A battery is ₹4,500."])
+    tts = FakeTTS()
+    chunks = []
+    StreamingVoice(a, FakeSTT("Battery price?"), tts, ack_text="Hang on a tick.", ack_after_ms=50).handle_audio(
+        b"\x00" * 3200, 16000, chunks.append)
+    kinds = [c.kind for c in chunks]
+    assert "ack" in kinds and kinds.index("ack") < kinds.index("sentence")
+    assert chunks[-1].meta["acked"] is True
+
+
+def test_barge_in_stops_the_audio_for_the_rest_of_the_reply(domain_agent):
+    a, _ = domain_agent("max", ["Screens are ₹8,500. Batteries are ₹4,500. Keyboards are ₹3,500."])
+    tts = FakeTTS()
+    sv = StreamingVoice(a, FakeSTT("Prices?"), tts)
+    chunks = []
+
+    def emit(c):
+        chunks.append(c)
+        if c.kind == "sentence":
+            sv.cancel()                     # the caller starts talking after the first sentence
+    sv.handle_audio(b"\x00" * 3200, 16000, emit)
+    assert tts.said == ["Screens are ₹8,500."]
+    assert chunks[-1].meta["barged_in"] is True
+
+
+def test_cpa_engine_reply_is_split_for_tts(make_agent):
+    a, _ = make_agent(["We are open Monday to Friday. We close at 5."])
+    tts = FakeTTS()
+    chunks = []
+    StreamingVoice(a, FakeSTT("When are you open?"), tts).handle_audio(b"\x00" * 3200, 16000, chunks.append)
+    assert [c.kind for c in chunks][-1] == "done"
+    assert len([c for c in chunks if c.kind == "sentence"]) == len(tts.said) >= 1
+
+
+def test_tts_falls_back_to_local_on_provider_error():
+    from verity.voice.providers import FallbackTTS
+
+    class Broken:
+        name = "broken"
+
+        def synthesize(self, text):
+            raise RuntimeError("429")
+    f = FallbackTTS(Broken(), FakeTTS)
+    pcm, rate, _ = f.synthesize("Hello there.")
+    assert rate == 16000 and f.last_used == "fake-tts"
+
+
+def test_gemini_tts_parses_wav_and_counts_usage(monkeypatch):
+    import io
+    import wave
+
+    from google.genai import types as gt
+
+    from verity.voice.providers import GeminiTTS
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(24000); w.writeframes(b"\x01\x00" * 240)
+    resp = gt.GenerateContentResponse(candidates=[gt.Candidate(content=gt.Content(role="model", parts=[
+        gt.Part(inline_data=gt.Blob(data=buf.getvalue(), mime_type="audio/wav"))]))])
+    seen = {}
+
+    class Models:
+        def generate_content(self, model, contents, config):
+            seen.update(model=model, voice=config.speech_config.voice_config.prebuilt_voice_config.voice_name,
+                        modalities=config.response_modalities)
+            return resp
+
+    class Client:
+        models = Models()
+    tts = GeminiTTS("Puck", model="gemini-3.8-flash-lite-tts", client=Client())
+    pcm, rate, _ = tts.synthesize("G'day.")
+    assert (len(pcm), rate) == (480, 24000)
+    assert seen == {"model": "gemini-3.8-flash-lite-tts", "voice": "Puck", "modalities": ["AUDIO"]}
+
+
+def test_ws_talk_streams_sentences_and_supports_typing(domains_db, test_db, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import verity.app as app_mod
+    from verity.llm import FakeProvider
+    from verity.voice import providers
+    monkeypatch.setenv("POSTGRES_DB", test_db)
+    monkeypatch.setattr(app_mod, "default_provider", lambda *a, **k: FakeProvider(["A battery is ₹4,500. Done by tomorrow."]))
+    monkeypatch.setattr(providers, "make_stt", lambda *a, **k: FakeSTT(""))
+    monkeypatch.setattr(providers, "make_tts", lambda *a, **k: FakeTTS())
+    with TestClient(app_mod.app).websocket_connect("/ws/talk/max") as ws:
+        msgs = []
+        while not msgs or msgs[-1]["type"] != "call":
+            msgs.append(ws.receive_json())
+        assert any(m["type"] == "sentence" and "recorded" in m["text"] for m in msgs)   # disclosure first
+        ws.send_json({"type": "text", "text": "How much is a battery?"})
+        got = []
+        while not got or got[-1]["type"] != "done":
+            got.append(ws.receive_json())
+        sentences = [m["text"] for m in got if m["type"] == "sentence"]
+        assert sentences == ["A battery is ₹4,500.", "Done by tomorrow."]
+        assert all("audio_wav_b64" in m for m in got if m["type"] == "sentence")
+        assert got[-1]["under_the_hood"]["guard"] == "passed"
+        ws.send_json({"type": "hangup"})
+
+
+def test_ws_talk_unknown_character_is_closed(monkeypatch):
+    from fastapi.testclient import TestClient
+    from starlette.websockets import WebSocketDisconnect
+
+    import verity.app as app_mod
+    with pytest.raises(WebSocketDisconnect):
+        with TestClient(app_mod.app).websocket_connect("/ws/talk/nobody") as ws:
+            ws.receive_json()

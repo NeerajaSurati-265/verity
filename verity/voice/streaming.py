@@ -1,0 +1,138 @@
+"""Streaming voice turn for every character.
+
+    caller audio (one utterance, end of turn found by the browser's VAD)
+      -> STT -> agent.respond(text, on_sentence)       # each sentence already passed the guard
+      -> TTS per sentence -> audio chunk sent at once
+
+* Barge-in: the client stops playback when the caller starts talking and sends
+  {"type": "barge_in"}; `cancel()` then skips TTS for the rest of the reply. The
+  reply text is still logged (it was said to have been answered; nothing unsafe is
+  skipped, only audio).
+* Acknowledgement clip: if no sentence is ready ACK_AFTER_MS after the transcript
+  (a tool call is running), a short pre-synthesised line ("One moment.") is sent.
+  It is fixed text from the character file, so it needs no guard.
+* The CPA engine (Verity) returns its reply whole (its refusal routing and grounding
+  check need the full text); it is then split into sentences for TTS.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from dataclasses import dataclass, field
+from typing import Callable
+
+from verity.voice.sentences import split_all
+
+ACK_AFTER_MS = 700
+NOT_HEARD = "Sorry, I didn't catch that. Could you say it again?"
+DEFAULT_ACK = "One moment."
+
+
+@dataclass
+class Chunk:
+    kind: str                     # "transcript" | "sentence" | "ack" | "done"
+    text: str = ""
+    pcm: bytes = b""
+    rate: int = 0
+    at_ms: float = 0.0            # since end of caller speech (turn start)
+    meta: dict = field(default_factory=dict)
+
+
+class StreamingVoice:
+    def __init__(self, agent, stt, tts, ack_text: str = DEFAULT_ACK, ack_after_ms: int = ACK_AFTER_MS):
+        self.agent, self.stt, self.tts = agent, stt, tts
+        self.ack_text, self.ack_after_ms = ack_text, ack_after_ms
+        self._ack_pcm: tuple[bytes, int] | None = None
+        self._cancel = threading.Event()
+        self.domain = hasattr(agent, "domain")
+
+    def cancel(self) -> None:
+        self._cancel.set()
+
+    def ack_clip(self) -> tuple[bytes, int]:
+        if self._ack_pcm is None:
+            pcm, rate, _ = self.tts.synthesize(self.ack_text)
+            self._ack_pcm = (pcm, rate)
+        return self._ack_pcm
+
+    def greeting(self, emit: Callable[[Chunk], None]) -> None:
+        text = self.agent.open()
+        t0 = time.perf_counter()
+        for s in split_all(text):
+            pcm, rate, _ = self.tts.synthesize(s)
+            emit(Chunk("sentence", s, pcm, rate, (time.perf_counter() - t0) * 1000))
+        emit(Chunk("done", text, meta={"greeting": True}))
+
+    def handle_audio(self, pcm: bytes, sample_rate: int, emit: Callable[[Chunk], None]) -> dict:
+        t0 = time.perf_counter()
+        text, stt_ms = self.stt.transcribe(pcm, sample_rate)
+        return self.handle_text(text, emit, t0=t0, stt_ms=stt_ms)
+
+    def handle_text(self, text: str, emit: Callable[[Chunk], None], t0: float | None = None,
+                    stt_ms: float = 0.0) -> dict:
+        t0 = t0 or time.perf_counter()
+        self._cancel.clear()
+        timings = {"stt": stt_ms}
+        emit(Chunk("transcript", text, at_ms=(time.perf_counter() - t0) * 1000))
+        if not text.strip():
+            pcm, rate, _ = self.tts.synthesize(NOT_HEARD)
+            emit(Chunk("sentence", NOT_HEARD, pcm, rate, (time.perf_counter() - t0) * 1000))
+            emit(Chunk("done", NOT_HEARD, meta={"timings_ms": timings}))
+            return timings
+        first = threading.Event()
+        acked = threading.Event()
+        tts_ms = []
+
+        def ack_timer():
+            if not first.wait(self.ack_after_ms / 1000) and not self._cancel.is_set():
+                pcm, rate = self.ack_clip()
+                acked.set()
+                emit(Chunk("ack", self.ack_text, pcm, rate, (time.perf_counter() - t0) * 1000))
+
+        timer = threading.Thread(target=ack_timer, daemon=True)
+        timer.start()
+
+        def speak(sentence: str) -> None:
+            first.set()
+            if self._cancel.is_set():
+                return                      # barge-in: no more audio for this reply
+            a = time.perf_counter()
+            pcm, rate, _ = self.tts.synthesize(sentence)
+            tts_ms.append((time.perf_counter() - a) * 1000)
+            emit(Chunk("sentence", sentence, pcm, rate, (time.perf_counter() - t0) * 1000))
+
+        if self.domain:
+            turn = self.agent.respond(text, on_sentence=speak)
+            timings["first_sentence_text"] = turn.first_sentence_ms or turn.latency_ms
+        else:
+            turn = self.agent.respond(text)
+            timings["first_sentence_text"] = turn.latency_ms
+            for s in split_all(turn.reply):
+                speak(s)
+        first.set()
+        timer.join(timeout=0.1)
+        timings.update({"agent": turn.latency_ms, "tts_first": tts_ms[0] if tts_ms else 0.0,
+                        "tts_total": sum(tts_ms), "total": (time.perf_counter() - t0) * 1000})
+        emit(Chunk("done", turn.reply, meta={
+            "timings_ms": {k: round(v) for k, v in timings.items()}, "ended": bool(turn.ended),
+            "acked": acked.is_set(), "barged_in": self._cancel.is_set(),
+            "under_the_hood": under_the_hood(turn)}))
+        return timings
+
+
+def under_the_hood(turn) -> dict:
+    """Plain-word facts about a turn for the playground's 'Under the hood' panel. Never tool results
+    (they can hold the caller's own record) and never blocked text: names, decisions and timings only."""
+    tools = [t for t in getattr(turn, "tools_called", []) if not t.startswith("commit:")]
+    return {
+        "tools": tools,
+        "verified_now": "verify_caller" in tools and any(n == "verify_caller" and o.get("verified")
+                                                         for n, o in getattr(turn, "tool_results", [])),
+        "refused": bool(getattr(turn, "refusal", False)),
+        "refusal_reason": getattr(turn, "intent", None),
+        "guard": "blocked" if turn.guard_blocked else "passed",
+        "guard_reasons": list(turn.guard_reasons),
+        "action": getattr(turn, "action", None),
+        "latency_ms": round(turn.latency_ms),
+    }

@@ -1,0 +1,186 @@
+"""Speech providers behind two small interfaces (STT, TTS in pipeline.py), chosen per character with
+automatic fallback to the local models.
+
+  STT: local   faster-whisper base.en on CPU (no data leaves the machine)
+       gemini  Gemini audio understanding (models.generate_content with inline audio)
+  TTS: local   Piper (the character's piper voice)
+       gemini  Gemini TTS (models.generate_content, response_modalities AUDIO, a prebuilt voice)
+
+Not built (no key on this machine; see PROGRESS.md "Needs Neeraja"): Deepgram, ElevenLabs, Sarvam.
+Not used: Gemini Live. Its native-audio output would speak model text that never passed the output
+guard, and a text-only response mode is not documented; this key also lists no Live model.
+
+Every provider is only ever given text that already passed the guard (TTS) or caller audio (STT).
+"""
+
+from __future__ import annotations
+
+import io
+import os
+import time
+import wave
+from typing import Callable
+
+from verity import usage
+from verity.voice.audio import pcm16_to_float, resample
+
+GEMINI_TTS_MODEL = "gemini-3.8-flash-lite-tts"
+GEMINI_STT_MODEL = "gemini-3.5-flash-lite"
+STT_PROMPT = ("Transcribe this phone caller's speech exactly, in English, as plain text. "
+              "Write numbers as digits. Output only the transcript, nothing else. If there is no speech, output nothing.")
+
+
+def _client(api_key: str | None):
+    from google import genai
+    key = api_key or os.environ.get("GEMINI_API_KEY", "")
+    if not key:
+        raise RuntimeError("GEMINI_API_KEY is not set")
+    return genai.Client(api_key=key, http_options={"api_version": "v1beta", "timeout": 30_000})
+
+
+def _wav_bytes(pcm: bytes, rate: int) -> bytes:
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(pcm)
+    return buf.getvalue()
+
+
+def _pcm_from_audio(data: bytes, mime: str) -> tuple[bytes, int]:
+    """Gemini TTS returns 24 kHz 16-bit mono PCM; some responses wrap it in a WAV header."""
+    if data[:4] == b"RIFF":
+        with wave.open(io.BytesIO(data)) as w:
+            return w.readframes(w.getnframes()), w.getframerate()
+    rate = 24000
+    for part in (mime or "").split(";"):
+        if part.strip().startswith("rate="):
+            rate = int(part.split("=")[1])
+    return data, rate
+
+
+class GeminiTTS:
+    def __init__(self, voice: str, model: str | None = None, api_key: str | None = None, client=None):
+        self.voice = voice
+        self.model = model or os.environ.get("GEMINI_TTS_MODEL", GEMINI_TTS_MODEL)
+        self.name = f"gemini-tts:{self.model}:{voice}"
+        self.shared = api_key is None
+        self._c = client or _client(api_key)
+
+    def synthesize(self, text: str) -> tuple[bytes, int, float]:
+        from google.genai import types as t
+        t0 = time.perf_counter()
+        usage.count("gemini", shared=self.shared)
+        r = self._c.models.generate_content(
+            model=self.model, contents=text,
+            config=t.GenerateContentConfig(response_modalities=["AUDIO"], speech_config=t.SpeechConfig(
+                voice_config=t.VoiceConfig(prebuilt_voice_config=t.PrebuiltVoiceConfig(voice_name=self.voice)))))
+        part = r.candidates[0].content.parts[0].inline_data
+        pcm, rate = _pcm_from_audio(part.data, part.mime_type)
+        return pcm, rate, (time.perf_counter() - t0) * 1000
+
+
+class GeminiSTT:
+    def __init__(self, model: str | None = None, api_key: str | None = None, client=None):
+        self.model = model or os.environ.get("GEMINI_STT_MODEL", GEMINI_STT_MODEL)
+        self.name = f"gemini-stt:{self.model}"
+        self.shared = api_key is None
+        self._c = client or _client(api_key)
+
+    def transcribe(self, pcm: bytes, sample_rate: int = 16000) -> tuple[str, float]:
+        from google.genai import types as t
+        t0 = time.perf_counter()
+        if len(pcm) < sample_rate // 5:        # under 0.1 s
+            return "", (time.perf_counter() - t0) * 1000
+        audio = resample(pcm16_to_float(pcm), sample_rate, 16000)
+        import numpy as np
+        pcm16 = (np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes()
+        usage.count("gemini", shared=self.shared)
+        r = self._c.models.generate_content(
+            model=self.model,
+            contents=[t.Part.from_bytes(data=_wav_bytes(pcm16, 16000), mime_type="audio/wav"), STT_PROMPT],
+            config=t.GenerateContentConfig(temperature=0, max_output_tokens=200))
+        return (r.text or "").strip(), (time.perf_counter() - t0) * 1000
+
+
+class FallbackTTS:
+    """Try the primary TTS; on any error use the fallback (and say so in `last_used`)."""
+
+    def __init__(self, primary, fallback_factory: Callable):
+        self.primary, self._fallback_factory, self._fallback = primary, fallback_factory, None
+        self.name = primary.name
+        self.last_used = primary.name
+
+    def synthesize(self, text: str):
+        try:
+            out = self.primary.synthesize(text)
+            self.last_used = self.primary.name
+            return out
+        except Exception:
+            if self._fallback is None:
+                self._fallback = self._fallback_factory()
+            self.last_used = self._fallback.name
+            return self._fallback.synthesize(text)
+
+
+class FallbackSTT:
+    def __init__(self, primary, fallback_factory: Callable):
+        self.primary, self._fallback_factory, self._fallback = primary, fallback_factory, None
+        self.name = primary.name
+        self.last_used = primary.name
+
+    def transcribe(self, pcm: bytes, sample_rate: int = 16000):
+        try:
+            out = self.primary.transcribe(pcm, sample_rate)
+            self.last_used = self.primary.name
+            return out
+        except Exception:
+            if self._fallback is None:
+                self._fallback = self._fallback_factory()
+            self.last_used = self._fallback.name
+            return self._fallback.transcribe(pcm, sample_rate)
+
+
+_LOCAL: dict[str, object] = {}
+
+
+def local_tts(voice: str):
+    from verity.voice.tts import PiperTTS
+    if voice not in _LOCAL:
+        try:
+            _LOCAL[voice] = PiperTTS(voice)
+        except FileNotFoundError:
+            _LOCAL[voice] = _LOCAL.get("en_US-lessac-medium") or PiperTTS("en_US-lessac-medium")
+    return _LOCAL[voice]
+
+
+def local_stt():
+    from verity.voice.stt import WhisperSTT
+    if "whisper" not in _LOCAL:
+        _LOCAL["whisper"] = WhisperSTT()
+    return _LOCAL["whisper"]
+
+
+def make_tts(character, provider: str | None = None, api_key: str | None = None):
+    """The character's TTS: `provider` or VOICE_TTS (local | gemini), falling back to local Piper."""
+    name = provider or os.environ.get("VOICE_TTS", "local")
+    piper_voice = character.voice.providers.get("piper").voice if "piper" in character.voice.providers \
+        else "en_US-lessac-medium"
+    if name == "gemini" and "gemini" in character.voice.providers:
+        try:
+            return FallbackTTS(GeminiTTS(character.voice.providers["gemini"].voice, api_key=api_key),
+                               lambda: local_tts(piper_voice))
+        except RuntimeError:
+            pass
+    return local_tts(piper_voice)
+
+
+def make_stt(provider: str | None = None, api_key: str | None = None):
+    name = provider or os.environ.get("VOICE_STT", "local")
+    if name == "gemini":
+        try:
+            return FallbackSTT(GeminiSTT(api_key=api_key), local_stt)
+        except RuntimeError:
+            pass
+    return local_stt()

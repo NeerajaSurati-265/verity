@@ -117,6 +117,94 @@ async def ws_voice(ws: WebSocket):
         conn.close()
 
 
+@app.websocket("/ws/talk/{character_id}")
+async def ws_talk(ws: WebSocket, character_id: str):
+    """Streaming voice for any character (the playground). Client -> server: binary frames (one
+    utterance, 16 kHz mono 16-bit PCM, end of turn found by the browser VAD), {"type": "text"},
+    {"type": "barge_in"} (stop speaking now), {"type": "hangup"}. Server -> client: transcript,
+    ack, one "sentence" per spoken sentence (text + WAV audio), then "done" with timings and the
+    under-the-hood facts. Every sentence passed the output guard before it was synthesised."""
+    from verity import characters
+    from verity.runtime import make_agent
+    from verity.voice.providers import make_stt, make_tts
+    from verity.voice.streaming import DEFAULT_ACK, StreamingVoice
+
+    await ws.accept()
+    try:
+        ch = characters.get(character_id)
+    except Exception:
+        await ws.close(code=4404)
+        return
+    caller = ws.query_params.get("caller") or None
+    caller = normalize_phone(caller) if caller else None
+    stt = await run_in_threadpool(make_stt, ws.query_params.get("stt"))
+    tts = await run_in_threadpool(make_tts, ch, ws.query_params.get("tts"))
+    conn = connect_agent(autocommit=True)
+    agent = await run_in_threadpool(make_agent, conn, character_id, caller, default_provider(), None, "web")
+    sv = StreamingVoice(agent, stt, tts, ack_text=ch.texts.get("ACK", DEFAULT_ACK))
+    loop = asyncio.get_running_loop()
+    out: asyncio.Queue = asyncio.Queue()
+
+    def emit(c):
+        msg = {"type": c.kind, "text": c.text, "at_ms": round(c.at_ms)} | c.meta
+        if c.pcm:
+            msg["audio_wav_b64"] = base64.b64encode(wav_bytes(c.pcm, c.rate)).decode()
+        loop.call_soon_threadsafe(out.put_nowait, msg)
+
+    async def sender():
+        while True:
+            msg = await out.get()
+            if msg is None:
+                return
+            await ws.send_json(msg)
+
+    send_task = asyncio.create_task(sender())
+    turn_task: asyncio.Task | None = None
+    try:
+        await run_in_threadpool(sv.greeting, emit)
+        await asyncio.sleep(0)          # let the greeting chunks reach the queue first
+        out.put_nowait({"type": "call", "call_id": agent.session.call_id, "character": ch.id,
+                        "stt": getattr(stt, "name", "?"), "tts": getattr(tts, "name", "?")})
+        while True:
+            msg = await ws.receive()
+            if msg.get("type") == "websocket.disconnect":
+                break
+            if msg.get("bytes"):
+                if turn_task and not turn_task.done():
+                    sv.cancel()
+                    await turn_task
+                turn_task = asyncio.create_task(run_in_threadpool(sv.handle_audio, msg["bytes"], 16000, emit))
+                continue
+            data = json.loads(msg.get("text") or "{}")
+            kind = data.get("type")
+            if kind == "barge_in":
+                sv.cancel()
+            elif kind == "hangup":
+                break
+            elif kind == "text":
+                if turn_task and not turn_task.done():
+                    sv.cancel()
+                    await turn_task
+                turn_task = asyncio.create_task(
+                    run_in_threadpool(sv.handle_text, str(data.get("text", ""))[:2000], emit))
+    except WebSocketDisconnect:
+        pass
+    finally:
+        if turn_task:
+            try:
+                await turn_task
+            except Exception:
+                pass
+        await run_in_threadpool(agent.close)
+        out.put_nowait(None)
+        try:
+            await send_task
+            await ws.close()
+        except Exception:
+            pass
+        conn.close()
+
+
 # ------------------------------------- Twilio (simulated-stream test only; never run against real Twilio)
 @app.post("/twilio/voice")
 async def twilio_voice(request: Request):

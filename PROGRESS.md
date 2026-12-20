@@ -79,6 +79,16 @@ Keys present: GEMINI_API_KEY (GEMINI_MODEL=gemini-3.5-flash). No Deepgram / Elev
 - [ ] 2d-run Gemini runs per character (after the US and India runs; free-tier RPM):
   `GEMINI_MODEL=gemini-3.5-flash-lite python -m evals.run_domains --character gina --provider gemini --tag gemini`
 
+- [x] 3a Speech providers (`verity/voice/providers.py`): local Whisper/Piper, Gemini TTS
+  (`gemini-3.8-flash-lite-tts`, prebuilt voice per character; one real call 2.9 s for one sentence), Gemini
+  STT (generate_content with inline WAV), fallback to local on any provider error. Gemini Live not used:
+  native audio would skip the output guard, TEXT mode is not documented, and this key lists no Live model.
+  Streaming (`verity/voice/streaming.py`, `verity/voice/sentences.py`, DomainAgent.respond(on_sentence=)):
+  each sentence guarded on its own then spoken; a block stops the stream and the safe line is spoken;
+  barge-in cancels remaining audio; acknowledgement clip after 700 ms without a sentence.
+  `/ws/talk/{character}` WebSocket for every character. tests/test_voice_stream.py (8) + 4 streaming tests.
+- [ ] 3b `make bench-voice` -> docs/v2/latency.md; docs/v2/phase-3.md
+
 ### v2 Needs Neeraja
 - `.env` has GEMINI_MODEL=gemini-3.5-flash, which measured 12-24 s a reply on the free tier. I did not
   edit your .env; runs pass GEMINI_MODEL=gemini-3.5-flash-lite explicitly. Change the line if you agree.

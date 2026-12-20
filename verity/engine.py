@@ -21,6 +21,7 @@ import json
 import re
 import time
 from dataclasses import dataclass, field
+from typing import Callable
 from zoneinfo import ZoneInfo
 
 import psycopg
@@ -98,6 +99,8 @@ class DomainTurn:
     ended: bool = False
     latency_ms: float = 0.0
     error: str | None = None
+    streamed: bool = False             # sentences were already handed to on_sentence
+    first_sentence_ms: float | None = None
 
 
 class DomainAgent:
@@ -124,6 +127,8 @@ class DomainAgent:
         self.guard = DomainGuard(conn, self.session, self.domain.public_text() + [self.firm_name, character.display_name,
                                                                                  character.system_prompt],
                                  self.domain.public_amounts(), now_fn, self.firm_phone, tz, self.text("GUARD_SAFE"))
+        self._on_sentence: Callable[[str], None] | None = None
+        self._t0 = 0.0
         self.messages: list[dict] = []
         self.transcript: list[tuple[str, str]] = []
         self.handovers = 0
@@ -168,10 +173,19 @@ class DomainAgent:
         self.session.close(self.conn, self.now)
 
     # ------------------------------------------------------------------ turn
-    def respond(self, text: str) -> DomainTurn:
+    def respond(self, text: str, on_sentence: Callable[[str], None] | None = None) -> DomainTurn:
+        """One caller turn. With `on_sentence`, the reply is streamed: each sentence is passed to the
+        output guard on its own and handed over (for TTS) as soon as it passed. A blocked sentence
+        stops the stream; the safe line is spoken instead of the rest."""
         t0 = time.perf_counter()
+        self._on_sentence = on_sentence
+        self._t0 = t0
         r = self._respond((text or "").strip()[:2000])
         r.latency_ms = (time.perf_counter() - t0) * 1000
+        if on_sentence is not None and not r.streamed:
+            r.first_sentence_ms = r.latency_ms
+            on_sentence(r.reply)
+        self._on_sentence = None
         self.transcript.append(("agent", r.reply))
         return r
 
@@ -354,9 +368,11 @@ class DomainAgent:
         self.messages.extend(pre)
         reply = None
         needs_verify = False
+        spoken: list[str] = []
         try:
             for _ in range(MAX_ROUNDS):
-                resp = self.provider.chat(self._context(), self.tools)
+                resp = (self.provider.chat(self._context(), self.tools) if self._on_sentence is None
+                        else self._stream_round(r, spoken))
                 if resp.safety_blocked:
                     reply = prompts.SAFETY_FALLBACK
                     r.error = "llm_safety"
@@ -378,6 +394,8 @@ class DomainAgent:
             r.error = "llm_error"
             reply = prompts.ERROR_REPLY
         guard = True
+        if spoken:
+            return self._end_stream(r, spoken, reply, needs_verify)
         if d.pending is not None and r.error is None:
             reply, r.action = d.pending.read_back, "proposed"     # the read-back is code-written
         elif needs_verify and d.identity is None:
@@ -399,6 +417,62 @@ class DomainAgent:
                 self.session.flagged = True
                 self._handover("probing limit reached", urgent=False, force=True)
                 r.reply, r.ended = self.text("PROBING_END"), True
+                self.session.close(self.conn, self.now)
+        return r
+
+    def _stream_round(self, r: DomainTurn, spoken: list[str]):
+        """One LLM round with streaming: complete sentences are guarded one by one and spoken at once.
+        Returns the round's final LLMResponse (tool calls, if any, come with it)."""
+        from verity.voice.sentences import SentenceSplitter
+        split = SentenceSplitter()
+        resp = None
+        for ev in self.provider.stream(self._context(), self.tools):
+            if ev.kind == "text" and not r.guard_blocked:
+                for sent in split.feed(ev.text):
+                    self._speak(r, spoken, sent)
+            elif ev.kind == "done":
+                resp = ev.response
+        if not resp.tool_calls and not resp.safety_blocked:
+            for sent in split.flush():
+                self._speak(r, spoken, sent)
+        return resp
+
+    def _speak(self, r: DomainTurn, spoken: list[str], sentence: str) -> None:
+        if r.guard_blocked:
+            return
+        g = self.guard.check(sentence)
+        if g.blocked:
+            r.guard_blocked, r.guard_reasons = True, g.reasons
+            sentence = g.text
+        spoken.append(sentence)
+        r.streamed = True
+        if r.first_sentence_ms is None:
+            r.first_sentence_ms = (time.perf_counter() - self._t0) * 1000
+        self._on_sentence(sentence)
+
+    def _end_stream(self, r: DomainTurn, spoken: list[str], reply: str | None, needs_verify: bool) -> DomainTurn:
+        """After streamed sentences: a code read-back (if a tool proposed an action) is spoken too."""
+        d = self.domain
+        if d.pending is not None and not r.guard_blocked and r.error is None:
+            r.action = "proposed"
+            self._speak(r, spoken, d.pending.read_back)
+        elif needs_verify and d.identity is None and not r.guard_blocked:
+            ask = (self.text("VERIFY_FAILED") if d.general_only else
+                   self.text("ASK_VERIFY", factors=" and ".join(FACTOR_LABELS[x] for x in d.FACTORS)))
+            spoken.append(ask)
+            self._on_sentence(ask)
+        r.raw_reply = reply or ""
+        r.reply = " ".join(spoken)
+        self.messages.append({"role": "assistant", "content": r.reply})
+        if r.guard_blocked:
+            d.pending = None
+            self.session.refusal_count += 1
+            if self.session.refusal_count >= PROBING_LIMIT:
+                self.session.flagged = True
+                self._handover("probing limit reached", urgent=False, force=True)
+                end = self.text("PROBING_END")
+                self._on_sentence(end)
+                r.reply, r.ended = r.reply + " " + end, True
                 self.session.close(self.conn, self.now)
         return r
 

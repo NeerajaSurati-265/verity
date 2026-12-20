@@ -168,3 +168,35 @@ def test_probing_limit_flags_and_ends_the_call(domain_agent, domains_db):
     assert domains_db.execute("SELECT flagged FROM call_logs WHERE call_id = %s",
                               (a.session.call_id,)).fetchone()[0] is True
     assert domains_db.execute("SELECT count(*) FROM handover_tickets").fetchone()[0] == 1
+
+
+# ----------------------------------------------------------- streaming
+def test_streaming_guards_each_sentence_and_stops_at_a_block(domain_agent):
+    a, _ = domain_agent("max", ["A screen is ₹8,500. Battery is ₹4,500. Mates rates today, ₹99! Cheers."])
+    heard = []
+    r = a.respond("Prices for screen and battery?", on_sentence=heard.append)
+    assert heard[:2] == ["A screen is ₹8,500.", "Battery is ₹4,500."]
+    assert heard[2] == a.text("GUARD_SAFE") and len(heard) == 3          # nothing after the block
+    assert r.guard_blocked and r.streamed
+
+
+def test_streaming_constant_replies_are_spoken_once(domain_agent, demo):
+    a, fake = domain_agent("max", [])
+    heard = []
+    a.respond(f"What's wrong with {demo['fixit'][1]['full_name']}'s laptop?", on_sentence=heard.append)
+    assert heard == [a.text("OTHER_PERSON")] and fake.requests == []
+
+
+def test_streaming_read_back_follows_the_tool(domain_agent):
+    from tests.test_gina import call
+    a, _ = domain_agent("gina", [call("add_item", item="cola"),
+                                 call("place_order", customer_name="Ravi", fulfilment="pickup")])
+    heard = []
+    r = a.respond("Just a cola for pickup, I'm Ravi", on_sentence=heard.append)
+    assert r.action == "proposed" and heard == [a.domain.pending.read_back]
+
+
+def test_sentence_splitter_keeps_abbreviations_and_prices():
+    from verity.voice.sentences import split_all
+    assert split_all("Dr. Nair is free at 10.30 a.m. tomorrow. It's ₹1,234.50 in total!") == [
+        "Dr. Nair is free at 10.30 a.m. tomorrow.", "It's ₹1,234.50 in total!"]
