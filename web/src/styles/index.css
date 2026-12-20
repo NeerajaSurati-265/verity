@@ -1,0 +1,31 @@
+@import "tailwindcss";
+
+/* Design tokens (docs/v2/design.md). Each character page overrides --c-primary/--c-accent/--c-bg/--c-ink
+   from its YAML theme; everything else is shared. */
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Fraunces", ui-serif, Georgia, serif;
+  --color-paper: #faf7f2;
+  --color-ink: #1d1b19;
+  --color-muted: #6b645c;
+  --color-line: #e7e0d6;
+  --color-safe: #2f7d4f;
+  --color-block: #b3412f;
+  --radius-card: 1.25rem;
+}
+
+:root {
+  --c-primary: #2f5d50;
+  --c-accent: #d9a441;
+  --c-bg: #faf7f2;
+  --c-ink: #1d1b19;
+}
+
+html, body { background: var(--color-paper); color: var(--color-ink); }
+body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+.font-display { font-family: var(--font-display); }
+:focus-visible { outline: 3px solid var(--c-accent); outline-offset: 2px; border-radius: 6px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+}

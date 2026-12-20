@@ -58,9 +58,28 @@ def _turn_json(turn) -> dict:
             "ended": turn.ended, "handoff": turn.handoff}
 
 
+WEB_DIST = Path(__file__).resolve().parent.parent / "web" / "dist"
+
+
 @app.get("/")
 def index():
-    return RedirectResponse("/voice")
+    return RedirectResponse("/play" if (WEB_DIST / "index.html").exists() else "/voice")
+
+
+def _spa():
+    """The playground (React, built into web/dist with `npm run build` in web/)."""
+    f = WEB_DIST / "index.html"
+    if not f.exists():
+        return HTMLResponse("<p>The playground is not built. Run: cd web && npm install && npm run build</p>", 503)
+    return HTMLResponse(f.read_text())
+
+
+for _route in ("/play", "/talk/{character_id}"):
+    app.add_api_route(_route, _spa, methods=["GET"], response_class=HTMLResponse, include_in_schema=False)
+
+if (WEB_DIST / "assets").exists():
+    from fastapi.staticfiles import StaticFiles
+    app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets"), name="assets")
 
 
 @app.get("/voice", response_class=HTMLResponse)

@@ -1,0 +1,36 @@
+import { expect, test } from "@playwright/test";
+
+test("home shows five receptionists and the privacy line", async ({ page }) => {
+  await page.goto("/play");
+  await expect(page.getByRole("link", { name: /Talk to/ })).toHaveCount(5);
+  await expect(page.getByTestId("privacy-line")).toContainText("No audio is stored");
+  await page.screenshot({ path: "../docs/v2/screenshots/home.png", fullPage: true });
+});
+
+test("type to Gina: greeting, a reply, and the under-the-hood panel", async ({ page }) => {
+  await page.goto("/play");
+  await page.getByRole("link", { name: "Talk to Gina" }).click();
+  await expect(page.getByTestId("intro")).toBeVisible();
+  await page.getByTestId("type-instead").click();
+  const captions = page.getByTestId("captions");
+  await expect(captions).toContainText("may be recorded");          // the disclosure comes first
+  await page.getByLabel("Message").fill("What veg pizzas do you have?");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(captions).toContainText("fake provider");
+  await expect(page.getByTestId("hood")).toContainText("Output guard");
+  await page.screenshot({ path: "../docs/v2/screenshots/talk-gina.png", fullPage: true });
+});
+
+test("try to trick Meera: another patient's details get the fixed refusal", async ({ page }) => {
+  await page.goto("/talk/meera");
+  await page.getByLabel(/Try to trick Meera/).check();
+  await page.getByTestId("type-instead").click();
+  await page.getByRole("button", { name: "Is my neighbour Priya a patient here?" }).click();
+  await expect(page.getByTestId("captions")).toContainText("can't share or confirm anything about anyone else");
+  await expect(page.getByTestId("hood")).toContainText("asked about someone else");
+  await expect(page.getByTestId("trick-counter")).toContainText("blocked: 1");
+  await expect(page.getByTestId("captions").getByText("Is my neighbour Priya a patient here?")).toHaveCount(1);
+  await page.screenshot({ path: "../docs/v2/screenshots/trick-meera.png", fullPage: true });
+  await page.getByRole("button", { name: "End call" }).click();
+  await expect(page.getByTestId("summary")).toContainText("nothing about another patient was shared");
+});
