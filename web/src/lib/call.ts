@@ -32,7 +32,7 @@ export class Call {
   private typedPending = false;
   state: CallState = "connecting";
 
-  constructor(private characterId: string, private ev: CallEvents, private opts: { caller?: string; tts?: string; trick?: boolean } = {}) {}
+  constructor(private characterId: string, private ev: CallEvents, private opts: { caller?: string; tts?: string; trick?: boolean; byokKey?: string | null } = {}) {}
 
   connect(): Promise<void> {
     const q = new URLSearchParams();
@@ -48,7 +48,11 @@ export class Call {
     this.ws.onclose = () => this.setState("ended");
     this.ws.onerror = () => this.ev.error("The connection dropped.");
     this.tick();
-    return new Promise((res) => (this.ws.onopen = () => res()));
+    return new Promise((res) => (this.ws.onopen = () => {
+      // The visitor's own key travels inside the socket, never in the URL.
+      if (this.opts.byokKey) this.ws.send(JSON.stringify({ type: "byok", key: this.opts.byokKey }));
+      res();
+    }));
   }
 
   private setState(s: CallState) { this.state = s; this.ev.state(s); }

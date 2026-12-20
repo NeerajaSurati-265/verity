@@ -352,3 +352,11 @@ after any change, since the final report predates the STT parsing fix.
   ("branch in Chennai") is the documented place-name false refusal (owner decision 2026-12-19). in-faq-01
   ("office timings" answered with the address) not fixed yet. Resume after the quota resets:
   `scripts/run_v2_evals.sh` (India rerun + gina, meera, alistair, max), then `make bench-voice`.
+
+### v2 5 (in progress)
+- [x] 5a BYOK: key in sessionStorage (localStorage only on "remember"), sent in the call's first WS message
+  (never a URL), checked with one models.get call, held by that call's GeminiProvider only (not in DB, files
+  or logs; not counted on the shared cap); `KeyRedactingFilter` on root/uvicorn/SDK loggers. Tests:
+  tests/test_byok.py, web/tests/byok.test.tsx. (Break-screen offer comes with phase 7.)
+- [ ] 5b "Try me" business page; 5c /developers (widget, tool contract, webhooks, OpenAPI at /developers/api,
+  Mermaid), sample Glow Dental page with the widget; 5d docs/self-host.md; 5e Glow Dental dashboard.

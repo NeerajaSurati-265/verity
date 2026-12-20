@@ -23,6 +23,9 @@ from verity.db import connect_agent, load_dotenv
 from verity.llm import default_provider
 from verity.session import normalize_phone
 from verity.voice.audio import wav_bytes
+from verity.byok import install_log_filter
+
+install_log_filter()
 
 STATIC = Path(__file__).resolve().parent / "static"
 
@@ -136,6 +139,17 @@ async def ws_voice(ws: WebSocket):
         conn.close()
 
 
+@app.post("/api/byok/check")
+async def byok_check(request: Request):
+    """Checks a visitor's Gemini key with one cheap call. The key is not stored or logged."""
+    from verity.byok import validate
+    try:
+        key = str((await request.json()).get("key", ""))
+    except Exception:
+        key = ""
+    return {"ok": await run_in_threadpool(validate, key)}
+
+
 @app.get("/api/characters")
 def api_characters():
     """Public facts about each playground character (no prompts, no internals)."""
@@ -212,6 +226,16 @@ async def ws_talk(ws: WebSocket, character_id: str):
                 sv.cancel()
             elif kind == "hangup":
                 break
+            elif kind == "byok":
+                # The visitor's own Gemini key: checked once, then held by this call's provider only.
+                from verity.byok import validate
+                from verity.llm import GeminiProvider
+                key = str(data.get("key", ""))
+                ok = await run_in_threadpool(validate, key)
+                if ok:
+                    agent.provider = GeminiProvider(api_key=key.strip())
+                del key, data
+                out.put_nowait({"type": "byok", "ok": ok})
             elif kind == "text":
                 if turn_task and not turn_task.done():
                     sv.cancel()

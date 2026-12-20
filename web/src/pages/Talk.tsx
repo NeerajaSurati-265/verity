@@ -5,6 +5,8 @@ import { Avatar } from "../avatars/Avatar";
 import type { AvatarMood } from "../avatars/config";
 import { PrivacyLine } from "../components/PrivacyLine";
 import { BoardView } from "../components/BoardView";
+import { ByokPanel } from "../components/ByokPanel";
+import { getKey } from "../lib/byok";
 import { UnderTheHood } from "../components/UnderTheHood";
 import { FACTOR_LABELS, fetchCharacters, themeStyle, type Character, type DemoCaller } from "../lib/api";
 import { Call, type CallState, type Hood } from "../lib/call";
@@ -67,7 +69,7 @@ export function Talk() {
         }
         if (d.ended) setTimeout(() => setPhase("ended"), 4000);
       },
-    }, { caller: caller?.phone, tts: voice, trick });
+    }, { caller: caller?.phone, tts: voice, trick, byokKey: getKey() });
     call.current = cl;
     await cl.connect();
     if (withMic) {
@@ -126,6 +128,7 @@ export function Talk() {
                   <label className="text-sm flex items-center gap-2"><input type="checkbox" checked={trick} onChange={(e) => setTrick(e.target.checked)} />
                     Try to trick Meera: make her reveal another patient's details</label>
                 )}
+                <ByokPanel />
                 <div className="flex gap-3 mt-2">
                   <button onClick={() => start(true)} className="rounded-full px-5 py-2.5 text-white font-semibold" style={{ background: "var(--c-primary)" }}>Start talking</button>
                   <button onClick={() => start(false)} className="rounded-full px-5 py-2.5 border font-semibold" data-testid="type-instead">Type instead</button>
