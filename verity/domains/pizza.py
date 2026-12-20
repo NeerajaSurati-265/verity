@@ -1,4 +1,4 @@
-"""Nonna's Pizza (Gina): menu, a cart kept in memory for the call, totals in
+"""Gina's Corner Slice (Gina): menu, a cart kept in memory for the call, totals in
 code, and an order written only after the caller says yes. Order status needs
 the order number AND the last 4 digits of the phone on the order."""
 

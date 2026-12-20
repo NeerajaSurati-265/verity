@@ -29,7 +29,7 @@ ALTER TABLE call_logs ADD COLUMN channel text NOT NULL DEFAULT 'phone';   -- pho
 ALTER TABLE call_logs ADD COLUMN transcript jsonb;
 ALTER TABLE call_logs ADD COLUMN expires_at timestamptz;
 
--- ------------------------------------------------------------------ Gina: Nonna's Pizza
+-- ------------------------------------------------------------------ Gina: Gina's Corner Slice
 CREATE TYPE order_status AS ENUM ('new', 'preparing', 'ready', 'done', 'cancelled');
 
 CREATE TABLE orders (

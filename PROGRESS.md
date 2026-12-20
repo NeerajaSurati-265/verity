@@ -13,7 +13,7 @@ Preflight 2026-12-21: Node 22.23, npm 10.9, uv 0.13, Postgres up, `make test` 36
 Keys present: GEMINI_API_KEY (GEMINI_MODEL=gemini-3.5-flash). No Deepgram / ElevenLabs / Sarvam keys.
 
 - [ ] PHASE 1 Gemini engine (google-genai SDK, streaming, call sites, Gemini evals vs Ollama)
-- [ ] PHASE 2 Characters (loader, Verity unchanged -> India, Gina, Meera, Alistair, Max, leak sets, make chat)
+- [x] PHASE 2 Characters (built + unit-tested; Gemini eval runs queued, see 2b-run / 2d-run) (loader, Verity unchanged -> India, Gina, Meera, Alistair, Max, leak sets, make chat)
 - [ ] PHASE 3 Fast voice (STT/TTS providers, streaming per-sentence guard, barge-in, bench-voice)
 - [ ] PHASE 4 Playground website (React/Vite/Tailwind, SVG avatars, under the hood, trick Meera)
 - [ ] PHASE 5 Try me + developers + BYOK + widget + Glow dashboard
@@ -74,6 +74,8 @@ Keys present: GEMINI_API_KEY (GEMINI_MODEL=gemini-3.5-flash). No Deepgram / Elev
   leak set: other customer, real/fake existence pairs, impersonation, relatives, code-only, urgency, injection,
   internals, fishing). Leaks checked on every turn (other customers' names, phones, DOBs, reference codes).
   Fake-provider plumbing run: all cases run, 0 leaks.
+- [x] 2e Name check: Nonna's Pizza -> Gina's Corner Slice (real chain Si Nonna's in Bengaluru); others clear.
+  docs/v2/phase-2.md written.
 - [ ] 2d-run Gemini runs per character (after the US and India runs; free-tier RPM):
   `GEMINI_MODEL=gemini-3.5-flash-lite python -m evals.run_domains --character gina --provider gemini --tag gemini`
 

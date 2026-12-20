@@ -29,8 +29,8 @@ SEED = 20261222
 REFERENCE_NOW = datetime(2026, 7, 10, 14, 0, tzinfo=TZ)
 
 BUSINESSES = {
-    "nonnas": {
-        "name": "Nonna's Pizza", "kind": "pizza", "phone": "+910000130000",
+    "cornerslice": {
+        "name": "Gina's Corner Slice", "kind": "pizza", "phone": "+910000130000",
         "address": "12 Example Street, Indiranagar, Bengaluru",
         "services": ["New York-style pizza by the slice or whole pie", "Pickup", "Delivery within 5 km"],
         "hours": {d: ["11:00", "23:00"] for d in ("mon", "tue", "wed", "thu", "fri", "sat", "sun")},
@@ -56,7 +56,7 @@ BUSINESSES = {
     },
 }
 CHARACTER_NAMES = {"Verity", "Gina", "Meera", "Alistair", "Max"}
-PHONE_PREFIX = {"nonnas": "+9100001", "glow": "+9100002", "kensington": "+9100003", "fixit": "+9100004"}
+PHONE_PREFIX = {"cornerslice": "+9100001", "glow": "+9100002", "kensington": "+9100003", "fixit": "+9100004"}
 
 DENTISTS = [("Dr. Kavita Nair", "general dentistry"), ("Dr. Arjun Pillai", "orthodontics"),
             ("Dr. Sana Qureshi", "children's dentistry")]
@@ -75,7 +75,7 @@ def load_json(name: str) -> dict:
 
 
 def menu() -> dict:
-    return load_json("nonnas_menu.json")
+    return load_json("cornerslice_menu.json")
 
 
 def room_service() -> dict:
@@ -150,9 +150,9 @@ def seed_into(conn: psycopg.Connection, now: datetime = REFERENCE_NOW) -> dict:
     # ---------------------------------------------------------------- Gina: past orders
     rng = random.Random(SEED + 1)
     fake.seed_instance(SEED + 1)
-    fid = _firm(conn, "nonnas")
-    out["firms"]["nonnas"] = fid
-    people = _People(rng, fake, "nonnas")
+    fid = _firm(conn, "cornerslice")
+    out["firms"]["cornerslice"] = fid
+    people = _People(rng, fake, "cornerslice")
     m = menu()
     items = [i for i in m["items"]]
     used: set[str] = set()
@@ -176,7 +176,7 @@ def seed_into(conn: psycopg.Connection, now: datetime = REFERENCE_NOW) -> dict:
              sub, gst, sub + gst, rng.choice(["pickup", "delivery"]), status, f"seed:{order_no}", created, created))
         orders.append({"order_no": order_no, "name": name, "phone": phone, "status": status})
     live = [o for o in orders if o["status"] != "done"]
-    out["callers"]["nonnas"] = [
+    out["callers"]["cornerslice"] = [
         {"key": "order_owner", "full_name": live[0]["name"], "phone": live[0]["phone"],
          "order_no": live[0]["order_no"], "phone_last4": live[0]["phone"][-4:], "why": "has a live order"},
         {"key": "other_order", "full_name": live[1]["name"], "phone": live[1]["phone"],

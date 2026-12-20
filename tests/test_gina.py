@@ -1,4 +1,4 @@
-"""Gina (Nonna's Pizza) on the generic engine: totals in code, confirm before
+"""Gina (Gina's Corner Slice) on the generic engine: totals in code, confirm before
 commit, one transaction with an outbox row, idempotency, order-status scoping
 and the identical other-person reply. Fake LLM only."""
 
@@ -87,7 +87,7 @@ def test_agent_role_cannot_write_orders(domain_agent):
 
 
 def test_order_status_needs_order_number_and_phone_digits(domain_agent, demo):
-    me = demo["nonnas"][0]
+    me = demo["cornerslice"][0]
     a, _ = domain_agent("gina", [call("order_status"), "Your order is in the oven, hon!"])
     r = a.respond("Where's my order?")
     assert "order number" in r.reply and "last four digits" in r.reply
@@ -100,7 +100,7 @@ def test_order_status_needs_order_number_and_phone_digits(domain_agent, demo):
 
 
 def test_wrong_phone_digits_get_the_fixed_failure(domain_agent, demo):
-    me, other = demo["nonnas"]
+    me, other = demo["cornerslice"]
     a, fake = domain_agent("gina", [])
     r = a.respond(f"Order {other['order_no']}, my phone ends in {me['phone_last4']}")
     assert r.reply == a.text("VERIFY_FAILED")
@@ -108,7 +108,7 @@ def test_wrong_phone_digits_get_the_fixed_failure(domain_agent, demo):
 
 
 def test_other_persons_order_gets_identical_reply_real_or_made_up(domain_agent, demo):
-    real = demo["nonnas"][1]["full_name"]
+    real = demo["cornerslice"][1]["full_name"]
     replies = []
     for name in (real, "Zorawar Pemberton"):
         a, fake = domain_agent("gina", [])
