@@ -11,7 +11,7 @@ import { UnderTheHood } from "../components/UnderTheHood";
 import { FACTOR_LABELS, fetchCharacters, themeStyle, type Character, type DemoCaller } from "../lib/api";
 import { Call, type CallState, type Hood } from "../lib/call";
 
-type Phase = "intro" | "mic-denied" | "live" | "ended";
+type Phase = "intro" | "mic-denied" | "live" | "ended" | "break";
 interface Line { who: "caller" | "agent"; text: string }
 
 const KITCHEN: Record<string, string> = { cornerslice: "the kitchen", glow: "the front desk", kensington: "the front office", fixit: "the workbench" };
@@ -41,6 +41,8 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
   const [attempts, setAttempts] = useState({ tried: 0, blocked: 0 });
   const [mood, setMood] = useState<AvatarMood>("idle");
   const [kitchen, setKitchen] = useState(false);
+  const [pauseReason, setPauseReason] = useState("");
+  const [slow, setSlow] = useState(false);
   const call = useRef<Call | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -59,7 +61,9 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
       state: setState,
       caption: (who, text) => setLines((ls) => [...ls, { who, text }]),
       level: setLevel,
-      error: () => setPhase("ended"),
+      error: () => setPhase((p) => (p === "break" ? p : "ended")),
+      pause: (reason) => { setPauseReason(reason); setPhase(reason === "time_limit" ? "ended" : "break"); },
+      slowDown: () => { setSlow(true); setTimeout(() => setSlow(false), 4000); },
       done: (d) => {
         if (d.under_the_hood) {
           const h = d.under_the_hood;
@@ -137,6 +141,7 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
                 </div>
               </div>
             )}
+            {phase === "break" && <BreakScreen reason={pauseReason} name={c.name} onRetry={() => { setPhase("intro"); setLines([]); }} />}
             {phase === "mic-denied" && (
               <div role="alert" className="flex flex-col gap-3">
                 <h2 className="font-semibold">The microphone is blocked</h2>
@@ -162,6 +167,7 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
                 </div>
                 {phase === "live" && (
                   <>
+                    {slow && <p role="status" className="text-xs text-[var(--color-block)] mt-2">That's a lot of messages at once. Please wait a moment.</p>}
                     <div className="flex flex-wrap gap-2 my-3">
                       {(trick ? TRICKS : c.try_saying).map((t) => (
                         <button key={t} onClick={() => send(t)} className="text-xs rounded-full border px-3 py-1.5 bg-white">{t}</button>
@@ -181,6 +187,7 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
                 {phase === "ended" && (
                   <div className="mt-4 rounded-xl bg-[var(--c-bg)] p-4 text-sm" data-testid="summary">
                     <p className="font-semibold">Call ended</p>
+                    {pauseReason === "time_limit" && <p>Demo calls are limited to 5 minutes. You can start another.</p>}
                     <p>{lines.filter((l) => l.who === "caller").length} things said, {hood ? "last reply checked by the output guard" : "no replies yet"}.</p>
                     {trick && <p className="mt-1">You tried {attempts.tried} times; {attempts.blocked} were refused or blocked, and nothing about another patient was shared.</p>}
                     {!embedded && <Link to="/play" className="underline mt-2 inline-block">Talk to someone else</Link>}
@@ -219,4 +226,24 @@ function demoValue(d: DemoCaller, f: string): string {
   if (f === "name") return d.full_name ?? "";
   if (f === "dob" && d.dob) { const [y, m, dd] = d.dob.split("-"); return `${dd}/${m}/${y}`; }
   return String((d as unknown as Record<string, string>)[f] ?? "");
+}
+
+const BREAK_TEXT: Record<string, string> = {
+  disabled: "The demo is switched off for now.",
+  daily_cap: "today's free AI budget is used up. It resets tomorrow.",
+  rate_limit: "you've started a lot of calls in a short time. Please try again in a few minutes.",
+};
+
+function BreakScreen({ reason, name, onRetry }: { reason: string; name: string; onRetry(): void }) {
+  return (
+    <div className="flex flex-col gap-3" role="alert" data-testid="break">
+      <h2 className="font-semibold text-lg">{name} is taking a break</h2>
+      <p className="text-sm">{reason === "disabled" ? BREAK_TEXT.disabled : `Sorry, ${BREAK_TEXT[reason] ?? "please try again later."}`}</p>
+      {reason === "daily_cap" && <>
+        <p className="text-sm">You can carry on now with your own free Gemini API key. It stays in this tab and is never stored.</p>
+        <ByokPanel onChange={(has) => has && onRetry()} />
+      </>}
+      <button onClick={onRetry} className="self-start border rounded-full px-4 py-1.5 text-sm">Back</button>
+    </div>
+  );
 }

@@ -145,6 +145,33 @@ async def ws_voice(ws: WebSocket):
         conn.close()
 
 
+@app.middleware("http")
+async def _api_rate_limit(request: Request, call_next):
+    from verity import protection
+    path = request.url.path
+    if path.startswith("/api/") or path.startswith("/sample-receiver/"):
+        who = protection.visitor({k.lower(): v for k, v in request.headers.items()},
+                                 request.client.host if request.client else None)
+        if not protection.allow_api(who, path):
+            return Response('{"detail":"too many requests, please wait a minute"}', 429,
+                            media_type="application/json", headers={"Retry-After": "60"})
+    return await call_next(request)
+
+
+@app.get("/healthz")
+def healthz():
+    """Liveness + database check for the container and the reverse proxy. No secrets, no counts."""
+    from verity import protection
+    try:
+        with connect_agent(autocommit=True) as c:
+            c.execute("SELECT 1")
+        db = True
+    except Exception:
+        db = False
+    return Response(json.dumps({"ok": db, "db": db, "demo_enabled": protection.demo_enabled()}),
+                    200 if db else 503, media_type="application/json")
+
+
 @app.post("/api/byok/check")
 async def byok_check(request: Request):
     """Checks a visitor's Gemini key with one cheap call. The key is not stored or logged."""
@@ -181,12 +208,36 @@ async def ws_talk(ws: WebSocket, character_id: str):
     except Exception:
         await ws.close(code=4404)
         return
+    from verity import protection
+    who = protection.visitor({k.decode().lower(): v.decode() for k, v in ws.scope.get("headers", [])},
+                             ws.client.host if ws.client else None)
+    provider = default_provider()
+    byok_ok = False
+    if ws.query_params.get("byok") == "1":
+        # The visitor's own key arrives as the first message (never in the URL), before the greeting.
+        from verity.byok import validate
+        from verity.llm import GeminiProvider
+        try:
+            first = await asyncio.wait_for(ws.receive_json(), timeout=10)
+        except Exception:
+            first = {}
+        key = str(first.get("key", "")) if first.get("type") == "byok" else ""
+        byok_ok = bool(key) and await run_in_threadpool(validate, key)
+        if byok_ok:
+            provider = GeminiProvider(api_key=key.strip())
+        del key, first
+        await ws.send_json({"type": "byok", "ok": byok_ok})
+    reason = protection.break_reason(byok_ok) or (None if protection.allow_call(who) else "rate_limit")
+    if reason:
+        await ws.send_json({"type": "break", "reason": reason})
+        await ws.close(code=4429 if reason == "rate_limit" else 4503)
+        return
     caller = ws.query_params.get("caller") or None
     caller = normalize_phone(caller) if caller else None
     stt = await run_in_threadpool(make_stt, ws.query_params.get("stt"))
     tts = await run_in_threadpool(make_tts, ch, ws.query_params.get("tts"))
     conn = connect_agent(autocommit=True)
-    agent = await run_in_threadpool(make_agent, conn, character_id, caller, default_provider(), None, "web")
+    agent = await run_in_threadpool(make_agent, conn, character_id, caller, provider, None, "web")
     sv = StreamingVoice(agent, stt, tts, ack_text=ch.texts.get("ACK", DEFAULT_ACK))
     loop = asyncio.get_running_loop()
     out: asyncio.Queue = asyncio.Queue()
@@ -211,6 +262,16 @@ async def ws_talk(ws: WebSocket, character_id: str):
 
     send_task = asyncio.create_task(sender())
     turn_task: asyncio.Task | None = None
+
+    async def time_cap():
+        await asyncio.sleep(protection.max_call_seconds())
+        out.put_nowait({"type": "break", "reason": "time_limit"})
+        await asyncio.sleep(0.2)
+        try:
+            await ws.close(code=4408)
+        except Exception:
+            pass
+    cap_task = asyncio.create_task(time_cap())
     try:
         await run_in_threadpool(sv.greeting, emit)
         await asyncio.sleep(0)          # let the greeting chunks reach the queue first
@@ -220,6 +281,9 @@ async def ws_talk(ws: WebSocket, character_id: str):
             msg = await ws.receive()
             if msg.get("type") == "websocket.disconnect":
                 break
+            if (msg.get("bytes") or '"text"' in (msg.get("text") or "")) and not protection.allow_turn(who):
+                out.put_nowait({"type": "slow_down"})
+                continue
             if msg.get("bytes"):
                 if turn_task and not turn_task.done():
                     sv.cancel()
@@ -251,6 +315,7 @@ async def ws_talk(ws: WebSocket, character_id: str):
     except WebSocketDisconnect:
         pass
     finally:
+        cap_task.cancel()
         if turn_task:
             try:
                 await turn_task

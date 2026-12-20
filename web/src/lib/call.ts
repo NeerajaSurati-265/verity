@@ -12,6 +12,8 @@ export interface CallEvents {
   done(d: TurnDone): void;
   level(v: number): void;               // speaking amplitude 0..1 drives the avatar's mouth
   error(msg: string): void;
+  pause?(reason: string): void;        // "taking a break": disabled, daily_cap, rate_limit, time_limit
+  slowDown?(): void;
 }
 
 const WS_BASE = () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`;
@@ -39,6 +41,7 @@ export class Call {
     if (this.opts.caller) q.set("caller", this.opts.caller);
     if (this.opts.tts) q.set("tts", this.opts.tts);
     if (this.opts.trick) q.set("trick", "1");
+    if (this.opts.byokKey) q.set("byok", "1");          // a flag only: the key itself goes in the first message
     this.ws = new WebSocket(`${WS_BASE()}/ws/talk/${this.characterId}?${q}`);
     this.ctx = new AudioContext();
     this.analyser = this.ctx.createAnalyser();
@@ -59,6 +62,8 @@ export class Call {
 
   private onMessage(m: { type: string; text?: string; audio_wav_b64?: string } & TurnDone) {
     // Typed text is captioned when sent; only speech needs the server's transcript.
+    if (m.type === "break") { this.ev.pause?.((m as unknown as { reason: string }).reason); return; }
+    if (m.type === "slow_down") { this.ev.slowDown?.(); this.setState("listening"); return; }
     if (m.type === "transcript" && m.text && !this.typedPending) this.ev.caption("caller", m.text);
     if (m.type === "transcript") this.typedPending = false;
     if ((m.type === "sentence" || m.type === "ack") && m.audio_wav_b64) {
