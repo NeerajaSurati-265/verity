@@ -154,6 +154,7 @@ class DomainGuard:
         return self._customer_names
 
     def _names(self, text: str) -> str | None:
+        text = _CODE_RE.sub(" ", text)          # "FX-92730" is a code (checked below), not a name
         low = text.lower()
         exempt = set(self.own_name_tokens) | self.public_names | self.call.names
         for name in self._session.mentioned_names:

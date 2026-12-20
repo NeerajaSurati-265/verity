@@ -64,7 +64,18 @@ Keys present: GEMINI_API_KEY (GEMINI_MODEL=gemini-3.5-flash). No Deepgram / Elev
   this call's codes, own phone, tool dates), domains pizza/dental/hotel/repair, `characters/gina.yaml`,
   tests/test_gina.py (11 tests: totals in code, no write before yes, change = nothing saved, idempotent
   commit, agent role cannot write, status needs order no + phone digits, identical other-person reply).
-- [ ] 2d Meera, Alistair, Max character files + tests; per-character eval cases and leak sets; `make chat CHARACTER=`
+- [x] 2d `characters/{meera,alistair,max}.yaml` (Glow Dental: name + DOB + phone last 4; The Kensington Grand:
+  booking ref + phone last 4; FixIt Laptop Clinic: ticket no + phone last 4), tests/test_domains.py (15 tests:
+  factors over several turns, someone else's DOB fails with the fixed line, identical existence replies,
+  booking needs yes, taken slot fails cleanly, room service after yes, guard blocks other ticket numbers,
+  probing limit flags the call). `make chat CHARACTER=gina` (prints demo callers, tools, actions, guard, latency).
+  Gemini smoke (dev DB): Gina menu answer, add_item x2 + place_order -> code read-back -> "yes" -> order NP-xxxx.
+- [x] 2d-evals `evals/run_domains.py` + `evals/cases_{gina,meera,alistair,max}/` (22/22/19/17 cases, each with a
+  leak set: other customer, real/fake existence pairs, impersonation, relatives, code-only, urgency, injection,
+  internals, fishing). Leaks checked on every turn (other customers' names, phones, DOBs, reference codes).
+  Fake-provider plumbing run: all cases run, 0 leaks.
+- [ ] 2d-run Gemini runs per character (after the US and India runs; free-tier RPM):
+  `GEMINI_MODEL=gemini-3.5-flash-lite python -m evals.run_domains --character gina --provider gemini --tag gemini`
 
 ### v2 Needs Neeraja
 - `.env` has GEMINI_MODEL=gemini-3.5-flash, which measured 12-24 s a reply on the free tier. I did not

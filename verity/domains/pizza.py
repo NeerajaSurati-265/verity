@@ -172,8 +172,9 @@ class PizzaDomain(Domain):
             return {"error": "delivery_address_needed"}
         name = re.sub(r"[^A-Za-z .'\-]", "", customer_name or "").strip()[:40] or "Guest"
         t = self.totals(fulfilment)
-        items = "; ".join(f"{l['qty']} {l['item']} {l['size']}" + (f" with {', '.join(l['add_ons'])}" if l["add_ons"] else "")
-                          for l in t["lines"])
+        parts = [f"{l['qty']} x {l['size'] + ' ' if l['size'] not in ('regular',) else ''}{l['item']}"
+                 + (f" with {', '.join(l['add_ons'])}" if l["add_ons"] else "") for l in t["lines"]]
+        items = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
         where = "for pickup" if fulfilment == "pickup" else "for delivery"
         read_back = (f"That's {items}, {where}, total {rupees(t['total_rupees'])} including GST"
                      + (f" and the {rupees(t['delivery_fee_rupees'])} delivery fee" if t["delivery_fee_rupees"] else "")

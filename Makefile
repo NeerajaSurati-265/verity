@@ -21,7 +21,8 @@ test:
 psql:
 	docker compose exec db sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
 
-# Chat with the text agent: make chat CALLER=+19735550126 [CLASSIFIER=off]
+# Chat with a receptionist: make chat [CHARACTER=gina] [CALLER=+910000197513] [CLASSIFIER=off]
 CLASSIFIER ?= on
+CHARACTER ?= verity_us
 chat:
-	PYTHONPATH= $(PY) -m verity.chat --caller $(CALLER) --classifier $(CLASSIFIER)
+	PYTHONPATH= $(PY) -m verity.chat --character $(CHARACTER) $(if $(CALLER),--caller $(CALLER)) --classifier $(CLASSIFIER)
