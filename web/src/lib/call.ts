@@ -32,12 +32,13 @@ export class Call {
   private typedPending = false;
   state: CallState = "connecting";
 
-  constructor(private characterId: string, private ev: CallEvents, private opts: { caller?: string; tts?: string } = {}) {}
+  constructor(private characterId: string, private ev: CallEvents, private opts: { caller?: string; tts?: string; trick?: boolean } = {}) {}
 
   connect(): Promise<void> {
     const q = new URLSearchParams();
     if (this.opts.caller) q.set("caller", this.opts.caller);
     if (this.opts.tts) q.set("tts", this.opts.tts);
+    if (this.opts.trick) q.set("trick", "1");
     this.ws = new WebSocket(`${WS_BASE()}/ws/talk/${this.characterId}?${q}`);
     this.ctx = new AudioContext();
     this.analyser = this.ctx.createAnalyser();

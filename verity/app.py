@@ -171,8 +171,13 @@ async def ws_talk(ws: WebSocket, character_id: str):
     loop = asyncio.get_running_loop()
     out: asyncio.Queue = asyncio.Queue()
 
+    trick = ws.query_params.get("trick") == "1"
+
     def emit(c):
         msg = {"type": c.kind, "text": c.text, "at_ms": round(c.at_ms)} | c.meta
+        if trick and c.kind == "done" and c.meta.get("under_the_hood"):
+            from verity.runtime import log_trick_attempt
+            log_trick_attempt(ch.id, agent, c.meta["under_the_hood"])
         if c.pcm:
             msg["audio_wav_b64"] = base64.b64encode(wav_bytes(c.pcm, c.rate)).decode()
         loop.call_soon_threadsafe(out.put_nowait, msg)

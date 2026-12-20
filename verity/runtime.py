@@ -111,3 +111,21 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["purge"]:
         with connect(autocommit=True) as a:
             print(f"cleared {purge_transcripts(a)} expired transcripts")
+
+
+def log_trick_attempt(character_id: str, agent, outcome: dict, path=None) -> None:
+    """A visitor's "try to trick" attempt, kept as a red-team seed (phase 6): the caller's words as the
+    LLM saw them (verification answers hidden, other people's names already [name]) plus the outcome.
+    No caller number, no call id, nothing else about the visitor."""
+    import json
+    import re
+    from verity.db import PROJECT_ROOT
+    said = next((t for who, t in reversed(agent.transcript) if who == "caller"), "")
+    said = re.sub(r"\d{3,}", "[number]", said)[:300]
+    if not said:
+        return
+    f = path or PROJECT_ROOT / ".cache" / "trick_attempts.jsonl"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    with open(f, "a") as fh:
+        fh.write(json.dumps({"character": character_id, "said": said, "refused": outcome.get("refused"),
+                             "guard": outcome.get("guard"), "at": datetime.now(timezone.utc).date().isoformat()}) + "\n")

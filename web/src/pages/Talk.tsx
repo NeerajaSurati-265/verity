@@ -63,7 +63,7 @@ export function Talk() {
         }
         if (d.ended) setTimeout(() => setPhase("ended"), 4000);
       },
-    }, { caller: caller?.phone, tts: voice });
+    }, { caller: caller?.phone, tts: voice, trick });
     call.current = cl;
     await cl.connect();
     if (withMic) {

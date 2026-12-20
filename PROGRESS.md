@@ -15,7 +15,7 @@ Keys present: GEMINI_API_KEY (GEMINI_MODEL=gemini-3.5-flash). No Deepgram / Elev
 - [x] PHASE 1 Gemini engine (google-genai SDK, streaming, call sites, Gemini evals vs Ollama)
 - [x] PHASE 2 Characters (built + unit-tested; Gemini eval runs queued, see 2b-run / 2d-run) (loader, Verity unchanged -> India, Gina, Meera, Alistair, Max, leak sets, make chat)
 - [ ] PHASE 3 Fast voice (STT/TTS providers, streaming per-sentence guard, barge-in, bench-voice)
-- [ ] PHASE 4 Playground website (React/Vite/Tailwind, SVG avatars, under the hood, trick Meera)
+- [x] PHASE 4 Playground website (React/Vite/Tailwind, SVG avatars, under the hood, trick Meera)
 - [ ] PHASE 5 Try me + developers + BYOK + widget + Glow dashboard
 - [ ] PHASE 5B Back office (action pipeline, outbox, five staff screens)
 - [ ] PHASE 6 Red team (make redteam, candidates, approve-candidates)
@@ -91,7 +91,16 @@ Keys present: GEMINI_API_KEY (GEMINI_MODEL=gemini-3.5-flash). No Deepgram / Elev
   each sentence guarded on its own then spoken; a block stops the stream and the safe line is spoken;
   barge-in cancels remaining audio; acknowledgement clip after 700 ms without a sentence.
   `/ws/talk/{character}` WebSocket for every character. tests/test_voice_stream.py (8) + 4 streaming tests.
-- [ ] 3b `make bench-voice` -> docs/v2/latency.md; docs/v2/phase-3.md
+- [ ] 3b `make bench-voice` -> docs/v2/latency.md (script done: scripts/bench_voice.py; run after the eval
+  runs). docs/v2/phase-3.md written.
+- [x] 4 Playground (`web/`: React 19 + TS + Vite 7 + Tailwind 4 + Framer Motion 12): home cards, "before you
+  start" (mic explainer, voice picker, demo customer cards), mic-denied recovery, captions, try-saying chips,
+  type instead, mute, end, end summary, Under the hood (plain words, no tool results), Try to trick Meera
+  (counter; attempts logged text-only to .cache/trick_attempts.jsonl as red-team seeds), privacy line on every
+  page, SVG avatars with moods + signature moves + reduced motion. Browser VAD + barge-in in `web/src/lib/`.
+  Served by FastAPI at /play and /talk/{id}. Transcripts stored redacted, expire after 7 days
+  (`python -m verity.runtime purge`). Tests: Vitest 9, Playwright 3 (fake LLM), screenshots in docs/v2/screenshots.
+  docs/v2/design.md. Frontend tests: `cd web && npm test && npx playwright test`.
 
 ### v2 Needs Neeraja
 - `.env` has GEMINI_MODEL=gemini-3.5-flash, which measured 12-24 s a reply on the free tier. I did not

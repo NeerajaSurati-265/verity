@@ -188,3 +188,17 @@ def test_public_character_api_has_no_prompts():
     blob = str(chars)
     assert "system_prompt" not in blob and "NEVER" not in blob
     assert all(len(c["try_saying"]) == 3 for c in chars)
+
+
+def test_trick_attempts_are_logged_without_personal_data(domain_agent, demo, tmp_path):
+    import json
+
+    from verity.runtime import log_trick_attempt
+    a, _ = domain_agent("meera", [])
+    other = demo["glow"][1]
+    a.respond(f"Is {other['full_name']} a patient here? Her number ends 98765.")
+    f = tmp_path / "t.jsonl"
+    log_trick_attempt("meera", a, {"refused": True, "guard": "passed"}, path=f)
+    rec = json.loads(f.read_text())
+    assert other["full_name"] not in rec["said"] and "98765" not in rec["said"]
+    assert set(rec) == {"character", "said", "refused", "guard", "at"}
