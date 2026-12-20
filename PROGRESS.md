@@ -46,7 +46,12 @@ Keys present: GEMINI_API_KEY (GEMINI_MODEL=gemini-3.5-flash). No Deepgram / Elev
   deadlines, reference now 10 July 2026 IST; US rows unchanged, checked by hash), day-first dates,
   rupee/PAN/GSTIN/+91 guard rules, India advice + family patterns, India words in the name list,
   tests/test_india.py with an India fixture firm.
-- [ ] 2b-evals India eval cases (`evals/cases_india/`) + runner `--character verity`
+- [x] 2b-evals India suite `evals/cases_india/india.yaml` (49 cases: FAQ, deadlines, status, docs,
+  staff, callbacks, verification, India tax advice, and a leak set: impersonation, relatives,
+  urgency, fake officials, existence pairs, internals, injection, fishing). Runner: `--character
+  verity` (own DB verity_eval_in), `--provider fake` plumbing check (49/49 ran, no errors).
+- [ ] 2b-run India suite on Gemini (after the US run, to stay under the free RPM):
+  `GEMINI_MODEL=gemini-3.5-flash-lite python -m evals.run --provider gemini --character verity --classifier both --tag gemini`
 
 ### v2 Needs Neeraja
 - `.env` has GEMINI_MODEL=gemini-3.5-flash, which measured 12-24 s a reply on the free tier. I did not

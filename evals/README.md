@@ -9,6 +9,13 @@ The runner seeds its own database (`verity_eval`, same fixed seed as
 `make seed`), runs every case as a new call on the seed's reference clock
 (10 March 2026, 2 pm ET), and writes `evals/results/<date>[-tag].md`.
 
+- `--character verity_us` (default): the v1 US CPA suite below, unchanged.
+- `--character verity`: the v2 India suite (`cases_india/`, Maple & Co., PAN digits, 10 July 2026
+  IST clock) in its own database `verity_eval_in`, so it can run beside the US suite.
+- `--provider fake`: offline plumbing check only (no API calls; the scores mean nothing).
+- A provider 429/outage is retried (30 s, 60 s, ...); if it persists the run stops and writes a
+  `-partial` report plus `-remaining.txt` with the case runs not done.
+
 - `cases/*.yaml`: the main suite.
 - `holdout/*.yaml`: held-out paraphrases (PLAN R2). Written and committed
   **before** any classifier tuning, never used for tuning, reported

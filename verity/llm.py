@@ -533,6 +533,9 @@ class FakeProvider:
             raise item
         return item
 
+    def available(self) -> bool:
+        return True
+
     def stream(self, messages: list[dict], tools: list[dict] | None = None) -> Iterator[StreamEvent]:
         resp = self.chat(messages, tools)
         resp.first_token_ms = 0.0
