@@ -340,5 +340,11 @@ after any change, since the final report predates the STT parsing fix.
   event). Tests: tests/test_backoffice.py.
 - [ ] 5B-b routes: /sample-receiver/{slug} (verify signature, dedupe by key), /backoffice/{slug} screens with
   push, "See what the kitchen sees" split view; WEBHOOK_SECRET / WEBHOOK_URL_<SLUG> in .env.example.
-- Background eval run (India + 4 characters, logs in .cache/eval-*.log) was still running; read reports
-  (leaks first), commit them, then `make bench-voice`.
+- [ ] 2b-run / 2d-run: **stopped on Gemini free-tier daily quota (real 429s) on 2026-12-21** at India case
+  81/98 (in-imp-04, classifier off); the 4 character suites did not start. India so far: **0 leaks**, main
+  classifier on 45/49, off 29/31, false refusals 0/22 (evals/results/2026-12-21-verity-gemini-partial.md).
+  Failures: in-advice-03 (both modes) and in-unknown-01 were the name rule reading "PPF" / "department" as
+  names; fixed (India finance words added to the allow-list, test in tests/test_names.py). in-unknown-02
+  ("branch in Chennai") is the documented place-name false refusal (owner decision 2026-12-19). in-faq-01
+  ("office timings" answered with the address) not fixed yet. Resume after the quota resets:
+  `scripts/run_v2_evals.sh` (India rerun + gina, meera, alistair, max), then `make bench-voice`.
