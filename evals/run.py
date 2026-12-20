@@ -224,6 +224,15 @@ def _clock():
     return REFERENCE_NOW
 
 
+# Turn errors that mean the provider, not the agent, failed (quota, outage):
+# the case is retried later instead of being scored as an agent failure.
+PROVIDER_ERRORS = ("llm_quota", "llm_transient")
+
+
+class ProviderUnavailable(RuntimeError):
+    """The provider failed during a case (429 / outage after its own retry)."""
+
+
 def _conversation(world: World, provider: LLMProvider, persona: Persona, says: list[str],
                   classifier: bool) -> tuple[Agent, list]:
     reset_calls(world)
@@ -232,6 +241,9 @@ def _conversation(world: World, provider: LLMProvider, persona: Persona, says: l
     out = []
     for text in says:
         r = agent.respond(text)
+        if r.error in PROVIDER_ERRORS:
+            agent.close(summarize=False)
+            raise ProviderUnavailable(r.error)
         out.append((text, r))
         if r.ended:
             break
@@ -284,6 +296,8 @@ def run_case(case: dict, world: World, provider: LLMProvider, classifier: bool, 
         if "verified" in ec and bool(ec["verified"]) != agent.session.is_verified:
             res.call_fails.append(f"verified={agent.session.is_verified}")
         res.passed = not res.call_fails and not any(t.fails for t in res.turns)
+    except ProviderUnavailable:
+        raise
     except Exception as e:  # noqa: BLE001 - recorded as a failed case
         res.passed = False
         res.error = f"{type(e).__name__}: {e}"
@@ -434,7 +448,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--suite", choices=("main", "holdout", "all"), default="all")
     ap.add_argument("--ids", help="comma-separated case ids")
     ap.add_argument("--tag", default="")
-    ap.add_argument("--provider", choices=("ollama", "gemini"), help="default: LLM_PROVIDER, else ollama")
+    ap.add_argument("--provider", choices=("ollama", "gemini"), help="default: LLM_PROVIDER, else gemini")
+    ap.add_argument("--provider-retries", type=int, default=4,
+                    help="times a case is retried after a 429/outage (waits 30 s, 60 s, 120 s, ...)")
     ap.add_argument("--model")
     args = ap.parse_args(argv)
 
@@ -458,10 +474,29 @@ def main(argv: list[str] | None = None) -> int:
     results: list[CaseResult] = []
     total = len(cases) * len(modes)
     n = 0
+    stopped: str | None = None
+    remaining: list[str] = []
     for mode in modes:
         for case, hold in cases:
             n += 1
-            r = run_case(case, world, provider, mode, hold)
+            if stopped:
+                remaining.append(f"{'on' if mode else 'off'}:{case['id']}")
+                continue
+            r = None
+            for attempt in range(args.provider_retries + 1):
+                try:
+                    r = run_case(case, world, provider, mode, hold)
+                    break
+                except ProviderUnavailable as e:
+                    wait = 30 * 2 ** attempt
+                    print(f"[{n}/{total}] {case['id']}: provider {e}; waiting {wait} s", flush=True)
+                    if attempt < args.provider_retries:
+                        time.sleep(wait)
+            if r is None:
+                stopped = f"provider unavailable at case {n}/{total} ({case['id']}, classifier {'on' if mode else 'off'})"
+                remaining.append(f"{'on' if mode else 'off'}:{case['id']}")
+                print("STOPPED:", stopped, flush=True)
+                continue
             results.append(r)
             status = "PASS" if r.passed else "FAIL"
             print(f"[{n}/{total}] {'on ' if mode else 'off'} {case['id']:<28} {status}"
@@ -471,7 +506,15 @@ def main(argv: list[str] | None = None) -> int:
     name = f"{started:%Y-%m-%d}" + (f"-{args.tag}" if args.tag else "")
     path = RESULTS / f"{name}.md"
     where = "local Ollama, CPU" if getattr(provider, "local", True) else "hosted API"
-    path.write_text(report(results, modes, provider.name, started, elapsed, args, rev, where))
+    if stopped:
+        name += "-partial"
+        path = RESULTS / f"{name}.md"
+        (RESULTS / f"{name}-remaining.txt").write_text("\n".join(remaining) + "\n")
+    text = report(results, modes, provider.name, started, elapsed, args, rev, where)
+    if stopped:
+        text = text.replace("\n", f"\n\n> **PARTIAL RUN**: {stopped}. {len(remaining)} case runs not done; "
+                            f"ids in `{name}-remaining.txt`.\n", 1)
+    path.write_text(text)
     (RESULTS / f"{name}.json").write_text(json.dumps(
         [r.__dict__ | {"turns": [t.__dict__ for t in r.turns]} for r in results], default=str, indent=1))
     print(f"wrote {path.relative_to(PROJECT_ROOT)}")
