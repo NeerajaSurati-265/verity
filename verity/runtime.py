@@ -44,3 +44,70 @@ def make_agent(conn: psycopg.Connection, character_id: str, caller: str | None, 
     if row is None:
         raise RuntimeError(f"{ch.business.name} is not seeded")
     return Agent(conn, row[0], caller, provider, now_fn, classifier=classifier, character=ch)
+
+
+TRANSCRIPT_DAYS = 7
+
+
+def store_transcript(conn: psycopg.Connection, agent, days: int = TRANSCRIPT_DAYS) -> None:
+    """Keep a web conversation's text transcript for `days` (privacy line: no audio is stored,
+    transcripts expire after 7 days). Caller turns are stored as the LLM saw them: verification
+    answers replaced by placeholders and other people's names by [name]."""
+    from datetime import timedelta
+    from psycopg.types.json import Jsonb
+    lines = [{"who": who, "text": text} for who, text in agent.transcript]
+    conn.execute("UPDATE call_logs SET transcript = %s, expires_at = %s WHERE call_id = %s",
+                 (Jsonb(lines), datetime.now(timezone.utc) + timedelta(days=days), agent.session.call_id))
+
+
+def purge_transcripts(admin: psycopg.Connection, now: datetime | None = None) -> int:
+    """Drop expired transcripts (run daily: python -m verity.runtime purge). Returns rows cleared."""
+    now = now or datetime.now(timezone.utc)
+    cur = admin.execute("UPDATE call_logs SET transcript = NULL WHERE transcript IS NOT NULL AND expires_at <= %s",
+                        (now,))
+    return cur.rowcount
+
+
+def public_characters() -> list[dict]:
+    """What the playground may show about each character: no prompts, no internals."""
+    import json
+    from verity.db import PROJECT_ROOT
+    demo = {}
+    f = PROJECT_ROOT / "demo_callers.local.json"
+    if f.exists():
+        d = json.loads(f.read_text())
+        demo = dict(d.get("businesses", {}).get("callers", {}))
+        if "india" in d:
+            demo["_verity"] = d["india"].get("callers", [])
+    out = []
+    for ch in characters.characters().values():
+        if not ch.playground:
+            continue
+        callers = demo.get("_verity" if ch.id == "verity" else ch.business.slug, [])
+        out.append({
+            "id": ch.id, "name": ch.display_name, "tagline": ch.tagline, "personality": ch.personality,
+            "business": {"name": ch.business.name, "kind": ch.business.kind, "city": ch.business.city,
+                         "fictional_note": ch.business.fictional_note},
+            "theme": ch.theme.model_dump(), "avatar": ch.avatar, "try_saying": ch.try_saying,
+            "voice": {"gender": ch.voice.gender, "accent": ch.voice.accent, "alternatives": ch.voice.alternatives},
+            "verification": {"factors": ch.verification.factors},
+            "handover": ch.handover.when,
+            "demo_callers": [_card(c) for c in callers],
+        })
+    order = ["verity", "gina", "meera", "alistair", "max"]
+    return sorted(out, key=lambda c: order.index(c["id"]) if c["id"] in order else 99)
+
+
+def _card(c: dict) -> dict:
+    """A demo caller card: fake credentials a visitor can say to see verification work."""
+    keep = ("key", "why", "full_name", "phone", "dob", "phone_last4", "pan_last4", "order_no", "booking_ref",
+            "ticket_no")
+    return {k: c[k] for k in keep if k in c and c[k] is not None}
+
+
+if __name__ == "__main__":
+    import sys
+    from verity.db import connect
+    if sys.argv[1:] == ["purge"]:
+        with connect(autocommit=True) as a:
+            print(f"cleared {purge_transcripts(a)} expired transcripts")

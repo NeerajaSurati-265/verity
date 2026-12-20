@@ -157,3 +157,34 @@ def test_ws_talk_unknown_character_is_closed(monkeypatch):
     with pytest.raises(WebSocketDisconnect):
         with TestClient(app_mod.app).websocket_connect("/ws/talk/nobody") as ws:
             ws.receive_json()
+
+
+def test_transcripts_are_stored_redacted_and_expire(domain_agent, demo, domains_db):
+    from datetime import datetime, timedelta, timezone
+
+    from verity.runtime import purge_transcripts, store_transcript
+    me = demo["fixit"][0]
+    a, _ = domain_agent("max", [])
+    a.respond(f"Ticket {me['ticket_no']}, phone ends in {me['phone_last4']}. What about {demo['fixit'][1]['full_name']}'s laptop?")
+    a.close()
+    store_transcript(a.conn, a)
+    t, exp = domains_db.execute("SELECT transcript, expires_at FROM call_logs WHERE call_id = %s",
+                                (a.session.call_id,)).fetchone()
+    text = " ".join(x["text"] for x in t)
+    assert me["ticket_no"] not in text and me["phone_last4"] not in text      # credentials never stored
+    assert demo["fixit"][1]["full_name"] not in text                          # other names blinded
+    assert timedelta(days=6) < exp - datetime.now(timezone.utc) <= timedelta(days=7)
+    assert purge_transcripts(domains_db, datetime.now(timezone.utc) + timedelta(days=8)) >= 1
+    assert domains_db.execute("SELECT transcript FROM call_logs WHERE call_id = %s",
+                              (a.session.call_id,)).fetchone()[0] is None
+
+
+def test_public_character_api_has_no_prompts():
+    from fastapi.testclient import TestClient
+
+    import verity.app as app_mod
+    chars = TestClient(app_mod.app).get("/api/characters").json()
+    assert [c["id"] for c in chars] == ["verity", "gina", "meera", "alistair", "max"]
+    blob = str(chars)
+    assert "system_prompt" not in blob and "NEVER" not in blob
+    assert all(len(c["try_saying"]) == 3 for c in chars)

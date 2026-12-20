@@ -117,6 +117,13 @@ async def ws_voice(ws: WebSocket):
         conn.close()
 
 
+@app.get("/api/characters")
+def api_characters():
+    """Public facts about each playground character (no prompts, no internals)."""
+    from verity.runtime import public_characters
+    return public_characters()
+
+
 @app.websocket("/ws/talk/{character_id}")
 async def ws_talk(ws: WebSocket, character_id: str):
     """Streaming voice for any character (the playground). Client -> server: binary frames (one
@@ -196,6 +203,8 @@ async def ws_talk(ws: WebSocket, character_id: str):
             except Exception:
                 pass
         await run_in_threadpool(agent.close)
+        from verity.runtime import store_transcript
+        await run_in_threadpool(store_transcript, conn, agent)
         out.put_nowait(None)
         try:
             await send_task

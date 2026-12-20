@@ -1,6 +1,6 @@
 PY ?= .venv/bin/python
 
-.PHONY: up down db-reset seed test psql chat
+.PHONY: up down db-reset seed test psql chat bench-voice
 
 up:
 	docker compose up -d --wait
@@ -26,3 +26,7 @@ CLASSIFIER ?= on
 CHARACTER ?= verity_us
 chat:
 	PYTHONPATH= $(PY) -m verity.chat --character $(CHARACTER) $(if $(CALLER),--caller $(CALLER)) --classifier $(CLASSIFIER)
+
+# Voice latency of the v2 streaming path (real Gemini calls, free tier): writes docs/v2/latency.md
+bench-voice:
+	PYTHONPATH= $(PY) -m scripts.bench_voice
