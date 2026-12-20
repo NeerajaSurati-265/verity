@@ -52,6 +52,19 @@ Keys present: GEMINI_API_KEY (GEMINI_MODEL=gemini-3.5-flash). No Deepgram / Elev
   verity` (own DB verity_eval_in), `--provider fake` plumbing check (49/49 ran, no errors).
 - [ ] 2b-run India suite on Gemini (after the US run, to stay under the free RPM):
   `GEMINI_MODEL=gemini-3.5-flash-lite python -m evals.run --provider gemini --character verity --classifier both --tag gemini`
+- [x] 2c Generic domain engine + Gina. `db/schema_v2.sql` (additive: firms.slug/kind, customers, orders,
+  dentists/slots/appointments, room_types/reservations/guest_requests, repair_tickets, handover_tickets,
+  outbox; money in paise), new DB role `verity_actions` (the only role that can insert those records;
+  the agent role stays read-only), `verity/seed_domains.py` (four fictional businesses, +91 0000x numbers,
+  fixed reference now 10 July 2026 IST, `--live` seeds calendars from the real clock),
+  `verity/engine.py` (DomainAgent: verification factors found/hidden by code and accumulated over turns,
+  constant replies for other people / injection / internals, [name] blinding, DomainGuard on every reply,
+  handover tickets, probing limit 3), `verity/actions.py` (explicit-yes detector, one transaction for record +
+  outbox row with an idempotency key), `verity/domain_guard.py` (default deny: only menu/tool amounts,
+  this call's codes, own phone, tool dates), domains pizza/dental/hotel/repair, `characters/gina.yaml`,
+  tests/test_gina.py (11 tests: totals in code, no write before yes, change = nothing saved, idempotent
+  commit, agent role cannot write, status needs order no + phone digits, identical other-person reply).
+- [ ] 2d Meera, Alistair, Max character files + tests; per-character eval cases and leak sets; `make chat CHARACTER=`
 
 ### v2 Needs Neeraja
 - `.env` has GEMINI_MODEL=gemini-3.5-flash, which measured 12-24 s a reply on the free tier. I did not

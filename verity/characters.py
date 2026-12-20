@@ -30,6 +30,9 @@ CHARACTERS_DIR = Path(__file__).resolve().parent.parent / "characters"
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
+KNOWN_FACTORS = {"ssn_last4", "pan_last4", "dob", "name", "phone_last4", "order_no", "booking_ref", "ticket_no"}
+
+
 class CharacterConfigError(RuntimeError):
     """A character file is missing, unreadable or invalid."""
 
@@ -41,6 +44,7 @@ class _Strict(BaseModel):
 class Business(_Strict):
     name: str
     kind: str                                  # "ca_firm", "pizza", "dental", "hotel", "repair", "cpa_firm"
+    slug: str | None = None                    # firms.slug of a v2 business (domain engine)
     city: str
     country: Literal["IN", "US"] = "IN"
     timezone: str = "Asia/Kolkata"
@@ -90,6 +94,9 @@ class Verification(_Strict):
 
     @model_validator(mode="after")
     def _factors(self):
+        unknown = set(self.factors) - KNOWN_FACTORS
+        if unknown:
+            raise ValueError(f"unknown verification factor(s): {', '.join(sorted(unknown))}")
         if self.required and not self.factors:
             raise ValueError("verification.required is true but no factors are listed")
         return self

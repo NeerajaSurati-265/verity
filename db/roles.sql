@@ -29,3 +29,32 @@ GRANT UPDATE (verified_client_id, ended_at, summary, flagged) ON call_logs TO ve
 GRANT SELECT, INSERT ON callbacks TO verity_agent;
 
 GRANT SELECT, INSERT ON audit_events TO verity_agent;
+
+-- ---------------------------------------------------------------------------
+-- v2 (db/schema_v2.sql). The agent stays read-only on business records: it may
+-- read menus/calendars/rooms/tickets (tools scope rows to the verified caller)
+-- and append to call_logs/audit_events/callbacks as in v1.
+GRANT SELECT ON customers, orders, dentists, slots, appointments, room_types, reservations,
+                guest_requests, repair_tickets, handover_tickets, outbox TO verity_agent;
+GRANT UPDATE (verified_customer_id, character_id, channel, transcript, expires_at) ON call_logs TO verity_agent;
+
+-- Writes a caller causes go through one code path only: verity/actions.py, after a
+-- code-checked explicit "yes". It connects with this role, which can insert the
+-- business records and their outbox events, and nothing else.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'verity_actions') THEN
+        CREATE ROLE verity_actions NOLOGIN;
+    END IF;
+END
+$$;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM verity_actions;
+GRANT USAGE ON SCHEMA public TO verity_actions;
+GRANT SELECT ON firms, customers, dentists, slots, room_types, call_logs TO verity_actions;
+GRANT SELECT, INSERT ON orders, appointments, reservations, guest_requests, repair_tickets,
+                        handover_tickets, outbox TO verity_actions;
+GRANT UPDATE (status, updated_at) ON orders, appointments TO verity_actions;
+GRANT UPDATE (status) ON slots TO verity_actions;
+GRANT UPDATE (notes, updated_at) ON repair_tickets TO verity_actions;
+GRANT INSERT ON customers TO verity_actions;
+GRANT SELECT, INSERT ON audit_events TO verity_actions;

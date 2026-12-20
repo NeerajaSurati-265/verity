@@ -219,3 +219,50 @@ def make_agent(db, clock):
         return a, fake
 
     return make
+
+
+# ---------------------------------------------------------------- v2 businesses
+@pytest.fixture
+def domains_db(db, test_db):
+    """The four v2 businesses (seed_domains, fixed clock), loaded after the CPA fixtures.
+    Yields an admin connection for assertions on what was written."""
+    from verity import seed_domains
+    with psycopg.connect(conninfo(test_db), autocommit=True) as admin:
+        with admin.transaction():
+            out = seed_domains.seed_into(admin, seed_domains.REFERENCE_NOW)
+        admin.info  # keep the connection open for the test
+        _DOMAINS_SEED.clear()
+        _DOMAINS_SEED.update(out)
+        yield admin
+
+
+_DOMAINS_SEED: dict = {}
+
+
+@pytest.fixture
+def demo(domains_db) -> dict:
+    """Demo callers of the seeded businesses, by business slug."""
+    return _DOMAINS_SEED["callers"]
+
+
+@pytest.fixture
+def domain_agent(db, test_db, clock):
+    """Factory: domain_agent(character_id, script, phone=...) -> (DomainAgent, FakeProvider)."""
+    from verity import characters, seed_domains
+    from verity.db import connect_actions
+    from verity.engine import DomainAgent
+    from verity.llm import FakeProvider
+    conn, _ = db
+    clock.t = seed_domains.REFERENCE_NOW
+    opened = []
+    act = connect_actions(test_db, autocommit=True)
+
+    def make(character_id, script, phone="+910000999999"):
+        fake = FakeProvider(script)
+        a = DomainAgent(conn, characters.get(character_id), phone, fake, clock, actions_conn=act)
+        a.open()
+        opened.append(a)
+        return a, fake
+
+    yield make
+    act.close()

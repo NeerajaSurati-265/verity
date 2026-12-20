@@ -26,7 +26,7 @@ from faker import Faker
 from psycopg.types.json import Jsonb
 
 from verity.db import PROJECT_ROOT, connect
-from verity import seed_india
+from verity import seed_domains, seed_india
 from verity.security import hash_last4
 
 SEED = 20261209
@@ -266,11 +266,14 @@ def build(rng: random.Random, fake: Faker) -> dict:
     return {"staff": staff, "clients": clients, "engagements": engagements, "docs": docs}
 
 
-TABLES = ["audit_events", "call_logs", "callbacks", "deadlines", "faq_entries",
+TABLES = ["outbox", "handover_tickets", "guest_requests", "reservations", "room_types", "repair_tickets",
+          "appointments", "slots", "dentists", "orders", "customers",
+          "audit_events", "call_logs", "callbacks", "deadlines", "faq_entries",
           "document_requests", "engagements", "clients", "staff", "firms"]
 
 
-def seed(reset: bool = False, dbname: str | None = None, demo_file=None) -> dict[str, int]:
+def seed(reset: bool = False, dbname: str | None = None, demo_file=None,
+         domains_now: datetime | None = None) -> dict[str, int]:
     """Seed `dbname` (default POSTGRES_DB). The evals seed their own database."""
     rng = random.Random(SEED)
     fake = Faker("en_US")
@@ -338,14 +341,17 @@ def seed(reset: bool = False, dbname: str | None = None, demo_file=None) -> dict
         # v2: the Indian CA firm (Maple & Co.) for the `verity` character. Inserted
         # after the US firm with its own RNG, so US rows and ids are unchanged.
         india = seed_india.seed_into(conn)
+        # v2: the four playground businesses (Gina, Meera, Alistair, Max), after the CA firms.
+        domains = seed_domains.seed_into(conn, domains_now or seed_domains.REFERENCE_NOW)
 
         counts = {t: conn.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in reversed(TABLES)}
 
-    _write_demo_callers(data, client_ids, demo_file, india=india)
+    _write_demo_callers(data, client_ids, demo_file, india=india, domains=domains)
     return counts
 
 
-def _write_demo_callers(data: dict, client_ids: list[int], path=None, india: dict | None = None) -> None:
+def _write_demo_callers(data: dict, client_ids: list[int], path=None, india: dict | None = None,
+                        domains: dict | None = None) -> None:
     """Pick 5 clients that exercise different paths and write their answers."""
     clients, engs = data["clients"], data["engagements"]
 
@@ -394,14 +400,18 @@ def _write_demo_callers(data: dict, client_ids: list[int], path=None, india: dic
     if india:
         out["india"] = {"firm_id": india["firm_id"], "reference_now": seed_india.REFERENCE_NOW.isoformat(),
                         "callers": india["callers"]}
+    if domains:
+        out["businesses"] = domains
     (path or DEMO_FILE).write_text(json.dumps(out, indent=2) + "\n")
 
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--reset", action="store_true", help="drop and recreate the schema first")
+    p.add_argument("--live", action="store_true",
+                   help="build the playground businesses' calendars from the current time (not the fixed test clock)")
     args = p.parse_args()
-    counts = seed(reset=args.reset)
+    counts = seed(reset=args.reset, domains_now=datetime.now(seed_domains.TZ) if args.live else None)
     width = max(map(len, counts))
     for t, n in counts.items():
         print(f"{t:<{width}}  {n}")

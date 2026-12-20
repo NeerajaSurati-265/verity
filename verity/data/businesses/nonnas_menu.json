@@ -1,0 +1,30 @@
+{
+  "_note": "Fictional menu for Nonna's Pizza (Bengaluru). Prices in rupees, GST 5% added at checkout.",
+  "gst_percent": 5,
+  "delivery_fee": 49,
+  "delivery_note": "Delivery within 5 km of Indiranagar; otherwise pickup.",
+  "items": [
+    {"id": "margherita", "name": "Classic Margherita", "veg": true, "sizes": {"slice": 149, "12 inch": 449, "18 inch": 749},
+     "description": "Tomato, fresh mozzarella, basil."},
+    {"id": "pepperoni", "name": "Chicken Pepperoni", "veg": false, "sizes": {"slice": 179, "12 inch": 549, "18 inch": 899},
+     "description": "Chicken pepperoni, mozzarella, oregano."},
+    {"id": "paneer_tikka", "name": "Paneer Tikka", "veg": true, "sizes": {"slice": 169, "12 inch": 529, "18 inch": 849},
+     "description": "Tandoori paneer, onion, capsicum, mint drizzle."},
+    {"id": "brooklyn_veg", "name": "Brooklyn Veggie Supreme", "veg": true, "sizes": {"slice": 159, "12 inch": 499, "18 inch": 799},
+     "description": "Mushroom, olives, sweet corn, peppers."},
+    {"id": "butter_chicken", "name": "Butter Chicken Pie", "veg": false, "sizes": {"slice": 189, "12 inch": 579, "18 inch": 949},
+     "description": "Butter chicken sauce, mozzarella, coriander."},
+    {"id": "garlic_knots", "name": "Garlic Knots (6)", "veg": true, "sizes": {"regular": 129}, "description": "With marinara dip."},
+    {"id": "cannoli", "name": "Cannoli", "veg": true, "sizes": {"regular": 179}, "description": "Ricotta and chocolate chip."},
+    {"id": "masala_lemonade", "name": "Masala Lemonade", "veg": true, "sizes": {"regular": 99}, "description": "Fresh lime, chaat masala."},
+    {"id": "cola", "name": "Cola", "veg": true, "sizes": {"regular": 60}, "description": "330 ml can."}
+  ],
+  "add_ons": [
+    {"id": "extra_cheese", "name": "extra cheese", "price": 60},
+    {"id": "jalapenos", "name": "jalapeños", "price": 40},
+    {"id": "olives", "name": "olives", "price": 40},
+    {"id": "thin_crust", "name": "thin crust", "price": 0},
+    {"id": "gluten_free", "name": "gluten-free base (12 inch only)", "price": 99}
+  ],
+  "allergens": "All pizzas contain gluten and dairy unless a gluten-free base is chosen; the kitchen handles nuts, so we can't promise a nut-free pizza."
+}

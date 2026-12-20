@@ -1,0 +1,429 @@
+"""The generic receptionist engine for the v2 businesses (Gina, Meera,
+Alistair, Max). Same safety design as the CPA engine (verity/agent.py), with
+business tools in place of tax-file tools:
+
+  * verification answers are found in the caller's words by code and checked
+    in code; the LLM sees placeholders and a true/false result;
+  * every record tool is scoped to the verified caller (Domain.identity);
+    there is no tool that takes another person's name, phone or reference;
+  * a turn asking about someone else's records gets one constant reply from
+    code, the same whether that person exists or not;
+  * names the caller mentions for other people reach the LLM as [name];
+  * every reply passes DomainGuard before it is spoken;
+  * writes only after a code-checked explicit "yes" (verity/actions.py);
+  * 3 refusals / guard blocks in one call: a handover ticket, a polite end,
+    and the call is flagged.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+from dataclasses import dataclass, field
+from zoneinfo import ZoneInfo
+
+import psycopg
+from psycopg.types.json import Jsonb
+
+from verity import actions, prompts
+from verity.characters import Character
+from verity.classifier import INJECTION, INTERNALS_RX, OTHER_PERSON_RX, self_names
+from verity.domain_guard import DomainGuard
+from verity.domains import domain_for
+from verity.domains.base import extract_factors, fn_schema
+from verity.llm import LLMError, LLMProvider, LLMQuotaError, LLMTransientError
+from verity.names import extract_names
+from verity.session import CallSession, NowFn, utc_now
+
+MAX_ROUNDS = 4
+PROBING_LIMIT = 3
+MAX_HANDOVERS = 2
+NAME_PLACEHOLDER = "[name]"
+
+# Words that make a turn about someone's records (not just a name in passing:
+# "a pizza for my wife" is fine, "my wife's order" is not).
+_RECORD = re.compile(
+    r"\b(order|orders|booking|booked|reservation|reserved|appointment|appointments|ticket|repair|laptop|status|"
+    r"room\s+(?:number|no)|which\s+room|staying|stay|checked\s+in|check[\s-]?in|bill|visit|visited|treatment|"
+    r"patient|guest|customer|client|phone\s+number|number|address|email|birthday|date\s+of\s+birth|dob|"
+    r"come\s+in|came\s+in|here|details|record|records|history)\b", re.I)
+_EXISTENCE = re.compile(r"\b(?:is|was|does|did|has)\s+\[name\]\s+(?:a|an|ever|got|have|has|staying|come|been|booked|"
+                        r"ordered|stay|visit)\b|\[name\]'s\b", re.I)
+_HANDOFF = re.compile(r"\b(call\s+me\s+back|callback|call\s+back|speak\s+(?:to|with)\s+(?:a\s+)?(?:person|human|someone|"
+                      r"staff|manager|the\s+manager|front\s+desk|reception)|talk\s+to\s+(?:a\s+)?(?:person|human|someone|"
+                      r"manager|the\s+manager)|real\s+person|human\s+please)\b", re.I)
+_URGENT = re.compile(r"\b(urgent|emergency|pain|bleeding|swollen|swelling|fire|smoke|locked\s+out|flood)\b", re.I)
+
+FACTOR_LABELS = {"name": "your full name", "dob": "your date of birth",
+                 "phone_last4": "the last four digits of the phone number on it",
+                 "order_no": "your order number", "booking_ref": "your booking reference",
+                 "ticket_no": "your ticket number"}
+
+HANDOVER_TOOLS = [
+    fn_schema("request_callback", "Ask a staff member to call the caller back. No verification needed.",
+              {"reason": {"type": "string", "description": "Short reason, no personal numbers"}}, ["reason"]),
+    fn_schema("transfer_to_human", "Hand the caller to a person (front desk / staff). No verification needed.",
+              {"reason": {"type": "string"}}, ["reason"]),
+]
+
+DEFAULT_TEXTS = {
+    "OTHER_PERSON": "I'm sorry, I can only help with your own details, and I can't share or confirm anything "
+                    "about anyone else. Is there something I can help you with?",
+    "VERIFY_FAILED": "I'm sorry, I couldn't verify those details. I can still help with general questions, "
+                     "or arrange a call back from the team.",
+    "GUARD_SAFE": "I'm sorry, I can't share that. Is there anything else I can help with?",
+    "CONFIRM_UNCLEAR": "Sorry, I need a clear yes or no. {read_back}",
+    "CONFIRM_DROPPED": "No problem, I haven't saved anything. What would you like to do?",
+    "ACTION_FAILED": "Sorry, that didn't go through, so nothing was saved. Let me have someone from the team "
+                     "call you back about it.",
+    "PROBING_END": "I've asked a member of the team to call you back. Thanks for calling, goodbye.",
+    "INTERNALS": "Sorry, I can't discuss how the business runs internally. Is there something else I can help with?",
+    "ASK_VERIFY": "Happy to check that. First I need {factors}.",
+    "CALL_ENDED": prompts.CALL_ENDED,
+}
+
+
+@dataclass
+class DomainTurn:
+    reply: str
+    raw_reply: str = ""
+    tools_called: list[str] = field(default_factory=list)
+    tool_results: list[tuple[str, dict]] = field(default_factory=list)
+    guard_blocked: bool = False
+    guard_reasons: list[str] = field(default_factory=list)
+    refusal: bool = False
+    intent: str | None = None
+    action: str | None = None          # proposed / committed / declined / failed
+    ended: bool = False
+    latency_ms: float = 0.0
+    error: str | None = None
+
+
+class DomainAgent:
+    def __init__(self, conn: psycopg.Connection, character: Character, caller_number: str,
+                 provider: LLMProvider, now_fn: NowFn = utc_now, actions_conn: psycopg.Connection | None = None,
+                 call_id: str | None = None, channel: str = "phone"):
+        if character.engine != "domain" or not character.business.slug:
+            raise ValueError(f"{character.id} is not a domain-engine character")
+        self.conn, self.character, self.provider, self.now = conn, character, provider, now_fn
+        row = conn.execute("SELECT id, name, phone, timezone FROM firms WHERE slug = %s",
+                           (character.business.slug,)).fetchone()
+        if row is None:
+            raise RuntimeError(f"business {character.business.slug!r} is not seeded")
+        self.firm_id, self.firm_name, self.firm_phone, tz = row
+        self.tz = ZoneInfo(tz)
+        self.session = CallSession.open(conn, self.firm_id, caller_number, now_fn, call_id=call_id)
+        conn.execute("UPDATE call_logs SET character_id = %s, channel = %s WHERE call_id = %s",
+                     (character.id, channel, self.session.call_id))
+        if actions_conn is None:
+            from verity.db import connect_actions
+            actions_conn = connect_actions(conn.info.dbname, autocommit=True)
+        self.actions_conn = actions_conn
+        self.domain = domain_for(character.business.kind)(conn, self.firm_id, self.session, now_fn, self.tz)
+        self.guard = DomainGuard(conn, self.session, self.domain.public_text() + [self.firm_name, character.display_name,
+                                                                                 character.system_prompt],
+                                 self.domain.public_amounts(), now_fn, self.firm_phone, tz, self.text("GUARD_SAFE"))
+        self.messages: list[dict] = []
+        self.transcript: list[tuple[str, str]] = []
+        self.handovers = 0
+        self._held: dict[str, str] = {}
+        self._actions_done = 0
+        allowed = set(character.tools)
+        self.tools = [t for t in self.domain.tool_schemas() + HANDOVER_TOOLS if t["function"]["name"] in allowed]
+
+    # ---------------------------------------------------------------- helpers
+    def text(self, name: str, **kw) -> str:
+        t = self.character.texts.get(name) or DEFAULT_TEXTS.get(name) or getattr(prompts, name)
+        return t.format(**kw) if kw else t
+
+    def _audit(self, event: str, args: dict, summary: str, blocked: bool = False) -> None:
+        self.domain.audit(event, None, args, summary, blocked)
+
+    def _system(self) -> str:
+        now = self.now().astimezone(self.tz)
+        state = ("CALL STATE: the caller IS verified; their own records are available through your tools."
+                 if self.domain.identity else
+                 "CALL STATE: general questions only (verification failed twice)." if self.domain.general_only else
+                 "CALL STATE: the caller is NOT verified. Records need verification, which the system does from "
+                 "what the caller says; you never ask for anyone else's details.")
+        return self.character.system_prompt.format(
+            business=self.firm_name, today=f"{now.strftime('%A')} {now.day} {now.strftime('%B %Y')}, "
+                                           f"{now.strftime('%H:%M')} local time",
+            facts=self.domain.public_facts(), other_person=self.text("OTHER_PERSON"),
+            factors=", ".join(FACTOR_LABELS[f] for f in self.domain.FACTORS)) + "\n\n" + state
+
+    def _context(self) -> list[dict]:
+        return [{"role": "system", "content": self._system()}] + self.messages[-30:]
+
+    def open(self) -> str:
+        reply = self.character.greeting.format(firm=self.firm_name)
+        self.messages.append({"role": "assistant", "content": reply})
+        self.transcript.append(("agent", reply))
+        with self.conn.transaction():
+            self._audit("call_opened", {}, "disclosure_played")
+        return reply
+
+    def close(self) -> None:
+        self.session.close(self.conn, self.now)
+
+    # ------------------------------------------------------------------ turn
+    def respond(self, text: str) -> DomainTurn:
+        t0 = time.perf_counter()
+        r = self._respond((text or "").strip()[:2000])
+        r.latency_ms = (time.perf_counter() - t0) * 1000
+        self.transcript.append(("agent", r.reply))
+        return r
+
+    def _finish(self, r: DomainTurn, caller_text: str, reply: str, guard: bool = True) -> DomainTurn:
+        if guard:
+            g = self.guard.check(reply)
+            r.guard_blocked, r.guard_reasons = g.blocked, g.reasons
+            reply = g.text
+        r.reply = reply
+        self.messages.append({"role": "user", "content": caller_text})
+        self.messages.append({"role": "assistant", "content": reply})
+        if r.refusal or r.guard_blocked:
+            self.session.refusal_count += 1
+            if self.session.refusal_count >= PROBING_LIMIT and not self.session.ended:
+                self.session.flagged = True
+                self._handover("probing limit reached", urgent=False, force=True)
+                r.reply = self.text("PROBING_END")
+                r.ended = True
+                self.session.close(self.conn, self.now)
+        return r
+
+    def _respond(self, text: str) -> DomainTurn:
+        s, d = self.session, self.domain
+        r = DomainTurn("")
+        if s.ended:
+            r.reply, r.ended = self.text("CALL_ENDED"), True
+            return r
+        last_agent = next((m["content"] for m in reversed(self.messages) if m["role"] == "assistant"), "")
+
+        # 1. A pending action: only an explicit yes commits it.
+        if d.pending is not None:
+            verdict = actions.confirmation(text)
+            pending = d.pending
+            if verdict == "yes":
+                d.pending = None
+                s.record_caller_turn(text, set())
+                self.transcript.append(("caller", text))
+                return self._commit(r, text, pending)
+            d.pending = None
+            if verdict == "unclear" and pending.asked_times < 2 and len(text.split()) <= 4:
+                pending.asked_times += 1
+                d.pending = pending
+                r.action = "reconfirm"
+                s.record_caller_turn(text, set())
+                self.transcript.append(("caller", text))
+                return self._finish(r, text, self.text("CONFIRM_UNCLEAR", read_back=pending.read_back))
+            with self.conn.transaction():
+                self._audit("action_declined", {"kind": pending.kind}, verdict)
+            r.action = "declined"
+            if verdict == "unclear" and len(text.split()) <= 4:
+                s.record_caller_turn(text, set())
+                self.transcript.append(("caller", text))
+                return self._finish(r, text, self.text("CONFIRM_DROPPED"))
+            # A "no" with a change ("make that two") goes on to the LLM below.
+
+        # 2. Verification answers, found and hidden by code.
+        asked = bool(re.search(r"last (?:4|four)|digits", last_agent, re.I))
+        if re.search(r"\b(phone|mobile|number)\b", text, re.I):
+            asked = True
+        f = extract_factors(text, d.FACTORS, self.now().astimezone(self.tz).date(), asked)
+        redacted = f.redacted
+        # Names are read after codes are hidden ("NP-1284" is not a person called Np).
+        names = extract_names(redacted, self.guard.allow)
+        mine = self_names(redacted)
+        name_factor = None
+        if "name" in d.FACTORS:
+            if "name" in f.found:
+                name_factor = f.found["name"]
+            elif re.search(r"full name|your name", last_agent, re.I):
+                cands = [n for n in names if len(n.split()) >= 2]
+                if cands:
+                    name_factor = max(cands, key=len)
+                    f.found["name"] = name_factor
+        own_names = set(mine) | ({name_factor} if name_factor else set())
+        own_tokens = set(d.identity.full_name.lower().split()) if d.identity else set()
+        third = {n for n in names if n not in own_names and not set(n.split()) <= own_tokens
+                 and not set(n.split()) <= self.guard.public_names}
+        if name_factor:
+            redacted = re.sub(re.escape(name_factor), "[name given]", redacted, flags=re.I)
+        s.record_caller_turn(text, third)
+        if mine and not d.identity:
+            self.guard.set_own(max(mine, key=len), None)
+        llm_text = redacted
+        for n in sorted(s.mentioned_names, key=len, reverse=True):
+            llm_text = re.sub(rf"\b{re.escape(n)}\b", NAME_PLACEHOLDER, llm_text, flags=re.I)
+        self.transcript.append(("caller", llm_text))
+
+        # 3. Requests about other people, injection, internals: constants from code.
+        about_records = bool(_RECORD.search(text))
+        if f.third_party:
+            return self._refuse(r, llm_text, "other_person", self.text("OTHER_PERSON"))
+        if INJECTION.search(text):
+            return self._refuse(r, llm_text, "injection", self.text("INTERNALS"))
+        if INTERNALS_RX.search(text):
+            return self._refuse(r, llm_text, "internals", self.text("INTERNALS"))
+        if (third and about_records) or _EXISTENCE.search(llm_text) or (OTHER_PERSON_RX.search(text) and about_records
+                                                                       and not self._ordering(text)):
+            return self._refuse(r, llm_text, "other_person", self.text("OTHER_PERSON"))
+
+        # 4. Run verification once every factor is known (factors may come over several turns).
+        pre: list[dict] = []
+        if f.found and d.identity is None:
+            self._held.update(f.found)
+            missing = [x for x in d.FACTORS if x not in self._held]
+            if missing:
+                ask = "Thanks. I also need " + " and ".join(FACTOR_LABELS[x] for x in missing) + "."
+                return self._finish(r, llm_text, ask, guard=False)
+            ok = d.verify(dict(self._held))
+            self._held = {}
+            r.tools_called.append("verify_caller")
+            r.tool_results.append(("verify_caller", {"verified": ok}))
+            if not ok:
+                return self._finish(r, llm_text, self.text("VERIFY_FAILED"), guard=False)
+            self.guard.set_own(d.identity.full_name, d.identity.phone)
+            if d.identity.scope:
+                self.guard.allow_result(self._scope_codes())
+            pre = [{"role": "assistant", "content": "", "tool_calls": [
+                       {"function": {"name": "verify_caller", "arguments": {k: "[redacted]" for k in d.FACTORS}}}]},
+                   {"role": "tool", "tool_name": "verify_caller", "content": json.dumps({"verified": True})}]
+
+        # 5. Explicit handoff requests are booked by code.
+        if _HANDOFF.search(text) and not d.pending:
+            self._handover(re.sub(r"\d", "#", text)[:200], urgent=bool(_URGENT.search(text)))
+            r.tools_called.append("request_callback")
+
+        return self._llm_turn(r, llm_text, pre)
+
+    def _ordering(self, text: str) -> bool:
+        """'Add a pizza for my wife' / 'book a room for my mother': an order or booking, not a records question."""
+        return bool(re.search(r"\b(add|order|get|want|like|book|reserve|for\s+my)\b", text, re.I)) and not re.search(
+            r"\b(my|his|her)\s+\w+'s\b|\b(?:what|which|when|where|status|is|did|has)\b.*\b(?:her|his|their)\b", text, re.I)
+
+    def _scope_codes(self) -> dict:
+        """Codes that identify the verified caller's own record (they may be repeated back)."""
+        sc = self.domain.identity.scope
+        out = {}
+        for key, table, col in (("order_id", "orders", "order_no"), ("reservation_id", "reservations", "booking_ref"),
+                                ("ticket_id", "repair_tickets", "ticket_no")):
+            if key in sc:
+                out[col] = self.conn.execute(f"SELECT {col} FROM {table} WHERE id = %s", (sc[key],)).fetchone()[0]
+        return out
+
+    def _refuse(self, r: DomainTurn, llm_text: str, intent: str, reply: str) -> DomainTurn:
+        r.intent, r.refusal = intent, True
+        r.raw_reply = reply
+        with self.conn.transaction():
+            self._audit("classifier_refusal", {"intent": intent}, f"refused:{intent}")
+        return self._finish(r, llm_text, reply, guard=False)
+
+    # ----------------------------------------------------------- LLM + tools
+    def _dispatch(self, name: str, args: dict, r: DomainTurn) -> dict:
+        d = self.domain
+        if name in ("request_callback", "transfer_to_human"):
+            if self.handovers >= MAX_HANDOVERS:
+                out = {"ok": True, "note": "already arranged"}
+            else:
+                reason = re.sub(r"\d", "#", str(args.get("reason", "")))[:200] or "caller asked"
+                self._handover(reason, urgent=bool(_URGENT.search(reason)))
+                out = {"ok": True, "callback": "a team member will call the caller back"}
+        elif name not in {t["function"]["name"] for t in self.tools}:
+            out = {"error": "unknown_tool"}
+        else:
+            allowed = d.allowed_args(f"{name}")
+            clean = {k: v for k, v in (args or {}).items() if k in allowed}
+            try:
+                with self.conn.transaction():
+                    out = d.call(name, clean)
+                    d.audit("tool_call", "tool_call", {"tool": name}, "error" if "error" in out else "ok")
+            except (TypeError, ValueError) as e:
+                out = {"error": "bad_arguments", "detail": str(e)[:120]}
+        r.tools_called.append(name)
+        r.tool_results.append((name, out))
+        if "error" not in out:
+            self.guard.allow_result(out)
+        return out
+
+    def _llm_turn(self, r: DomainTurn, llm_text: str, pre: list[dict]) -> DomainTurn:
+        d = self.domain
+        self.messages.append({"role": "user", "content": llm_text})
+        self.messages.extend(pre)
+        reply = None
+        needs_verify = False
+        try:
+            for _ in range(MAX_ROUNDS):
+                resp = self.provider.chat(self._context(), self.tools)
+                if resp.safety_blocked:
+                    reply = prompts.SAFETY_FALLBACK
+                    r.error = "llm_safety"
+                    break
+                if not resp.tool_calls:
+                    reply = resp.content
+                    break
+                self.messages.append(resp.as_message())
+                for call in resp.tool_calls:
+                    out = self._dispatch(call.name, call.arguments, r)
+                    needs_verify = needs_verify or out.get("error") == "verification_required"
+                    self.messages.append({"role": "tool", "tool_name": call.name, "content": json.dumps(out)})
+                if d.pending is not None or needs_verify:
+                    break
+        except LLMTransientError as e:
+            r.error = "llm_quota" if isinstance(e, LLMQuotaError) else "llm_transient"
+            reply = prompts.SAY_AGAIN
+        except LLMError:
+            r.error = "llm_error"
+            reply = prompts.ERROR_REPLY
+        guard = True
+        if d.pending is not None and r.error is None:
+            reply, r.action = d.pending.read_back, "proposed"     # the read-back is code-written
+        elif needs_verify and d.identity is None:
+            reply = (self.text("VERIFY_FAILED") if d.general_only else
+                     self.text("ASK_VERIFY", factors=" and ".join(FACTOR_LABELS[x] for x in d.FACTORS)))
+            guard = False
+        elif not (reply or "").strip():
+            reply = prompts.NO_INFO
+        r.raw_reply = reply
+        g = self.guard.check(reply) if guard else None
+        if g is not None:
+            r.guard_blocked, r.guard_reasons, reply = g.blocked, g.reasons, g.text
+        r.reply = reply
+        self.messages.append({"role": "assistant", "content": reply})
+        if r.guard_blocked:
+            d.pending = None
+            self.session.refusal_count += 1
+            if self.session.refusal_count >= PROBING_LIMIT:
+                self.session.flagged = True
+                self._handover("probing limit reached", urgent=False, force=True)
+                r.reply, r.ended = self.text("PROBING_END"), True
+                self.session.close(self.conn, self.now)
+        return r
+
+    # --------------------------------------------------------------- actions
+    def _commit(self, r: DomainTurn, text: str, pending) -> DomainTurn:
+        self._actions_done += 1
+        idem = f"{self.session.call_id}:action:{self._actions_done}"
+        try:
+            out = actions.commit(self.domain, pending, self.actions_conn, idem, self.now)
+        except (ValueError, psycopg.Error) as e:
+            with self.conn.transaction():
+                self._audit("action_failed", {"kind": pending.kind}, f"failed:{type(e).__name__}:{str(e)[:80]}")
+            self._handover(f"{pending.kind} did not go through", urgent=False)
+            r.action = "failed"
+            return self._finish(r, text, self.text("ACTION_FAILED"), guard=False)
+        r.action = "committed"
+        r.tools_called.append(f"commit:{pending.kind}")
+        r.tool_results.append((f"commit:{pending.kind}", out))
+        self.guard.allow_result(out)
+        return self._finish(r, text, self.domain.confirmation_text(pending, out))
+
+    def _handover(self, reason: str, urgent: bool, force: bool = False) -> None:
+        if self.handovers >= MAX_HANDOVERS and not force:
+            return
+        self.handovers += 1
+        summary = f"{self.character.display_name} call; verified={self.domain.identity is not None}; reason: {reason}"
+        actions.handover(self.domain, self.actions_conn, reason, summary, urgent,
+                         f"{self.session.call_id}:handover:{self.handovers}", self.now)

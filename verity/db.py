@@ -53,3 +53,17 @@ def connect_agent(dbname: str | None = None, **kwargs) -> psycopg.Connection:
     if not conn.autocommit:
         conn.commit()
     return conn
+
+
+ACTIONS_ROLE = "verity_actions"
+
+
+def connect_actions(dbname: str | None = None, **kwargs) -> psycopg.Connection:
+    """Connection for the action pipeline only (verity/actions.py): it may insert
+    orders, bookings, tickets and outbox events after a code-checked "yes", and
+    nothing else (db/roles.sql). Same SET ROLE caveat as connect_agent."""
+    conn = connect(dbname, **kwargs)
+    conn.execute(f"SET ROLE {ACTIONS_ROLE}")
+    if not conn.autocommit:
+        conn.commit()
+    return conn
