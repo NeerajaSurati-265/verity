@@ -311,3 +311,9 @@ def _mount_dashboard() -> None:
 
 
 _mount_dashboard()
+
+from verity.backoffice_routes import router as _backoffice_router  # noqa: E402
+
+app.include_router(_backoffice_router)
+for _route in ("/backoffice", "/backoffice/{slug}"):
+    app.add_api_route(_route, _spa, methods=["GET"], response_class=HTMLResponse, include_in_schema=False)

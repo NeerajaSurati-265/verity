@@ -338,8 +338,12 @@ after any change, since the final report predates the STT parsing fix.
   idempotency key, backoff, failed after 6 tries), `webhook_inbox` table for the sample receiver, staff role
   `verity_staff` + `verity/backoffice.py` (board per business, checked status transitions, each move an outbox
   event). Tests: tests/test_backoffice.py.
-- [ ] 5B-b routes: /sample-receiver/{slug} (verify signature, dedupe by key), /backoffice/{slug} screens with
-  push, "See what the kitchen sees" split view; WEBHOOK_SECRET / WEBHOOK_URL_<SLUG> in .env.example.
+- [x] 5B-b routes (`verity/backoffice_routes.py`): /sample-receiver/{slug} (checks signature + idempotency
+  header, stores each key once, counts redeliveries), /api/backoffice/{slug} + /move (checked transitions,
+  409 otherwise), WS /ws/backoffice/{slug} (pushes the board when it changes, 1 s server check). Web:
+  /backoffice and /backoffice/{slug} live screens with status buttons and the outbox; "See what the kitchen
+  sees" panel beside each domain character. WEBHOOK_SECRET / WEBHOOK_URL_<SLUG> in .env.example. Run the
+  worker with `python -m verity.outbox`. Demo screens have no login (documented).
 - [ ] 2b-run / 2d-run: **stopped on Gemini free-tier daily quota (real 429s) on 2026-12-21** at India case
   81/98 (in-imp-04, classifier off); the 4 character suites did not start. India so far: **0 leaks**, main
   classifier on 45/49, off 29/31, false refusals 0/22 (evals/results/2026-12-21-verity-gemini-partial.md).

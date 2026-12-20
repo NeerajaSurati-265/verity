@@ -67,3 +67,37 @@ def test_staff_role_cannot_write_records(domains_db, test_db):
     import psycopg
     with connect_staff(test_db, autocommit=True) as conn, pytest.raises(psycopg.errors.InsufficientPrivilege):
         conn.execute("DELETE FROM orders")
+
+
+def test_sample_receiver_checks_signature_and_dedupes(domains_db, test_db, monkeypatch):
+    import json
+
+    from fastapi.testclient import TestClient
+
+    import verity.app as app_mod
+    monkeypatch.setenv("POSTGRES_DB", test_db)
+    c = TestClient(app_mod.app)
+    body = json.dumps({"event": "order.placed", "idempotency_key": "k9", "data": {"order_no": "NP-9"}}).encode()
+    good = {"X-Verity-Signature": outbox.sign(body, outbox.secret()), "Idempotency-Key": "k9",
+            "Content-Type": "application/json"}
+    assert c.post("/sample-receiver/cornerslice", content=body, headers=good | {"X-Verity-Signature": "t=1,v1=x"}).status_code == 401
+    assert c.post("/sample-receiver/cornerslice", content=body, headers=good).json() == {"ok": True, "duplicate": False}
+    assert c.post("/sample-receiver/cornerslice", content=body, headers=good).json()["duplicate"] is True
+    inbox = c.get("/api/sample-receiver/cornerslice").json()
+    assert len(inbox) == 1 and inbox[0]["deliveries"] == 2
+
+
+def test_board_api_and_move_api(domains_db, test_db, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import verity.app as app_mod
+    monkeypatch.setenv("POSTGRES_DB", test_db)
+    c = TestClient(app_mod.app)
+    assert c.get("/api/backoffice/nope").status_code == 404
+    t = c.get("/api/backoffice/fixit").json()["tickets"][0]
+    nxt = sorted(backoffice.TRANSITIONS["ticket"][1][t["status"]] or {"x"})[0]
+    r = c.post("/api/backoffice/fixit/move", json={"kind": "ticket", "id": t["id"], "to": nxt})
+    assert r.status_code == (200 if nxt != "x" else 409)
+    assert c.post("/api/backoffice/fixit/move", json={"kind": "ticket", "id": t["id"], "to": "received"}).status_code == 409
+    with c.websocket_connect("/ws/backoffice/glow") as ws:
+        assert "appointments" in ws.receive_json()

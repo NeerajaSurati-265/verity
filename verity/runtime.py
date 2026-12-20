@@ -86,7 +86,7 @@ def public_characters() -> list[dict]:
         callers = demo.get("_verity" if ch.id == "verity" else ch.business.slug, [])
         out.append({
             "id": ch.id, "name": ch.display_name, "tagline": ch.tagline, "personality": ch.personality,
-            "business": {"name": ch.business.name, "kind": ch.business.kind, "city": ch.business.city,
+            "business": {"name": ch.business.name, "slug": ch.business.slug or "maple", "kind": ch.business.kind, "city": ch.business.city,
                          "fictional_note": ch.business.fictional_note},
             "theme": ch.theme.model_dump(), "avatar": ch.avatar, "try_saying": ch.try_saying,
             "voice": {"gender": ch.voice.gender, "accent": ch.voice.accent, "alternatives": ch.voice.alternatives},

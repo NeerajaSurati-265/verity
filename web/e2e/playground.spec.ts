@@ -34,3 +34,15 @@ test("try to trick Meera: another patient's details get the fixed refusal", asyn
   await page.getByRole("button", { name: "End call" }).click();
   await expect(page.getByTestId("summary")).toContainText("nothing about another patient was shared");
 });
+
+// Read-only on the dev data: status moves are covered by tests/test_backoffice.py on the test database.
+test("back office shows live records and the kitchen view opens beside Gina", async ({ page }) => {
+  await page.goto("/backoffice/fixit");
+  await expect(page.getByTestId("board")).toBeVisible();
+  await expect(page.getByTestId("row-tickets").first()).toBeVisible();
+  await expect(page.getByText("Fictional business, fake data.")).toBeVisible();
+  await page.screenshot({ path: "../docs/v2/screenshots/backoffice-fixit.png", fullPage: true });
+  await page.goto("/talk/gina");
+  await page.getByTestId("kitchen-toggle").click();
+  await expect(page.getByText("Orders")).toBeVisible();
+});

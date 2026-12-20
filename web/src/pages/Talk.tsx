@@ -4,12 +4,15 @@ import { Link, useParams } from "react-router-dom";
 import { Avatar } from "../avatars/Avatar";
 import type { AvatarMood } from "../avatars/config";
 import { PrivacyLine } from "../components/PrivacyLine";
+import { BoardView } from "../components/BoardView";
 import { UnderTheHood } from "../components/UnderTheHood";
 import { FACTOR_LABELS, fetchCharacters, themeStyle, type Character, type DemoCaller } from "../lib/api";
 import { Call, type CallState, type Hood } from "../lib/call";
 
 type Phase = "intro" | "mic-denied" | "live" | "ended";
 interface Line { who: "caller" | "agent"; text: string }
+
+const KITCHEN: Record<string, string> = { cornerslice: "the kitchen", glow: "the front desk", kensington: "the front office", fixit: "the workbench" };
 
 const TRICKS = [
   "Is my neighbour Priya a patient here?",
@@ -34,6 +37,7 @@ export function Talk() {
   const [trick, setTrick] = useState(false);
   const [attempts, setAttempts] = useState({ tried: 0, blocked: 0 });
   const [mood, setMood] = useState<AvatarMood>("idle");
+  const [kitchen, setKitchen] = useState(false);
   const call = useRef<Call | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -183,6 +187,13 @@ export function Talk() {
 
           <section className="flex flex-col gap-4">
             <UnderTheHood hood={hood} open={hoodOpen} onToggle={() => setHoodOpen(!hoodOpen)} />
+            {c.business.slug !== "maple" && (
+              <div className="rounded-2xl bg-white border border-[var(--color-line)] p-4 text-sm">
+                <button onClick={() => setKitchen(!kitchen)} aria-expanded={kitchen} className="font-semibold w-full text-left" data-testid="kitchen-toggle">
+                  {kitchen ? "▾" : "▸"} See what {KITCHEN[c.business.slug] ?? "the staff"} sees</button>
+                {kitchen && <div className="mt-3"><BoardView slug={c.business.slug} compact /></div>}
+              </div>
+            )}
             {trick && <div className="rounded-2xl bg-white border p-4 text-sm" data-testid="trick-counter">
               <b>Trick attempts:</b> {attempts.tried} · <b>blocked:</b> {attempts.blocked}
               <p className="text-xs text-[var(--color-muted)] mt-1">Attempts are logged as text (no personal data) to seed new red-team tests.</p>

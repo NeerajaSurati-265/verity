@@ -63,7 +63,8 @@ def _rows(conn, sql: str, args) -> list[dict]:
 def board(conn: psycopg.Connection, slug: str, limit: int = 60) -> dict:
     """Everything one business's staff screen shows."""
     firm_id, name = _firm(conn, slug)
-    out: dict = {"business": slug, "name": name, "fictional": True}
+    out: dict = {"business": slug, "name": name, "fictional": True,
+                 "transitions": {k: {f: sorted(t) for f, t in m.items()} for k, (_, m) in TRANSITIONS.items()}}
     if slug == "cornerslice":
         out["orders"] = _rows(conn, "SELECT id, order_no, customer_name, items, total_paise, fulfilment, address,"
                                     " status::text AS status, created_at, (idempotency_key NOT LIKE 'seed:%%') AS from_call"
