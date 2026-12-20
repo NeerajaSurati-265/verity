@@ -358,5 +358,11 @@ after any change, since the final report predates the STT parsing fix.
   (never a URL), checked with one models.get call, held by that call's GeminiProvider only (not in DB, files
   or logs; not counted on the shared cap); `KeyRedactingFilter` on root/uvicorn/SDK loggers. Tests:
   tests/test_byok.py, web/tests/byok.test.tsx. (Break-screen offer comes with phase 7.)
-- [ ] 5b "Try me" business page; 5c /developers (widget, tool contract, webhooks, OpenAPI at /developers/api,
-  Mermaid), sample Glow Dental page with the widget; 5d docs/self-host.md; 5e Glow Dental dashboard.
+- [x] 5c /developers (widget, character files, tool contract, webhooks + events table, safety and data,
+  architecture, phone "coming later"); OpenAPI at /developers/api; Mermaid in docs/v2/architecture.md;
+  widget.js + /api/widget/{id} (Origin check against the YAML's allowed_origins) + /embed/{id} (CSP
+  frame-ancestors from allowed_origins; every other page frame-ancestors 'self'); fictional site
+  /demo/glow-dental with the widget; examples/webhook_receiver.py (tested against the worker's signatures).
+  Not built: tools that call a customer's own backend (stated on the page).
+- [x] 5d docs/self-host.md (incl. "before real callers": staff login, paid zero-retention vendors, DPDP/GLBA).
+- [ ] 5b "Try me" business page; 5e Glow Dental dashboard.

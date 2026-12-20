@@ -101,3 +101,32 @@ def test_board_api_and_move_api(domains_db, test_db, monkeypatch):
     assert c.post("/api/backoffice/fixit/move", json={"kind": "ticket", "id": t["id"], "to": "received"}).status_code == 409
     with c.websocket_connect("/ws/backoffice/glow") as ws:
         assert "appointments" in ws.receive_json()
+
+
+def test_widget_config_checks_origin_and_embed_sets_frame_ancestors(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import verity.app as app_mod
+    c = TestClient(app_mod.app)
+    ok = c.get("/api/widget/rcp_pub_glow_dental_demo", headers={"Origin": "http://localhost:8000"})
+    assert ok.status_code == 200 and ok.json()["character"] == "meera"
+    assert ok.headers["access-control-allow-origin"] == "http://localhost:8000"
+    bad = c.get("/api/widget/rcp_pub_glow_dental_demo", headers={"Origin": "https://evil.example"})
+    assert bad.status_code == 403 and "access-control-allow-origin" not in bad.headers
+    assert c.get("/api/widget/rcp_pub_nope_nope").status_code == 404
+    if (app_mod.WEB_DIST / "index.html").exists():
+        csp = c.get("/embed/rcp_pub_glow_dental_demo").headers["content-security-policy"]
+        assert csp == "frame-ancestors 'self' http://127.0.0.1:8000 http://localhost:8000"
+        assert c.get("/play").headers["content-security-policy"] == "frame-ancestors 'self'"
+
+
+def test_character_file_rejects_bad_origins_and_widget_ids():
+    import pytest
+    from pydantic import ValidationError
+
+    from verity.characters import Character, load_all
+    base = load_all()["meera"].model_dump()
+    with pytest.raises(ValidationError):
+        Character.model_validate(base | {"allowed_origins": ["*"]})
+    with pytest.raises(ValidationError):
+        Character.model_validate(base | {"widget_id": "Glow"})

@@ -29,7 +29,8 @@ install_log_filter()
 
 STATIC = Path(__file__).resolve().parent / "static"
 
-app = FastAPI(title="Verity (portfolio demo, synthetic data)")
+app = FastAPI(title="Verity (portfolio demo, synthetic data)", docs_url="/developers/api", redoc_url=None,
+              description="Fictional businesses, fake data. Not a production API.")
 _models_lock = threading.Lock()
 _models: dict = {}
 _turn_lock = threading.Lock()       # one CPU: run one voice turn at a time
@@ -69,16 +70,21 @@ def index():
     return RedirectResponse("/play" if (WEB_DIST / "index.html").exists() else "/voice")
 
 
-def _spa():
-    """The playground (React, built into web/dist with `npm run build` in web/)."""
+def _spa(frame_ancestors: str = "'self'"):
+    """The playground (React, built into web/dist with `npm run build` in web/). Pages may be framed only
+    by this site, except /embed/<widget id>, which allows the origins in the character file."""
     f = WEB_DIST / "index.html"
     if not f.exists():
         return HTMLResponse("<p>The playground is not built. Run: cd web && npm install && npm run build</p>", 503)
-    return HTMLResponse(f.read_text())
+    return HTMLResponse(f.read_text(), headers={"Content-Security-Policy": f"frame-ancestors {frame_ancestors}"})
+
+
+def _spa_page():
+    return _spa()
 
 
 for _route in ("/play", "/talk/{character_id}"):
-    app.add_api_route(_route, _spa, methods=["GET"], response_class=HTMLResponse, include_in_schema=False)
+    app.add_api_route(_route, _spa_page, methods=["GET"], response_class=HTMLResponse, include_in_schema=False)
 
 if (WEB_DIST / "assets").exists():
     from fastapi.staticfiles import StaticFiles
@@ -339,5 +345,9 @@ _mount_dashboard()
 from verity.backoffice_routes import router as _backoffice_router  # noqa: E402
 
 app.include_router(_backoffice_router)
-for _route in ("/backoffice", "/backoffice/{slug}"):
-    app.add_api_route(_route, _spa, methods=["GET"], response_class=HTMLResponse, include_in_schema=False)
+for _route in ("/backoffice", "/backoffice/{slug}", "/developers", "/try-me", "/dashboard/glow"):
+    app.add_api_route(_route, _spa_page, methods=["GET"], response_class=HTMLResponse, include_in_schema=False)
+
+from verity.developers_routes import router as _dev_router  # noqa: E402
+
+app.include_router(_dev_router)

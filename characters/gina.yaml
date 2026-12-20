@@ -97,5 +97,7 @@ texts:
   CONFIRM_DROPPED: No problem, nothing's placed yet. What would you like to change?
   ASK_VERIFY: 'Sure thing! To pull up an order I need {factors}.'
   PROBING_END: I've asked the shop to give you a call back. Thanks for calling the Corner Slice, bye now!
-allowed_origins: []
+# The sample site at /demo/<business> is served by this app, so the local origins embed it.
+allowed_origins: ["http://127.0.0.1:8000", "http://localhost:8000"]
+widget_id: rcp_pub_cornerslice_demo
 playground: true

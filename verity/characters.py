@@ -129,8 +129,24 @@ class Character(_Strict):
     # Fixed caller-facing lines (refusals etc.), by constant name. Missing keys
     # fall back to verity.prompts. Same wording whatever the truth (CLAUDE.md s6).
     texts: dict[str, str] = Field(default_factory=dict)
-    allowed_origins: list[str] = Field(default_factory=list)   # website widget (phase 5)
+    allowed_origins: list[str] = Field(default_factory=list)   # sites that may embed the widget
+    widget_id: str | None = None               # public widget id, rcp_pub_<letters/digits/_>
     playground: bool = True                    # shown on the playground home page
+
+    @field_validator("widget_id")
+    @classmethod
+    def _widget(cls, v: str | None) -> str | None:
+        if v is not None and not re.fullmatch(r"rcp_pub_[a-z0-9_]{4,40}", v):
+            raise ValueError("widget_id must look like rcp_pub_<lowercase letters, digits, _>")
+        return v
+
+    @field_validator("allowed_origins")
+    @classmethod
+    def _origins(cls, v: list[str]) -> list[str]:
+        for o in v:
+            if not re.fullmatch(r"https?://[a-z0-9.\-]+(:\d+)?", o):
+                raise ValueError(f"allowed_origins entries must be origins like https://example.com, got {o!r}")
+        return v
 
     @field_validator("languages")
     @classmethod

@@ -46,3 +46,16 @@ test("back office shows live records and the kitchen view opens beside Gina", as
   await page.getByTestId("kitchen-toggle").click();
   await expect(page.getByText("Orders")).toBeVisible();
 });
+
+test("developer guide and the widget on the fictional clinic site", async ({ page }) => {
+  await page.goto("/developers");
+  await expect(page.getByRole("heading", { name: "Build with Verity" })).toBeVisible();
+  await expect(page.getByText("no tool takes a customer id, name or phone")).toBeVisible();
+  await page.screenshot({ path: "../docs/v2/screenshots/developers.png" });
+  await page.goto("/demo/glow-dental");
+  await expect(page.getByText("Glow Dental Clinic is a fictional business")).toBeVisible();
+  await page.getByRole("button", { name: "Talk to Meera" }).click();
+  const frame = page.frameLocator("iframe");
+  await expect(frame.getByTestId("intro")).toBeVisible();
+  await page.screenshot({ path: "../docs/v2/screenshots/widget-glow-dental.png" });
+});

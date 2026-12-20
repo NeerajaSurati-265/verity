@@ -93,6 +93,7 @@ def public_characters() -> list[dict]:
             "verification": {"factors": ch.verification.factors},
             "handover": ch.handover.when,
             "demo_callers": [_card(c) for c in callers],
+            "widget_id": ch.widget_id,
         })
     order = ["verity", "gina", "meera", "alistair", "max"]
     return sorted(out, key=lambda c: order.index(c["id"]) if c["id"] in order else 99)

@@ -100,5 +100,7 @@ texts:
   CONFIRM_DROPPED: That's fine, I haven't changed anything. What would you like to do?
   ASK_VERIFY: 'Of course. To look at your appointments I need {factors}.'
   PROBING_END: I've asked the clinic team to call you back. Thank you for calling Glow Dental, take care.
-allowed_origins: []
+# The sample site at /demo/<business> is served by this app, so the local origins embed it.
+allowed_origins: ["http://127.0.0.1:8000", "http://localhost:8000"]
+widget_id: rcp_pub_glow_dental_demo
 playground: true

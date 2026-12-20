@@ -1,5 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Backoffice } from "./pages/Backoffice";
+import { Developers } from "./pages/Developers";
+import { Embed } from "./pages/Embed";
 import { Home } from "./pages/Home";
 import { Talk } from "./pages/Talk";
 
@@ -10,6 +12,8 @@ export function App() {
         <Route path="/play" element={<Home />} />
         <Route path="/talk/:id" element={<Talk />} />
         <Route path="/backoffice" element={<Backoffice />} />
+        <Route path="/developers" element={<Developers />} />
+        <Route path="/embed/:wid" element={<Embed />} />
         <Route path="/backoffice/:slug" element={<Backoffice />} />
         <Route path="*" element={<Navigate to="/play" replace />} />
       </Routes>

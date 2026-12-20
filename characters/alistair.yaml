@@ -98,5 +98,7 @@ texts:
   CONFIRM_DROPPED: Very good, nothing has been arranged. What would you prefer?
   ASK_VERIFY: 'Certainly. For that I shall need {factors}.'
   PROBING_END: I have asked the duty manager to ring you back. Thank you for calling The Kensington Grand. Good day.
-allowed_origins: []
+# The sample site at /demo/<business> is served by this app, so the local origins embed it.
+allowed_origins: ["http://127.0.0.1:8000", "http://localhost:8000"]
+widget_id: rcp_pub_kensington_demo
 playground: true

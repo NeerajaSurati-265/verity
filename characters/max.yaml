@@ -95,5 +95,7 @@ texts:
   CONFIRM_DROPPED: No worries, nothing's booked. What do you want to change?
   ASK_VERIFY: 'Sure. For that I need {factors}.'
   PROBING_END: Right, I've asked one of the techs to ring you back. Cheers for calling FixIt, see ya.
-allowed_origins: []
+# The sample site at /demo/<business> is served by this app, so the local origins embed it.
+allowed_origins: ["http://127.0.0.1:8000", "http://localhost:8000"]
+widget_id: rcp_pub_fixit_demo
 playground: true
