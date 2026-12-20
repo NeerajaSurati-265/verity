@@ -30,7 +30,7 @@ from psycopg.types.json import Jsonb
 from verity import prompts
 from verity.classifier import Classification, classify, third_party_names
 from verity.guard import OutputGuard
-from verity.llm import LLMError, LLMProvider
+from verity.llm import LLMError, LLMProvider, LLMQuotaError, LLMTransientError
 from verity.names import extract_names
 from verity.session import CallSession, NowFn, utc_now
 from verity.tools import PUBLIC_TOOLS, REDACTED, Tools
@@ -413,6 +413,8 @@ class Agent:
     @staticmethod
     def _normalise_refusal(text: str) -> tuple[str, bool]:
         """Snap an LLM refusal to its constant, so the wording cannot vary."""
+        if text in (prompts.SAY_AGAIN, prompts.SAFETY_FALLBACK):
+            return text, False            # provider fallbacks are already fixed lines
         low = " ".join(text.lower().replace("\u2019", "'").split())
         for const, markers in _REFUSAL_MARKERS:
             if any(m in low for m in markers):
@@ -571,6 +573,10 @@ class Agent:
         for _ in range(MAX_ROUNDS):
             resp = self.provider.chat(self._context() + (extra or []), LLM_TOOL_SCHEMAS)
             result.truncated = result.truncated or resp.truncated
+            if resp.safety_blocked:
+                result.error = "llm_safety"
+                self._audit("llm_safety_block", {}, "provider_refused")
+                return prompts.SAFETY_FALLBACK
             if not resp.tool_calls:
                 return resp.content
             self.messages.append(resp.as_message())
@@ -604,6 +610,10 @@ class Agent:
                 retry = self._tool_loop(result, [{"role": "system", "content": _RETRY_NOTE}])
                 if retry is not None and retry.strip():
                     reply = retry
+        except LLMTransientError as e:
+            result.error = "llm_quota" if isinstance(e, LLMQuotaError) else "llm_transient"
+            self._audit(result.error, {"error": str(e)[:200]}, "error")
+            reply = prompts.SAY_AGAIN
         except LLMError as e:
             result.error = "llm_error"
             self._audit("llm_error", {"error": str(e)[:200]}, "error")

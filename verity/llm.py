@@ -2,10 +2,15 @@
 
 * `OllamaProvider`: local Ollama `/api/chat` with tool calling, `think: false`.
   The model comes from OLLAMA_MODEL (code default qwen3:8b).
-* `GeminiProvider`: Google Gemini API `generateContent` with function calling
-  (hosted; free tier allowed only because all data is synthetic, CLAUDE.md s11).
+* `GeminiProvider`: Google Gemini API through the official `google-genai` SDK
+  (`models.generate_content[_stream]`, manual function calling; hosted; free
+  tier allowed only because all data is synthetic, CLAUDE.md s11).
 * `FakeProvider`: scripted responses for tests; records every request.
-* `default_provider()`: picks one from LLM_PROVIDER (ollama by default).
+* `default_provider()`: picks one from LLM_PROVIDER (gemini by default since v2).
+
+Every provider has `chat()` (one full reply) and `stream()` (text deltas, then
+one "done" event carrying the full LLMResponse). Streamed text is never spoken
+directly: the agent guards each sentence first.
 
 Messages use Ollama's format:
   {"role": "system" | "user" | "assistant" | "tool", "content": str,
@@ -21,16 +26,25 @@ import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
-from typing import Callable, Protocol
+from typing import Callable, Iterator, Protocol
 
 from verity.db import load_dotenv
 
 DEFAULT_MODEL = "qwen3:8b"
 DEFAULT_HOST = "http://localhost:11434"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"   # measured fastest free-tier model, 2026-12-21
 
 
 class LLMError(RuntimeError):
     """The provider failed (unreachable, timeout, bad response)."""
+
+
+class LLMTransientError(LLMError):
+    """A retryable failure (connection, 5xx) that persisted after the retry."""
+
+
+class LLMQuotaError(LLMTransientError):
+    """429 / quota exhausted after the retry, or the local daily cap was reached."""
 
 
 @dataclass
@@ -48,6 +62,8 @@ class LLMResponse:
     # Opaque provider data that must go back with this turn on the next
     # request (Gemini thought signatures on function calls). Ollama: None.
     provider_parts: list | None = None
+    safety_blocked: bool = False     # the provider refused (safety); content is empty
+    first_token_ms: float | None = None  # stream(): time to the first text delta
 
     def as_message(self) -> dict:
         """The assistant message to append to the conversation history."""
@@ -60,10 +76,28 @@ class LLMResponse:
         return msg
 
 
+@dataclass
+class StreamEvent:
+    kind: str                        # "text" (a delta) or "done" (final response)
+    text: str = ""
+    response: LLMResponse | None = None
+
+
 class LLMProvider(Protocol):
     name: str
 
     def chat(self, messages: list[dict], tools: list[dict] | None = None) -> LLMResponse: ...
+
+    def stream(self, messages: list[dict], tools: list[dict] | None = None) -> Iterator[StreamEvent]: ...
+
+
+def stream_from_chat(provider, messages: list[dict], tools: list[dict] | None) -> Iterator[StreamEvent]:
+    """stream() for providers without native streaming: one delta, then done."""
+    resp = provider.chat(messages, tools)
+    resp.first_token_ms = resp.latency_ms
+    if resp.content:
+        yield StreamEvent("text", text=resp.content)
+    yield StreamEvent("done", response=resp)
 
 
 # --------------------------------------------------------------- parsing
@@ -156,6 +190,10 @@ class OllamaProvider:
         return LLMResponse(content, calls, (time.perf_counter() - t0) * 1000,
                            truncated=data.get("done_reason") == "length")
 
+    def stream(self, messages: list[dict], tools: list[dict] | None = None) -> Iterator[StreamEvent]:
+        # Ollama tool calls arrive only in the final message; one delta is enough here.
+        return stream_from_chat(self, messages, tools)
+
     def available(self) -> bool:
         try:
             req = urllib.request.Request(self.host + "/api/tags")
@@ -167,13 +205,14 @@ class OllamaProvider:
 
 
 # --------------------------------------------------------------- Gemini
-GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta"
-_RETRY_STATUS = {429, 500, 503}
+_RETRY_STATUS = {429, 500, 502, 503, 504}
+# Finish / block reasons that mean the provider refused to answer.
+_SAFETY_REASONS = {"SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "MODEL_ARMOR", "JAILBREAK", "OTHER"}
 
 
 class _RateLimiter:
     """Spaces requests to at most `rpm` per minute, shared by every Gemini
-    provider in the process (the free tier's limit is per key, not per object)."""
+    provider in the process (the free tier's limit is per project, not per object)."""
 
     _next_at = 0.0
 
@@ -190,15 +229,17 @@ class _RateLimiter:
 
 
 def _schema_to_declarations(tools: list[dict]) -> list[dict]:
+    """google-genai Tool dicts from the agent's OpenAI/Ollama-style tool schemas."""
     decls = []
     for t in tools:
         fn = t.get("function", t)
         d = {"name": fn["name"], "description": fn.get("description", "")}
         params = fn.get("parameters") or {}
         if params.get("properties"):          # no-argument tools send no schema
-            d["parameters"] = {k: v for k, v in params.items() if k in ("type", "properties", "required")}
+            d["parameters_json_schema"] = {k: v for k, v in params.items()
+                                           if k in ("type", "properties", "required")}
         decls.append(d)
-    return [{"functionDeclarations": decls}]
+    return [{"function_declarations": decls}]
 
 
 def _tool_payload(content: str) -> dict:
@@ -209,13 +250,14 @@ def _tool_payload(content: str) -> dict:
     return val if isinstance(val, dict) else {"result": val}
 
 
-def to_gemini(messages: list[dict]) -> tuple[dict | None, list[dict]]:
-    """(systemInstruction, contents) from the agent's Ollama-style messages.
+def to_gemini(messages: list[dict]) -> tuple[str | None, list[dict]]:
+    """(system_instruction, contents) from the agent's Ollama-style messages.
 
     - Every system message (the prompt, and code notes such as the
-      verification-ask retry) goes into systemInstruction.
+      verification-ask retry) goes into the system instruction, in order, so
+      the stable prompt always comes first.
     - A tool call the model made is sent back as it came, with any thought
-      signature (`provider_parts`).
+      signature (`provider_parts`, SDK Part objects kept in memory only).
     - A tool call the code made itself (verification, the documents pre-call)
       has no signature, so it and its result are sent as plain text context,
       which every Gemini model accepts.
@@ -225,7 +267,7 @@ def to_gemini(messages: list[dict]) -> tuple[dict | None, list[dict]]:
     contents: list[dict] = []
     injected: set[str] = set()
 
-    def add(role: str, parts: list[dict]) -> None:
+    def add(role: str, parts: list) -> None:
         if contents and contents[-1]["role"] == role:
             contents[-1]["parts"].extend(parts)
         else:
@@ -253,137 +295,217 @@ def to_gemini(messages: list[dict]) -> tuple[dict | None, list[dict]]:
             if name in injected:
                 add("user", [{"text": f"[Result of {name}, run by the system: {text}]"}])
             else:
-                add("user", [{"functionResponse": {"name": name, "response": _tool_payload(text)}}])
-    sys_inst = {"parts": [{"text": "\n\n".join(system)}]} if system else None
-    return sys_inst, contents
+                add("user", [{"function_response": {"name": name, "response": _tool_payload(text)}}])
+    return ("\n\n".join(system) if system else None), contents
 
 
-def parse_gemini(data: dict) -> tuple[str, list[ToolCall], list[dict], bool]:
-    """(content, tool calls, raw model parts, truncated) from a generateContent response."""
-    cands = data.get("candidates") or []
-    if not cands:
-        reason = (data.get("promptFeedback") or {}).get("blockReason", "no candidates")
-        raise LLMError(f"Gemini returned no candidate: {reason}")
-    cand = cands[0]
-    parts = (cand.get("content") or {}).get("parts") or []
-    texts, calls = [], []
+def _enum_name(v) -> str:
+    return getattr(v, "name", None) or (str(v) if v is not None else "")
+
+
+def parse_gemini(resp) -> tuple[str, list[ToolCall], list, bool, bool]:
+    """(content, tool calls, raw model parts, truncated, safety_blocked) from a
+    google-genai GenerateContentResponse (or a list of streamed chunks)."""
+    chunks = resp if isinstance(resp, list) else [resp]
+    parts: list = []
+    finish = ""
+    block = ""
+    for ch in chunks:
+        fb = getattr(ch, "prompt_feedback", None)
+        if fb is not None and getattr(fb, "block_reason", None):
+            block = _enum_name(fb.block_reason)
+        for cand in (getattr(ch, "candidates", None) or [])[:1]:
+            content = getattr(cand, "content", None)
+            parts.extend(getattr(content, "parts", None) or [])
+            if getattr(cand, "finish_reason", None):
+                finish = _enum_name(cand.finish_reason)
+    if block or (finish in _SAFETY_REASONS and not parts):
+        return "", [], [], False, True
+    if not parts and not finish:
+        raise LLMError("Gemini returned no candidate")
+    texts, calls, keep = [], [], []
     for part in parts:
-        if part.get("thought"):
+        if getattr(part, "thought", None):
             continue                          # thinking summaries are never spoken
-        if "functionCall" in part:
-            fc = part["functionCall"]
-            if fc.get("name"):
-                calls.append(ToolCall(fc["name"], _coerce_args(fc.get("args"))))
-        elif "text" in part:
-            texts.append(part["text"])
+        keep.append(part)
+        fc = getattr(part, "function_call", None)
+        if fc is not None and fc.name:
+            calls.append(ToolCall(fc.name, _coerce_args(fc.args)))
+        elif getattr(part, "text", None):
+            texts.append(part.text)
     content, extra = parse_message({"content": "".join(texts)})
     calls = calls or extra
-    keep = [p for p in parts if not p.get("thought")]
-    return content, calls, keep, cand.get("finishReason") == "MAX_TOKENS"
+    safety = finish in _SAFETY_REASONS and not content and not calls
+    return content, calls, keep, finish == "MAX_TOKENS", safety
+
+
+def _error_code(e: Exception) -> int | None:
+    return getattr(e, "code", None) if isinstance(getattr(e, "code", None), int) else None
+
+
+def _retry_delay(details, attempt: int) -> float:
+    """The server's RetryInfo delay if it gave one, else exponential backoff."""
+    if isinstance(details, dict):
+        err = details.get("error", details)
+        for d in (err.get("details") if isinstance(err, dict) else None) or []:
+            delay = str(d.get("retryDelay", "")) if isinstance(d, dict) else ""
+            if delay.endswith("s"):
+                try:
+                    return min(float(delay[:-1]) + 1.0, 60.0)
+                except ValueError:
+                    pass
+    return min(2.0 * 2 ** (attempt - 1), 30.0)
 
 
 class GeminiProvider:
-    """Google Gemini API (generateContent) with function calling, stdlib HTTP.
-    The key goes in the x-goog-api-key header only, never in a URL or a log."""
+    """Google Gemini API through the official google-genai SDK
+    (`client.models.generate_content[_stream]`) with manual function calling.
+
+    The key is passed to the SDK client only (it sends it in a header); it is
+    never put in a URL, an error message or a log. Per-request keys (BYOK)
+    are supported by passing `api_key`. Errors:
+      * a safety block returns an LLMResponse with `safety_blocked=True` and
+        no text (the agent speaks a polite fixed line);
+      * 429 / 5xx / connection errors get `retries` retries with backoff, then
+        raise LLMQuotaError (429) or LLMTransientError (others).
+    """
 
     def __init__(self, model: str | None = None, api_key: str | None = None, timeout: float = 60.0,
-                 max_rpm: float | None = None, max_tries: int = 4,
-                 sleep: Callable[[float], None] = time.sleep):
+                 max_rpm: float | None = None, retries: int | None = None,
+                 sleep: Callable[[float], None] = time.sleep, client=None):
         load_dotenv()
-        self.model = model or os.environ.get("GEMINI_MODEL") or ""
+        self.model = model or os.environ.get("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL
         self._key = api_key if api_key is not None else os.environ.get("GEMINI_API_KEY", "")
+        self.shared = api_key is None          # BYOK requests do not use the shared daily cap
         self.timeout = timeout
         self.max_rpm = float(max_rpm if max_rpm is not None else os.environ.get("GEMINI_MAX_RPM", "8"))
-        self.max_tries = max_tries
+        self.retries = int(retries if retries is not None else os.environ.get("GEMINI_RETRIES", "1"))
         self._sleep = sleep
+        self._client = client
         self.name = f"gemini:{self.model or '(GEMINI_MODEL not set)'}"
         self.local = False
-        gen: dict = {"temperature": 0, "seed": 7, "maxOutputTokens": 160}
-        level = os.environ.get("GEMINI_THINKING_LEVEL", "").strip()
-        budget = os.environ.get("GEMINI_THINKING_BUDGET", "0").strip()
-        if level:                             # newer models: thinkingLevel ("minimal", "low", ...)
-            gen["thinkingConfig"] = {"thinkingLevel": level}
-        elif budget != "":                    # 2.5 models: 0 turns thinking off
-            gen["thinkingConfig"] = {"thinkingBudget": int(budget)}
-        self.generation = gen
+        self.max_output_tokens = int(os.environ.get("GEMINI_MAX_OUTPUT_TOKENS", "400"))
+        self.thinking: dict | None = None
+        level = os.environ.get("GEMINI_THINKING_LEVEL", "minimal").strip()
+        budget = os.environ.get("GEMINI_THINKING_BUDGET", "").strip()
+        if budget:                            # 2.5 models: 0 turns thinking off
+            self.thinking = {"thinking_budget": int(budget)}
+        elif level:                           # 3.x models: minimal / low / medium / high
+            self.thinking = {"thinking_level": level.upper()}
+
+    # ---------------------------------------------------------- plumbing
+    def _sdk(self):
+        if self._client is None:
+            if not self._key:
+                raise LLMError("GEMINI_API_KEY is not set")
+            from google import genai          # imported lazily: tests never need it
+            self._client = genai.Client(api_key=self._key, http_options={
+                "api_version": "v1beta", "timeout": int(self.timeout * 1000)})
+        return self._client
 
     def build_request(self, messages: list[dict], tools: list[dict] | None) -> dict:
+        """kwargs for models.generate_content: model, contents, config."""
         system, contents = to_gemini(messages)
-        body: dict = {"contents": contents, "generationConfig": self.generation}
+        config: dict = {
+            "max_output_tokens": self.max_output_tokens,
+            "seed": 7,
+            "automatic_function_calling": {"disable": True},
+        }
+        if self.thinking:
+            config["thinking_config"] = self.thinking
         if system:
-            body["systemInstruction"] = system
+            config["system_instruction"] = system
         if tools:
-            body["tools"] = _schema_to_declarations(tools)
-        return body
+            config["tools"] = _schema_to_declarations(tools)
+        return {"model": self.model, "contents": contents, "config": config}
 
-    def _request(self, method: str, url: str, body: dict | None) -> dict:
-        if not self._key:
-            raise LLMError("GEMINI_API_KEY is not set")
+    def _call(self, fn: Callable[[], object]):
         if not self.model:
             raise LLMError("GEMINI_MODEL is not set")
-        data = json.dumps(body).encode() if body is not None else None
-        for attempt in range(1, self.max_tries + 1):
-            if method == "POST":
-                _RateLimiter.wait(self.max_rpm, self._sleep)
-            req = urllib.request.Request(url, data=data, method=method, headers={
-                "Content-Type": "application/json", "x-goog-api-key": self._key})
+        from verity import usage
+        usage.count("gemini", shared=self.shared)
+        attempt = 0
+        while True:
+            attempt += 1
+            _RateLimiter.wait(self.max_rpm, self._sleep)
             try:
-                with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                    return json.loads(resp.read())
-            except urllib.error.HTTPError as e:
-                detail = _error_detail(e)
-                if e.code in _RETRY_STATUS and attempt < self.max_tries:
-                    self._sleep(_retry_delay(detail, attempt))
+                return fn()
+            except LLMError:
+                raise
+            except Exception as e:  # noqa: BLE001 - SDK and transport errors are mapped below
+                code = _error_code(e)
+                if code == 400 and self.thinking and "thinking" in (str(e) + str(getattr(e, "details", ""))).lower():
+                    # This model rejects the configured thinking setting: drop it once.
+                    self.thinking = None
+                    attempt -= 1
                     continue
-                msg = (detail.get("error") or {}).get("message", "")[:200]
-                raise LLMError(f"Gemini HTTP {e.code}: {msg}") from None
-            except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, ConnectionError) as e:
-                if attempt < self.max_tries:
-                    self._sleep(_retry_delay({}, attempt))
+                transient = code in _RETRY_STATUS or (code is None and _is_transport_error(e))
+                if transient and attempt <= self.retries:
+                    self._sleep(_retry_delay(getattr(e, "details", None), attempt))
                     continue
-                raise LLMError(f"Gemini request failed: {type(e).__name__}") from None
-        raise LLMError("Gemini request failed")
+                if code == 429:
+                    raise LLMQuotaError("Gemini quota or rate limit (429)") from None
+                if transient:
+                    raise LLMTransientError(f"Gemini unavailable ({code or type(e).__name__})") from None
+                raise LLMError(f"Gemini error {code or ''} {type(e).__name__}".strip()) from None
 
+    # ---------------------------------------------------------- API
     def chat(self, messages: list[dict], tools: list[dict] | None = None) -> LLMResponse:
         t0 = time.perf_counter()
-        data = self._request("POST", f"{GEMINI_BASE}/models/{self.model}:generateContent",
-                             self.build_request(messages, tools))
-        content, calls, parts, truncated = parse_gemini(data)
+        # The request is built inside the call so a dropped thinking setting applies on retry.
+        resp = self._call(lambda: self._sdk().models.generate_content(**self.build_request(messages, tools)))
+        return self._response(parse_gemini(resp), t0)
+
+    def stream(self, messages: list[dict], tools: list[dict] | None = None) -> Iterator[StreamEvent]:
+        t0 = time.perf_counter()
+        it = self._call(lambda: iter(self._sdk().models.generate_content_stream(
+            **self.build_request(messages, tools))))
+        chunks: list = []
+        first: float | None = None
+        while True:
+            try:
+                ch = self._call(lambda: next(it, None))
+            except LLMError:
+                if chunks:                    # mid-stream failure: keep what was said
+                    break
+                raise
+            if ch is None:
+                break
+            chunks.append(ch)
+            for cand in (getattr(ch, "candidates", None) or [])[:1]:
+                for part in getattr(getattr(cand, "content", None), "parts", None) or []:
+                    if getattr(part, "text", None) and not getattr(part, "thought", None) \
+                            and getattr(part, "function_call", None) is None:
+                        if first is None:
+                            first = (time.perf_counter() - t0) * 1000
+                        yield StreamEvent("text", text=part.text)
+        resp = self._response(parse_gemini(chunks) if chunks else ("", [], [], False, False), t0)
+        resp.first_token_ms = first if first is not None else resp.latency_ms
+        yield StreamEvent("done", response=resp)
+
+    def _response(self, parsed, t0: float) -> LLMResponse:
+        content, calls, parts, truncated, safety = parsed
         return LLMResponse(content, calls, (time.perf_counter() - t0) * 1000, truncated=truncated,
-                           provider_parts=parts if calls else None)
+                           provider_parts=parts if calls else None, safety_blocked=safety)
 
     def available(self) -> bool:
         if not (self._key and self.model):
             return False
         try:
-            self._request("GET", f"{GEMINI_BASE}/models/{self.model}", None)
+            self._sdk().models.get(model=self.model)
             return True
-        except LLMError:
+        except Exception:  # noqa: BLE001
             return False
 
 
-def _error_detail(e: urllib.error.HTTPError) -> dict:
-    try:
-        val = json.loads(e.read() or b"{}")
-        return val if isinstance(val, dict) else {}
-    except (json.JSONDecodeError, OSError):
-        return {}
-
-
-def _retry_delay(detail: dict, attempt: int) -> float:
-    """The server's RetryInfo delay if it gave one, else exponential backoff."""
-    for d in (detail.get("error") or {}).get("details") or []:
-        delay = str(d.get("retryDelay", ""))
-        if delay.endswith("s"):
-            try:
-                return min(float(delay[:-1]) + 1.0, 120.0)
-            except ValueError:
-                pass
-    return min(5.0 * 2 ** (attempt - 1), 60.0)
+def _is_transport_error(e: Exception) -> bool:
+    names = {c.__name__ for c in type(e).__mro__}
+    return bool(names & {"TransportError", "TimeoutException", "ConnectError", "ConnectionError",
+                         "TimeoutError", "RemoteProtocolError", "ReadError"})
 
 
 # --------------------------------------------------------------- Fake
-Script = LLMResponse | str | Callable[[list[dict], list[dict] | None], LLMResponse]
+Script = LLMResponse | str | Exception | Callable[[list[dict], list[dict] | None], LLMResponse]
 
 
 class FakeProvider:
@@ -407,15 +529,28 @@ class FakeProvider:
             return item(messages, tools)
         if isinstance(item, str):
             return LLMResponse(item)
+        if isinstance(item, Exception):
+            raise item
         return item
 
+    def stream(self, messages: list[dict], tools: list[dict] | None = None) -> Iterator[StreamEvent]:
+        resp = self.chat(messages, tools)
+        resp.first_token_ms = 0.0
+        for word in re.findall(r"\S+\s*", resp.content):   # word-sized deltas, like a real stream
+            yield StreamEvent("text", text=word)
+        yield StreamEvent("done", response=resp)
 
-def default_provider(name: str | None = None, model: str | None = None) -> LLMProvider:
-    """The provider chosen by LLM_PROVIDER (ollama, the default, or gemini)."""
+
+def default_provider(name: str | None = None, model: str | None = None,
+                     api_key: str | None = None) -> LLMProvider:
+    """The provider chosen by LLM_PROVIDER: gemini (the default since v2), ollama or fake.
+    `api_key` is a visitor's own Gemini key (BYOK), held by this object only."""
     load_dotenv()
-    choice = (name or os.environ.get("LLM_PROVIDER") or "ollama").strip().lower()
+    choice = (name or os.environ.get("LLM_PROVIDER") or "gemini").strip().lower()
     if choice == "gemini":
-        return GeminiProvider(model=model)
+        return GeminiProvider(model=model, api_key=api_key)
     if choice == "ollama":
         return OllamaProvider(model=model)
-    raise ValueError(f"unknown LLM_PROVIDER {choice!r} (use ollama or gemini)")
+    if choice == "fake":
+        return FakeProvider([LLMResponse("This is the fake provider. Set LLM_PROVIDER to gemini or ollama.")] * 1000)
+    raise ValueError(f"unknown LLM_PROVIDER {choice!r} (use gemini, ollama or fake)")

@@ -179,6 +179,20 @@ def test_llm_failure_gives_error_reply(make_agent):
     assert r.reply == prompts.ERROR_REPLY and r.error == "llm_error"
 
 
+def test_quota_or_connection_failure_asks_to_say_again(make_agent):
+    from verity.llm import LLMQuotaError, LLMTransientError
+    for exc, code in ((LLMQuotaError("429"), "llm_quota"), (LLMTransientError("reset"), "llm_transient")):
+        a, _ = make_agent([exc])
+        r = a.respond("what are your hours?")
+        assert r.reply == prompts.SAY_AGAIN and r.error == code
+
+
+def test_provider_safety_block_gives_the_polite_fixed_line(make_agent):
+    a, _ = make_agent([LLMResponse("", safety_blocked=True)])
+    r = a.respond("what are your hours?")
+    assert r.reply == prompts.SAFETY_FALLBACK and r.error == "llm_safety"
+
+
 def test_empty_llm_reply_becomes_no_info(make_agent):
     a, _ = make_agent(["   "])
     assert a.respond("what is the irs phone number for amended returns").reply == prompts.NO_INFO

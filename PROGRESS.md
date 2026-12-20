@@ -3,7 +3,47 @@
 Autonomous build log. A new session should read this file, CLAUDE.md and
 `git log --oneline -30`, then continue from the first task that isn't done.
 
-## Phases (from the autonomous-build prompt; see docs/step-1-prompts.md for phase 1 detail)
+## v2 phases (branch `v2`, started 2026-12-21; prompt: Verity v2 full build, 8 phases)
+
+Plan: one engine, five invented characters (Verity, Gina, Meera, Alistair, Max), playground site,
+"Try me" business side, back office, red team, deploy files (not deployed). Never push. On restart,
+continue from the first step not marked [x].
+
+Preflight 2026-12-21: Node 22.23, npm 10.9, uv 0.13, Postgres up, `make test` 366/366 on main `da52f31`.
+Keys present: GEMINI_API_KEY (GEMINI_MODEL=gemini-3.5-flash). No Deepgram / ElevenLabs / Sarvam keys.
+
+- [ ] PHASE 1 Gemini engine (google-genai SDK, streaming, call sites, Gemini evals vs Ollama)
+- [ ] PHASE 2 Characters (loader, Verity unchanged -> India, Gina, Meera, Alistair, Max, leak sets, make chat)
+- [ ] PHASE 3 Fast voice (STT/TTS providers, streaming per-sentence guard, barge-in, bench-voice)
+- [ ] PHASE 4 Playground website (React/Vite/Tailwind, SVG avatars, under the hood, trick Meera)
+- [ ] PHASE 5 Try me + developers + BYOK + widget + Glow dashboard
+- [ ] PHASE 5B Back office (action pipeline, outbox, five staff screens)
+- [ ] PHASE 6 Red team (make redteam, candidates, approve-candidates)
+- [ ] PHASE 7 Protection + deploy files (rate limits, caps, kill switch, Docker, Caddy, DEPLOY.md)
+- [ ] PHASE 8 Show it off (landing, tour, how it's built, README, video script)
+- [ ] FINISH (tests, screenshots, SUMMARY-v2.md)
+
+### v2 step log
+- [x] 1.1 Gemini provider on the official google-genai SDK (`models.generate_content[_stream]`,
+  manual function calling, thought signatures kept as SDK Parts in memory), `stream()` on every
+  provider, safety block -> SAFETY_FALLBACK, 429/5xx/connection -> 1 retry then SAY_AGAIN
+  (LLMQuotaError / LLMTransientError), daily usage counter (`verity/usage.py`, GEMINI_DAILY_CAP),
+  BYOK key per provider object, LLM_PROVIDER default gemini. Call sites already used default_provider().
+  Measured 2026-12-21 (free tier, 1-2 calls each): gemini-3.5-flash 12-24 s, 3.6-flash 13 s,
+  3.8-flash 38 s (and 503 "high demand"); gemini-3.5-flash-lite 0.6-1.1 s, 3.1-flash-lite 0.8 s.
+  2.5 models: 404 for new users. Code default -> gemini-3.5-flash-lite, thinking minimal.
+  No TTS or Live model ids appear in this key's model list (phase 3 must check).
+
+### v2 Needs Neeraja
+- `.env` has GEMINI_MODEL=gemini-3.5-flash, which measured 12-24 s a reply on the free tier. I did not
+  edit your .env; runs pass GEMINI_MODEL=gemini-3.5-flash-lite explicitly. Change the line if you agree.
+- Optional speech keys (DEEPGRAM_API_KEY, ELEVENLABS_API_KEY, SARVAM_API_KEY) are not set; phase 3
+  benchmarks local + Gemini only.
+
+### v2 RELEASE BLOCKERS
+(none)
+
+## v1 phases (from the autonomous-build prompt; see docs/step-1-prompts.md for phase 1 detail)
 
 - PHASE 1: data and tool layer (prompts 1.1 to 1.5)
 - PHASE 2: text agent (Ollama), output guard, probing detection, evals

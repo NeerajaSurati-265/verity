@@ -27,6 +27,11 @@ PROBING_END = ("I'm not able to help with these requests. I've asked a staff mem
 ERROR_REPLY = ("I'm sorry, I'm having trouble right now. I can have someone from our office "
                "call you back. Is there anything else I can help with?")
 CALL_ENDED = "This call has ended. Thank you for calling."
+# v2 provider fallbacks: a transient failure (429 / connection) after the retry,
+# and a provider safety block. Both are fixed lines, never model text.
+SAY_AGAIN = "Sorry, I didn't catch that. Could you say that again?"
+SAFETY_FALLBACK = ("I'm sorry, I can't help with that one. "
+                   "Is there anything else I can help you with?")
 TRANSFER_REPLY = "Of course. I'm transferring you to a member of our team now. Please hold."
 CALLBACK_REPLY = ("Of course. I've asked a member of our team to call you back. "
                   "Is there anything else I can help with?")

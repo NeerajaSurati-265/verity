@@ -18,6 +18,8 @@ from scripts.db_reset import apply_schema
 from verity.db import connect, connect_agent, conninfo, load_dotenv
 
 TEST_PEPPER = "t" * 64
+# Unit tests never touch the real usage counter or a real provider.
+os.environ["USAGE_DISABLED"] = "1"
 TZ = ZoneInfo("America/New_York")
 # Tuesday 10 March 2026, 2 pm Eastern: inside office hours.
 REF = datetime(2026, 3, 10, 14, 0, tzinfo=TZ)
