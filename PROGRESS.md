@@ -332,3 +332,13 @@ after any change, since the final report predates the STT parsing fix.
 ## Blockers
 
 - Real Twilio test: needs an account + number, public WSS URL, X-Twilio-Signature validation (not built). Not signed up.
+
+### v2 5B (in progress, stopped at usage limit 2026-12-21)
+- [x] 5B-a outbox worker (`verity/outbox.py`: SKIP LOCKED claim, HMAC-signed webhooks `X-Verity-Signature`,
+  idempotency key, backoff, failed after 6 tries), `webhook_inbox` table for the sample receiver, staff role
+  `verity_staff` + `verity/backoffice.py` (board per business, checked status transitions, each move an outbox
+  event). Tests: tests/test_backoffice.py.
+- [ ] 5B-b routes: /sample-receiver/{slug} (verify signature, dedupe by key), /backoffice/{slug} screens with
+  push, "See what the kitchen sees" split view; WEBHOOK_SECRET / WEBHOOK_URL_<SLUG> in .env.example.
+- Background eval run (India + 4 characters, logs in .cache/eval-*.log) was still running; read reports
+  (leaks first), commit them, then `make bench-voice`.

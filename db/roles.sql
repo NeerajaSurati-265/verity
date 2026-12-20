@@ -58,3 +58,23 @@ GRANT UPDATE (status) ON slots TO verity_actions;
 GRANT UPDATE (notes, updated_at) ON repair_tickets TO verity_actions;
 GRANT INSERT ON customers TO verity_actions;
 GRANT SELECT, INSERT ON audit_events TO verity_actions;
+
+-- The outbox worker (verity/outbox.py) runs as verity_actions too: it may move an event's delivery state.
+GRANT UPDATE (status, attempts, next_attempt_at, delivered_at, last_error) ON outbox TO verity_actions;
+
+-- Staff screens (/backoffice): a third role that may only move a record's status (and slot state when an
+-- appointment is rejected or cancelled). Transitions are checked in code (verity/backoffice.py).
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'verity_staff') THEN
+        CREATE ROLE verity_staff NOLOGIN;
+    END IF;
+END
+$$;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM verity_staff;
+GRANT USAGE ON SCHEMA public TO verity_staff;
+GRANT SELECT ON firms, customers, orders, dentists, slots, appointments, room_types, reservations, guest_requests,
+                repair_tickets, handover_tickets, outbox, callbacks, clients, engagements, call_logs TO verity_staff;
+GRANT UPDATE (status, updated_at) ON orders, appointments, guest_requests, repair_tickets TO verity_staff;
+GRANT UPDATE (status) ON handover_tickets, reservations, slots, callbacks TO verity_staff;
+GRANT SELECT, INSERT ON outbox TO verity_staff;

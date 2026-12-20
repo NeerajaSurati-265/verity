@@ -84,7 +84,7 @@ def _load_fixtures(conn: psycopg.Connection) -> dict:
     from verity.security import hash_last4
 
     conn.execute(
-        "TRUNCATE audit_events, call_logs, callbacks, deadlines, faq_entries, document_requests,"
+        "TRUNCATE webhook_inbox, audit_events, call_logs, callbacks, deadlines, faq_entries, document_requests,"
         " engagements, clients, staff, firms RESTART IDENTITY CASCADE"
     )
     hours = {d: ["09:00", "17:00"] for d in ("mon", "tue", "wed", "thu", "fri")} | {"sat": None, "sun": None}

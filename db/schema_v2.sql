@@ -197,3 +197,15 @@ CREATE TABLE outbox (
     UNIQUE (idempotency_key, target)
 );
 CREATE INDEX outbox_due_idx ON outbox (status, next_attempt_at);
+
+-- The local sample receiver (stands in for a business's own system; verity/app.py /sample-receiver).
+-- Deduplicates by idempotency key, so a redelivered event is stored once.
+CREATE TABLE webhook_inbox (
+    id              bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    business        text   NOT NULL,
+    event_type      text   NOT NULL,
+    idempotency_key text   NOT NULL UNIQUE,
+    payload         jsonb  NOT NULL,
+    received_at     timestamptz NOT NULL DEFAULT now(),
+    deliveries      integer NOT NULL DEFAULT 1
+);

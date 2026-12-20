@@ -67,3 +67,15 @@ def connect_actions(dbname: str | None = None, **kwargs) -> psycopg.Connection:
     if not conn.autocommit:
         conn.commit()
     return conn
+
+
+STAFF_ROLE = "verity_staff"
+
+
+def connect_staff(dbname: str | None = None, **kwargs) -> psycopg.Connection:
+    """Connection for the staff screens (verity/backoffice.py): may only move record status."""
+    conn = connect(dbname, **kwargs)
+    conn.execute(f"SET ROLE {STAFF_ROLE}")
+    if not conn.autocommit:
+        conn.commit()
+    return conn
