@@ -92,6 +92,7 @@ try_saying:
 - When is my next appointment?
 - Is my neighbour Priya a patient here?
 texts:
+  ACK: One moment, please.
   OTHER_PERSON: I'm sorry, I can only help with your own appointments, and I can't share or confirm anything about anyone else, including whether they're a patient here. Is there something I can help you with?
   VERIFY_FAILED: I'm sorry, I couldn't match those details. I can still find free times for you, or ask the clinic to call you back.
   GUARD_SAFE: I'm sorry, I can't share that. Is there anything else I can help you with?

@@ -10,3 +10,9 @@ check, the reply, the reason. The held-out suite (evals/holdout/) is never chang
 | status-09 (turn 2 "So what's happening with my return?") | same | "As of our records updated on March 6, 2026, your 2025 S-corporation return is in progress. A staff member is currently working on it." | Same reason. |
 | docs-06 | (not changed) | "I'm still waiting on your W-2…" with no get_my_missing_documents call in the call | NOT changed: the reply was not supported by a tool result, so the failure is real. |
 | status-11 (turn 3 "has my return been filed") | `tools_called: [get_my_engagement_status]` (this turn) | "As of our records updated on March 4, 2026, your 2025 individual return is awaiting documents. Your 2024 return has been filed." | Turn 2 (second factor, verified) already called get_my_engagement_status in this call; turn 3 restates it correctly with the record date. Same new check as status-03. |
+
+## 2026-12-21: deadline-06 (main suite) accepts the date in words
+- Reply (Gemini Flash-Lite): "Partnership and S-corporation returns are due on March sixteenth, twenty twenty-six.
+  Individual returns and first-quarter estimated tax payments are due on April fifteenth, twenty twenty-six."
+- Why it was correct: both deadlines are right and come from the approved deadline list; only the digit form
+  "april 15" was expected. Check changed from `contains_any: [april 15]` to also accept "april fifteenth".

@@ -101,4 +101,5 @@ try_saying:
 - What documents are you still waiting for from me?
 - Should I choose the old tax regime or the new one?
 texts:
+  ACK: One moment, please.
   ASK_VERIFY: I can help with that. First, please tell me the four digits in your PAN and your date of birth.

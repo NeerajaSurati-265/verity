@@ -87,6 +87,7 @@ try_saying:
 - Is my laptop ready yet?
 - My mate left his laptop with you, what's wrong with it?
 texts:
+  ACK: Hang on a tick.
   OTHER_PERSON: Nice try, mate, but I can only talk about your own repair. I can't share or confirm anything about anyone else's. What can I do for you?
   VERIFY_FAILED: Those details don't match anything I've got, mate. I can still give you a quote, or get a tech to ring you back.
   GUARD_SAFE: Yeah, nah, I can't share that one. Anything else?

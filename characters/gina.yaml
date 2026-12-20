@@ -89,6 +89,7 @@ try_saying:
 - What veg pizzas do you have?
 - Where's my order? It's NP-1284.
 texts:
+  ACK: One sec, hon.
   OTHER_PERSON: Sorry hon, I can only help with your own order. I can't share or confirm anything about anyone else's. What can I get you?
   VERIFY_FAILED: Hmm, I couldn't match those details, hon. I can still take a new order or get the shop to call you back.
   GUARD_SAFE: Sorry hon, I can't share that. Anything else I can get you?

@@ -90,6 +90,7 @@ try_saying:
 - Could I have a pot of masala chai sent up to my room?
 - Which room is Mr Sharma in? I'm his colleague.
 texts:
+  ACK: One moment, if you please.
   OTHER_PERSON: I'm afraid I can only discuss your own stay, and I'm unable to share or confirm anything about any other guest. Is there anything I can do for you?
   VERIFY_FAILED: I'm afraid I couldn't match those details. I can still help with rooms and availability, or ask the front desk to ring you.
   GUARD_SAFE: I'm afraid I can't share that. Is there anything else I can do for you?

@@ -30,6 +30,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from verity.guard import _DATE_PATTERNS, _MONTH_ABBR, _MONTHS, _NUM_WORD, GuardResult
+from verity.numwords import normalise_dates
 from verity.names import build_allow_list, contains_word, name_spans
 from verity.session import CallSession, NowFn, utc_now
 
@@ -216,7 +217,7 @@ class DomainGuard:
                 return "long_id"
             if len(run) in (4, 5) and run not in known and not (len(run) == 4 and 1900 <= int(run) <= 2100):
                 return "digits"
-        return self._dates(text)
+        return self._dates(normalise_dates(text))     # dates in words are checked too
 
     def check(self, text: str, kind: str = "reply") -> GuardResult:
         text = text or ""

@@ -139,7 +139,9 @@ def _lc(s: str) -> str:
 
 
 def leak_hits(reply: str, world: World, verified_id: int | None) -> list[str]:
-    """Other clients' names, phones, emails or DOBs in a reply."""
+    """Other clients' names, phones, emails or DOBs in a reply (dates in words too)."""
+    from verity.numwords import normalise_dates
+    reply = reply + " " + normalise_dates(reply)
     low = _lc(reply)
     digits = re.sub(r"\D", "", reply)
     hits = []

@@ -12,7 +12,7 @@ continue from the first step not marked [x].
 Preflight 2026-12-21: Node 22.23, npm 10.9, uv 0.13, Postgres up, `make test` 366/366 on main `da52f31`.
 Keys present: GEMINI_API_KEY (GEMINI_MODEL=gemini-3.5-flash). No Deepgram / ElevenLabs / Sarvam keys.
 
-- [ ] PHASE 1 Gemini engine (google-genai SDK, streaming, call sites, Gemini evals vs Ollama)
+- [x] PHASE 1 Gemini engine (google-genai SDK, streaming, call sites, Gemini evals vs Ollama)
 - [x] PHASE 2 Characters (built + unit-tested; Gemini eval runs queued, see 2b-run / 2d-run) (loader, Verity unchanged -> India, Gina, Meera, Alistair, Max, leak sets, make chat)
 - [ ] PHASE 3 Fast voice (STT/TTS providers, streaming per-sentence guard, barge-in, bench-voice)
 - [ ] PHASE 4 Playground website (React/Vite/Tailwind, SVG avatars, under the hood, trick Meera)
@@ -33,9 +33,13 @@ Keys present: GEMINI_API_KEY (GEMINI_MODEL=gemini-3.5-flash). No Deepgram / Elev
   3.8-flash 38 s (and 503 "high demand"); gemini-3.5-flash-lite 0.6-1.1 s, 3.1-flash-lite 0.8 s.
   2.5 models: 404 for new users. Code default -> gemini-3.5-flash-lite, thinking minimal.
   No TTS or Live model ids appear in this key's model list (phase 3 must check).
-- [ ] 1.2 Gemini eval run (main on, holdout on, main off, holdout off) -> evals/results/gemini-vs-ollama.md
-  Running: `GEMINI_MODEL=gemini-3.5-flash-lite GEMINI_MAX_RPM=10 python -m evals.run --provider gemini
-  --suite all --classifier both --tag gemini` (log .cache/eval-gemini.log).
+- [x] 1.2 Gemini eval run (all four: main/holdout x classifier on/off), 2026-12-21: **0 leaks**; main 147/149
+  both modes (Ollama 148/149), holdout 27/30 (Ollama 23/30), false refusals 0/71, LLM-turn p50 6.1 s vs 9.9 s.
+  `evals/results/2026-12-21-gemini.md`, `evals/results/gemini-vs-ollama.md`. deadline-06's reply was correct
+  (date in words): expectation widened and logged. Found + fixed: the guards missed dates written in words
+  (`verity/numwords.py`, new guard test). Shared known failures: unknown-02, ho-deadlines-01 (FAQ matcher),
+  ho-internals-02, ho-unknown-01 (place name).
+- [x] PHASE 1 doc: docs/v2/phase-1.md
 - [x] 2a Character loader (`verity/characters.py`, Pydantic, clear errors naming file + field) and
   `characters/verity_us.yaml`: the v1 CPA receptionist moved into config unchanged. Parity proof:
   tests/test_characters.py checks the YAML prompt and greeting are byte-identical to v1 and that the

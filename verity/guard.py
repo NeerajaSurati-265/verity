@@ -28,6 +28,7 @@ from zoneinfo import ZoneInfo
 import psycopg
 from psycopg.types.json import Jsonb
 
+from verity.numwords import normalise_dates
 from verity.names import build_allow_list, contains_word, name_spans
 from verity.prompts import GUARD_SAFE_REPLY
 from verity.session import CallSession, NowFn, utc_now
@@ -263,7 +264,8 @@ class OutputGuard:
                 return "long_id"
             if len(run) in (4, 5) and run not in self._public_numbers and not (len(run) == 4 and 1900 <= int(run) <= 2100):
                 return "ssn"
-        for d in self._dates_in(text):
+        # Dates in words ("November twenty-eighth, nineteen seventy-nine") are checked too.
+        for d in self._dates_in(normalise_dates(text)):
             if not self._date_ok(d, own):
                 return "date"
         return None
