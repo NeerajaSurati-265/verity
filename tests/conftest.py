@@ -159,3 +159,19 @@ def new_call(db, clock):
         return s, Tools(conn, s, clock)
 
     return make
+
+
+@pytest.fixture
+def make_agent(db, clock):
+    """A CPA Agent on the fixture firm with a scripted FakeProvider (already opened)."""
+    from verity.agent import Agent
+    from verity.llm import FakeProvider
+    conn, fx = db
+
+    def make(script, phone=UNKNOWN_PHONE, classifier=True, character=None):
+        fake = FakeProvider(script)
+        a = Agent(conn, fx["firm"], phone, fake, clock, classifier=classifier, character=character)
+        a.open()
+        return a, fake
+
+    return make

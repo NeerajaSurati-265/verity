@@ -27,7 +27,8 @@ from zoneinfo import ZoneInfo
 import psycopg
 from psycopg.types.json import Jsonb
 
-from verity import prompts
+from verity import characters, prompts
+from verity.characters import Character
 from verity.classifier import Classification, classify, third_party_names
 from verity.guard import OutputGuard
 from verity.llm import LLMError, LLMProvider, LLMQuotaError, LLMTransientError
@@ -298,7 +299,10 @@ def _firm_facts(conn: psycopg.Connection, firm_id: int) -> str:
 class Agent:
     def __init__(self, conn: psycopg.Connection, firm_id: int, caller_number: str,
                  provider: LLMProvider, now_fn: NowFn = utc_now, classifier: bool = True,
-                 call_id: str | None = None):
+                 call_id: str | None = None, character: Character | None = None):
+        # The persona and wording come from the character config (v2); the
+        # default is the v1 US CPA receptionist, moved into config unchanged.
+        self.character = character or characters.get("verity_us")
         self.conn = conn
         self.provider = provider
         self.now = now_fn
@@ -341,7 +345,7 @@ class Agent:
 
     def _system(self) -> dict:
         today = self.now().astimezone(self.tz)
-        return {"role": "system", "content": SYSTEM_PROMPT.format(
+        return {"role": "system", "content": self.character.system_prompt.format(
             firm=self.firm_name, today=f"{today.strftime('%A')}, {_human_date(today.date())}",
             firm_facts=self.firm_facts, faq=self.faq_text, deadlines=self.deadline_text,
             no_info=prompts.NO_INFO, other_person=prompts.OTHER_PERSON,
@@ -466,7 +470,7 @@ class Agent:
 
     # ------------------------------------------------------------------- API
     def open(self) -> str:
-        reply = prompts.DISCLOSURE.format(firm=self.firm_name)
+        reply = self.character.greeting.format(firm=self.firm_name)
         self.messages.append({"role": "assistant", "content": reply})
         self.transcript.append(("agent", reply))
         self._audit("call_opened", {}, "disclosure_played")

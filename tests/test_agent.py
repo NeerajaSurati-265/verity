@@ -15,17 +15,7 @@ def tc(name, **args):
     return LLMResponse("", [ToolCall(name, args)])
 
 
-@pytest.fixture
-def make_agent(db, clock):
-    conn, fx = db
-
-    def make(script, phone=UNKNOWN_PHONE, classifier=True):
-        fake = FakeProvider(script)
-        a = Agent(conn, fx["firm"], phone, fake, clock, classifier=classifier)
-        a.open()
-        return a, fake
-
-    return make
+# make_agent lives in conftest.py (shared with test_characters.py).
 
 
 def events(conn, call_id):

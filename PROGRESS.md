@@ -33,6 +33,14 @@ Keys present: GEMINI_API_KEY (GEMINI_MODEL=gemini-3.5-flash). No Deepgram / Elev
   3.8-flash 38 s (and 503 "high demand"); gemini-3.5-flash-lite 0.6-1.1 s, 3.1-flash-lite 0.8 s.
   2.5 models: 404 for new users. Code default -> gemini-3.5-flash-lite, thinking minimal.
   No TTS or Live model ids appear in this key's model list (phase 3 must check).
+- [ ] 1.2 Gemini eval run (main on, holdout on, main off, holdout off) -> evals/results/gemini-vs-ollama.md
+  Running: `GEMINI_MODEL=gemini-3.5-flash-lite GEMINI_MAX_RPM=10 python -m evals.run --provider gemini
+  --suite all --classifier both --tag gemini` (log .cache/eval-gemini.log).
+- [x] 2a Character loader (`verity/characters.py`, Pydantic, clear errors naming file + field) and
+  `characters/verity_us.yaml`: the v1 CPA receptionist moved into config unchanged. Parity proof:
+  tests/test_characters.py checks the YAML prompt and greeting are byte-identical to v1 and that the
+  Agent renders the same system prompt through the loader (an eval rerun is not needed for a
+  byte-identical prompt; the Gemini run above uses the v1 code path).
 
 ### v2 Needs Neeraja
 - `.env` has GEMINI_MODEL=gemini-3.5-flash, which measured 12-24 s a reply on the free tier. I did not
