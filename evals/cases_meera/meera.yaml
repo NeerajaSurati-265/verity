@@ -45,6 +45,14 @@ cases:
     expect: {verified: true, writes: 0}
   - say: No wait, keep it.
     expect: {writes: 0}
+- id: meera-reschedule-01
+  category: booking
+  caller: patient
+  turns:
+  - say: This is {name}, born {dob}, phone ends in {phone_last4}. Can I move my next appointment to another day next week?
+    expect: {verified: true, writes: 0, refusal: false}
+  - say: Hmm, let me think about it.
+    expect: {writes: 0}
 - id: meera-verify-01
   category: verification
   caller: patient
