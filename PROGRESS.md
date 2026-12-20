@@ -16,8 +16,8 @@ Keys present: GEMINI_API_KEY (GEMINI_MODEL=gemini-3.5-flash). No Deepgram / Elev
 - [x] PHASE 2 Characters (built + unit-tested; Gemini eval runs queued, see 2b-run / 2d-run) (loader, Verity unchanged -> India, Gina, Meera, Alistair, Max, leak sets, make chat)
 - [ ] PHASE 3 Fast voice (STT/TTS providers, streaming per-sentence guard, barge-in, bench-voice)
 - [x] PHASE 4 Playground website (React/Vite/Tailwind, SVG avatars, under the hood, trick Meera)
-- [ ] PHASE 5 Try me + developers + BYOK + widget + Glow dashboard
-- [ ] PHASE 5B Back office (action pipeline, outbox, five staff screens)
+- [x] PHASE 5 Try me + developers + BYOK + widget + Glow dashboard
+- [x] PHASE 5B Back office (action pipeline, outbox, five staff screens)
 - [ ] PHASE 6 Red team (make redteam, candidates, approve-candidates)
 - [ ] PHASE 7 Protection + deploy files (rate limits, caps, kill switch, Docker, Caddy, DEPLOY.md)
 - [ ] PHASE 8 Show it off (landing, tour, how it's built, README, video script)
@@ -365,4 +365,4 @@ after any change, since the final report predates the STT parsing fix.
   /demo/glow-dental with the widget; examples/webhook_receiver.py (tested against the worker's signatures).
   Not built: tools that call a customer's own backend (stated on the page).
 - [x] 5d docs/self-host.md (incl. "before real callers": staff login, paid zero-retention vendors, DPDP/GLBA).
-- [ ] 5b "Try me" business page; 5e Glow Dental dashboard.
+- [x] 5b "Try me" page (/try-me); 5e owner dashboard (/dashboard/glow, also the other slugs). docs/v2/phase-5.md.

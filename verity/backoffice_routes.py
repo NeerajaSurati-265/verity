@@ -109,3 +109,22 @@ def sample_inbox(slug: str):
         cur = conn.execute("SELECT event_type, payload, received_at, deliveries FROM webhook_inbox"
                            " WHERE business = %s ORDER BY id DESC LIMIT 30", (slug,))
         return [{"event": e, "data": p, "received_at": r.isoformat(), "deliveries": d} for e, p, r, d in cur]
+
+
+def _clock_for_slug(slug: str):
+    from verity import characters
+    from verity.runtime import clock_for
+    for ch in characters.load_all().values():
+        if (ch.business.slug or ("maple" if ch.id == "verity" else None)) == slug:
+            return clock_for(ch)
+    raise HTTPException(404, "unknown business")
+
+
+@router.get("/api/dashboard/{slug}")
+def dashboard(slug: str):
+    """Owner dashboard: this week's counts (no transcripts, no caller numbers)."""
+    from verity.business_dashboard import metrics
+    _check(slug)
+    now = _clock_for_slug(slug)()
+    with connect_staff(autocommit=True) as conn:
+        return metrics(conn, slug, now)

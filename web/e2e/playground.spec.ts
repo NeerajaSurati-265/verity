@@ -59,3 +59,14 @@ test("developer guide and the widget on the fictional clinic site", async ({ pag
   await expect(frame.getByTestId("intro")).toBeVisible();
   await page.screenshot({ path: "../docs/v2/screenshots/widget-glow-dental.png" });
 });
+
+test("try me page and the Glow Dental owner dashboard", async ({ page }) => {
+  await page.goto("/try-me");
+  await expect(page.getByText("Not for sale").first()).toBeVisible();
+  await expect(page.getByText(/DPDP Act 2023/)).toBeVisible();
+  await page.screenshot({ path: "../docs/v2/screenshots/try-me.png", fullPage: true });
+  await page.goto("/dashboard/glow");
+  await expect(page.getByTestId("dashboard")).toContainText("Calls answered");
+  await expect(page.getByText(/Diary for/)).toBeVisible();
+  await page.screenshot({ path: "../docs/v2/screenshots/dashboard-glow.png", fullPage: true });
+});

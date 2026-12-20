@@ -130,3 +130,22 @@ def test_character_file_rejects_bad_origins_and_widget_ids():
         Character.model_validate(base | {"allowed_origins": ["*"]})
     with pytest.raises(ValidationError):
         Character.model_validate(base | {"widget_id": "Glow"})
+
+
+def test_owner_dashboard_counts_a_call(domain_agent, demo, test_db, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import verity.app as app_mod
+    from verity import runtime
+    from verity.seed_domains import REFERENCE_NOW
+    monkeypatch.setenv("POSTGRES_DB", test_db)
+    monkeypatch.setattr(runtime, "clock_for", lambda ch: (lambda: REFERENCE_NOW + timedelta(minutes=5)))
+    p = demo["glow"][0]
+    a, _ = domain_agent("meera", [], phone=p["phone"])
+    a.respond("Is Rohan Mehta a patient here?")
+    a.close()
+    d = TestClient(app_mod.app).get("/api/dashboard/glow").json()
+    assert d["fictional"] and d["calls"] == 1 and d["refusals"] == 1
+    assert d["recent_calls"][0]["number"].startswith("••") and len(d["recent_calls"][0]["number"]) == 4
+    assert d["diary_day"] == "2026-07-11" and {"dentist", "booked", "free"} <= set(d["diary"][0])
+    assert p["phone"] not in str(d)

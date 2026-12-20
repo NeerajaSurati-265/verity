@@ -78,3 +78,5 @@ GRANT SELECT ON firms, customers, orders, dentists, slots, appointments, room_ty
 GRANT UPDATE (status, updated_at) ON orders, appointments, guest_requests, repair_tickets TO verity_staff;
 GRANT UPDATE (status) ON handover_tickets, reservations, slots, callbacks TO verity_staff;
 GRANT SELECT, INSERT ON outbox TO verity_staff;
+-- Owner dashboard (verity/business_dashboard.py) counts audit events; it never reads tool arguments.
+GRANT SELECT (call_id, event_type, created_at) ON audit_events TO verity_staff;

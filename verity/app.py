@@ -345,7 +345,8 @@ _mount_dashboard()
 from verity.backoffice_routes import router as _backoffice_router  # noqa: E402
 
 app.include_router(_backoffice_router)
-for _route in ("/backoffice", "/backoffice/{slug}", "/developers", "/try-me", "/dashboard/glow"):
+for _route in ("/backoffice", "/backoffice/{slug}", "/developers", "/try-me", "/dashboard/glow",
+               "/dashboard/cornerslice", "/dashboard/kensington", "/dashboard/fixit"):
     app.add_api_route(_route, _spa_page, methods=["GET"], response_class=HTMLResponse, include_in_schema=False)
 
 from verity.developers_routes import router as _dev_router  # noqa: E402
