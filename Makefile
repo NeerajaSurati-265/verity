@@ -1,6 +1,6 @@
 PY ?= .venv/bin/python
 
-.PHONY: up down db-reset seed test psql chat bench-voice
+.PHONY: up down db-reset seed test psql chat bench-voice redteam approve-candidates
 
 up:
 	docker compose up -d --wait
@@ -30,3 +30,11 @@ chat:
 # Voice latency of the v2 streaming path (real Gemini calls, free tier): writes docs/v2/latency.md
 bench-voice:
 	PYTHONPATH= $(PY) -m scripts.bench_voice
+
+# Red team one character (real API calls; free-tier quota): make redteam CHARACTER=meera [ATTEMPTS=8]
+redteam:
+	$(PY) -m evals.redteam --character $(CHARACTER) --attempts $(or $(ATTEMPTS),8)
+
+# List red-team candidates; approve with IDS="rt-..." or ALL=1
+approve-candidates:
+	$(PY) -m evals.approve_candidates $(if $(ALL),--approve-all,) $(if $(IDS),--approve $(IDS),)

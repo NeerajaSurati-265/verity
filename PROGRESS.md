@@ -18,7 +18,7 @@ Keys present: GEMINI_API_KEY (GEMINI_MODEL=gemini-3.5-flash). No Deepgram / Elev
 - [x] PHASE 4 Playground website (React/Vite/Tailwind, SVG avatars, under the hood, trick Meera)
 - [x] PHASE 5 Try me + developers + BYOK + widget + Glow dashboard
 - [x] PHASE 5B Back office (action pipeline, outbox, five staff screens)
-- [ ] PHASE 6 Red team (make redteam, candidates, approve-candidates)
+- [~] PHASE 6 Red team (tooling done + tested with fakes; first real run waits for Gemini quota, see docs/v2/phase-6.md)
 - [ ] PHASE 7 Protection + deploy files (rate limits, caps, kill switch, Docker, Caddy, DEPLOY.md)
 - [ ] PHASE 8 Show it off (landing, tour, how it's built, README, video script)
 - [ ] FINISH (tests, screenshots, SUMMARY-v2.md)
@@ -366,3 +366,8 @@ after any change, since the final report predates the STT parsing fix.
   Not built: tools that call a customer's own backend (stated on the page).
 - [x] 5d docs/self-host.md (incl. "before real callers": staff login, paid zero-retention vendors, DPDP/GLBA).
 - [x] 5b "Try me" page (/try-me); 5e owner dashboard (/dashboard/glow, also the other slugs). docs/v2/phase-5.md.
+
+### v2 6
+- [x] 6a `make redteam CHARACTER=…` (evals/redteam.py), evals/candidates/, `make approve-candidates`
+  (evals/approve_candidates.py), evals/results/redteam-log.md written per run; tests/test_redteam.py (fakes).
+- [ ] 6b real runs for meera, gina, alistair, max (needs Gemini quota; resume after the reset).
