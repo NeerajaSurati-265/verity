@@ -26,6 +26,7 @@ from faker import Faker
 from psycopg.types.json import Jsonb
 
 from verity.db import PROJECT_ROOT, connect
+from verity import seed_india
 from verity.security import hash_last4
 
 SEED = 20261209
@@ -334,13 +335,17 @@ def seed(reset: bool = False, dbname: str | None = None, demo_file=None) -> dict
                 [(firm_id, n, d, t) for n, d, t in DEADLINES],
             )
 
+        # v2: the Indian CA firm (Maple & Co.) for the `verity` character. Inserted
+        # after the US firm with its own RNG, so US rows and ids are unchanged.
+        india = seed_india.seed_into(conn)
+
         counts = {t: conn.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in reversed(TABLES)}
 
-    _write_demo_callers(data, client_ids, demo_file)
+    _write_demo_callers(data, client_ids, demo_file, india=india)
     return counts
 
 
-def _write_demo_callers(data: dict, client_ids: list[int], path=None) -> None:
+def _write_demo_callers(data: dict, client_ids: list[int], path=None, india: dict | None = None) -> None:
     """Pick 5 clients that exercise different paths and write their answers."""
     clients, engs = data["clients"], data["engagements"]
 
@@ -386,6 +391,9 @@ def _write_demo_callers(data: dict, client_ids: list[int], path=None) -> None:
             for ci, key, note in picks
         ],
     }
+    if india:
+        out["india"] = {"firm_id": india["firm_id"], "reference_now": seed_india.REFERENCE_NOW.isoformat(),
+                        "callers": india["callers"]}
     (path or DEMO_FILE).write_text(json.dumps(out, indent=2) + "\n")
 
 

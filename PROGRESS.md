@@ -41,6 +41,12 @@ Keys present: GEMINI_API_KEY (GEMINI_MODEL=gemini-3.5-flash). No Deepgram / Elev
   tests/test_characters.py checks the YAML prompt and greeting are byte-identical to v1 and that the
   Agent renders the same system prompt through the loader (an eval rerun is not needed for a
   byte-identical prompt; the Gemini run above uses the v1 code path).
+- [x] 2b India Verity (engine + data): `characters/verity.yaml` (Maple & Co. Chartered Accountants, Pune,
+  Indian English, PAN digits + DOB), `verity/seed_india.py` (80 clients, AY 2026-27 ITR/GST, India
+  deadlines, reference now 10 July 2026 IST; US rows unchanged, checked by hash), day-first dates,
+  rupee/PAN/GSTIN/+91 guard rules, India advice + family patterns, India words in the name list,
+  tests/test_india.py with an India fixture firm.
+- [ ] 2b-evals India eval cases (`evals/cases_india/`) + runner `--character verity`
 
 ### v2 Needs Neeraja
 - `.env` has GEMINI_MODEL=gemini-3.5-flash, which measured 12-24 s a reply on the free tier. I did not

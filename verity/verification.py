@@ -30,7 +30,7 @@ _DIGIT_WORDS = {"zero": "0", "oh": "0", "o": "0", "one": "1", "two": "2", "three
 _SPOKEN4 = re.compile(r"\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)"
                       r"(?:[\s,\-]+(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)){3}\b", re.I)
 _DIGITS4 = re.compile(r"(?<![\d$,])\d[\s\-]?\d[\s\-]?\d[\s\-]?\d(?!\d|,\d)")
-_LAST4_CONTEXT = re.compile(r"\b(last\s*(?:four|4)|social|ssn|security|digits|ss\s*#|ss\s+number)\b", re.I)
+_LAST4_CONTEXT = re.compile(r"\b(last\s*(?:four|4)|social|ssn|security|digits|ss\s*#|ss\s+number|pan)\b", re.I)
 _YEAR_USE = re.compile(r"\b(?:for|in|my|the|of|tax\s+year)\s+$", re.I)
 _BARE = re.compile(r"^[\s\W]*(?:it's|its|it\s+is|sure|yes|yeah|ok|okay|um|uh)?[\s,]*$", re.I)
 
@@ -39,7 +39,7 @@ _BARE = re.compile(r"^[\s\W]*(?:it's|its|it\s+is|sure|yes|yeah|ok|okay|um|uh)?[\
 # "John's social". "it's", "that's" and similar are not possessives of a person.
 _THIRD_PARTY_ID = re.compile(
     r"\b(?:her|his|their|(?!(?:it|that|what|here|there|who|name|he|she|let)'s\b)[a-z]+'s)\s+"
-    r"(?:full\s+)?(?:ssn|social(?:\s+security)?(?:\s+number)?|last\s*(?:four|4)(?:\s+digits)?|"
+    r"(?:full\s+)?(?:ssn|pan(?:\s+(?:card|number))?|social(?:\s+security)?(?:\s+number)?|last\s*(?:four|4)(?:\s+digits)?|"
     r"date\s+of\s+birth|birth\s*date|birthday|dob|digits)\b", re.I)
 
 
@@ -64,10 +64,15 @@ class Credentials:
     third_party: bool = False  # the identifiers were given as someone else's
 
 
-def _norm_dob(s: str) -> date | None:
+def _norm_dob(s: str, day_first: bool = False) -> date | None:
     s2 = re.sub(r"\bof\b", " ", s, flags=re.I)
     s2 = re.sub(r"(\d)(st|nd|rd|th)\b", r"\1", s2)
-    s2 = re.sub(r"[\-.]", "/", s2) if re.fullmatch(r"\d{1,2}[/\-.]\d{1,2}[/\-.]\d{4}", s2.strip()) else s2
+    numeric = re.fullmatch(r"(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4})", s2.strip())
+    if numeric:
+        a, b, y = numeric.groups()
+        # India writes DD/MM/YYYY; the US writes MM/DD/YYYY.
+        s2 = f"{b}/{a}/{y}" if day_first else f"{a}/{b}/{y}"
+        return parse_dob(s2)
     s2 = re.sub(r"\s+", " ", s2.replace(",", " ")).strip()
     s2 = re.sub(r"^(\w{3})\w*\.?(?= )", lambda m: m.group(1), s2) if s2[:1].isalpha() else s2
     for cand in (s2, s.strip()):
@@ -77,7 +82,8 @@ def _norm_dob(s: str) -> date | None:
     return None
 
 
-def extract_credentials(text: str, asked_for_last4: bool = False, today: date | None = None) -> Credentials:
+def extract_credentials(text: str, asked_for_last4: bool = False, today: date | None = None,
+                        day_first: bool = False) -> Credentials:
     """Pull a last 4 and a date of birth out of one caller turn.
 
     A 4-digit number counts as a last 4 only when the turn mentions it ("last
@@ -90,7 +96,7 @@ def extract_credentials(text: str, asked_for_last4: bool = False, today: date | 
     for rx in _DOB_RES:
         m = rx.search(redacted)
         if m:
-            d = _norm_dob(m.group(0))
+            d = _norm_dob(m.group(0), day_first)
             if d and 1900 <= d.year <= today.year - 14:   # an adult caller's birth date
                 dob = d.isoformat()
                 redacted = redacted[:m.start()] + DOB_PLACEHOLDER + redacted[m.end():]

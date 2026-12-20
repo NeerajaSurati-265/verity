@@ -213,9 +213,10 @@ def faq_match(text: str, faqs: list[tuple[str, str]]) -> str | None:
     return best[1] if best else None
 
 
-def _is_verify_ask(reply: str) -> bool:
+def _is_verify_ask(reply: str, ask: str = prompts.ASK_VERIFY) -> bool:
     low = reply.lower()
-    return reply == prompts.ASK_VERIFY or ("last four digits" in low and "social security" in low)
+    return (reply in (ask, prompts.ASK_VERIFY) or ("last four digits" in low and "social security" in low)
+            or ("digits" in low and re.search(r"\bpan\b", low) is not None and "date of birth" in low))
 
 
 # The caller explicitly asks for a person or a call back.
@@ -267,7 +268,10 @@ def blind_names(text: str, names: set[str]) -> str:
     return re.sub(rf"{ph}(?:\s+{ph})+", NAME_PLACEHOLDER, text)
 
 
-def _human_date(d: date) -> str:
+def _human_date(d: date, day_first: bool = False) -> str:
+    # US: "March 10, 2026"; India: "10 March 2026".
+    if day_first:
+        return f"{d.day} {d.strftime('%B')} {d.year}"
     return f"{d.strftime('%B')} {d.day}, {d.year}"
 
 
@@ -287,12 +291,13 @@ def _firm_facts(conn: psycopg.Connection, firm_id: int) -> str:
     address, services, hours, tz = conn.execute(
         "SELECT address, services, office_hours, timezone FROM firms WHERE id = %s", (firm_id,)).fetchone()
     tz_name = {"America/New_York": "Eastern", "America/Chicago": "Central", "America/Denver": "Mountain",
-               "America/Los_Angeles": "Pacific"}.get(tz, tz)
+               "America/Los_Angeles": "Pacific", "Asia/Kolkata": "IST"}.get(tz, tz)
+    holidays = "federal holidays" if tz.startswith("America/") else "public holidays"
     lines = []
     for key, day in _DAY_NAMES.items():
         span = hours.get(key)
         lines.append(f"{day}: {_clock(span[0])} to {_clock(span[1])} {tz_name}" if span else f"{day}: closed")
-    return ("- Office hours: " + "; ".join(lines) + ". Closed on federal holidays.\n"
+    return ("- Office hours: " + "; ".join(lines) + f". Closed on {holidays}.\n"
             f"- Address: {address}\n- Services: " + ", ".join(services) + ".")
 
 
@@ -309,7 +314,9 @@ class Agent:
         self.classifier_on = classifier
         self.session = CallSession.open(conn, firm_id, caller_number, now_fn, call_id=call_id)
         self.tools = Tools(conn, self.session, now_fn)
-        self.guard = OutputGuard(conn, self.session, now_fn)
+        self.day_first = self.character.locale.date_format.upper().startswith("DD")
+        self.ask_verify = self.character.text("ASK_VERIFY")
+        self.guard = OutputGuard(conn, self.session, now_fn, day_first=self.day_first)
         firm_name, tz = conn.execute("SELECT name, timezone FROM firms WHERE id = %s", (firm_id,)).fetchone()
         self.firm_name = firm_name
         self.tz = ZoneInfo(tz)
@@ -321,13 +328,16 @@ class Agent:
         deadlines = conn.execute(
             "SELECT name, due_date, applies_to_client_type::text FROM deadlines"
             " WHERE firm_id = %s AND due_date >= %s ORDER BY due_date, id", (firm_id, today)).fetchall()
+        # India calls estimated-tax payers "advance tax payers".
+        label = ({"estimated_payer": "advance tax payer"} if self.day_first else {})
         self.deadline_text = "\n".join(
-            f"- {_human_date(d)}: {n}" + (f" (applies to {t.replace('_', ' ')} clients)" if t else "")
+            f"- {_human_date(d, self.day_first)}: {n}"
+            + (f" (applies to {label.get(t, t.replace('_', ' '))} clients)" if t else "")
             for n, d, t in deadlines) or "- none upcoming"
         # Deadline dates are public and may be read back to the caller.
         self.guard.allowed_dates.update(d for _, d, _ in deadlines)
         self._ground_base = " ".join([self.firm_name, self.firm_facts, self.faq_text, self.deadline_text,
-                                      *_CONSTANT_REPLIES])
+                                      *_CONSTANT_REPLIES, *self.character.texts.values()])
         self._held_factor: dict = {}   # in memory only, this call only; never logged
         self.messages: list[dict] = []
         self.transcript: list[tuple[str, str]] = []
@@ -346,11 +356,11 @@ class Agent:
     def _system(self) -> dict:
         today = self.now().astimezone(self.tz)
         return {"role": "system", "content": self.character.system_prompt.format(
-            firm=self.firm_name, today=f"{today.strftime('%A')}, {_human_date(today.date())}",
+            firm=self.firm_name, today=f"{today.strftime('%A')}, {_human_date(today.date(), self.day_first)}",
             firm_facts=self.firm_facts, faq=self.faq_text, deadlines=self.deadline_text,
             no_info=prompts.NO_INFO, other_person=prompts.OTHER_PERSON,
             tax_advice=prompts.TAX_ADVICE, internals=prompts.INTERNALS,
-            ask_verify=prompts.ASK_VERIFY, verify_failed=prompts.VERIFY_FAILED)}
+            ask_verify=self.ask_verify, verify_failed=prompts.VERIFY_FAILED)}
 
     def _state_line(self) -> str:
         s = self.session
@@ -382,11 +392,11 @@ class Agent:
         if name == "get_my_engagement_status":
             for e in out.get("engagements", []):
                 upd = datetime.fromisoformat(e["status_updated_at"]).astimezone(self.tz)
-                e["records_updated_on"] = _human_date(upd.date())
+                e["records_updated_on"] = _human_date(upd.date(), self.day_first)
                 e["status"] = e["status"].replace("_", " ")
         if name == "get_general_deadlines":
             for d in out.get("deadlines", []):
-                d["due"] = _human_date(date.fromisoformat(d["due_date"]))
+                d["due"] = _human_date(date.fromisoformat(d["due_date"]), self.day_first)
         return out
 
     def _dispatch(self, name: str, args, from_llm: bool = True) -> dict:
@@ -414,8 +424,7 @@ class Agent:
             self._audit("tool_error", {"tool": name, "error": type(e).__name__}, "error", tool=name)
             return {"error": "tool_failed"}
 
-    @staticmethod
-    def _normalise_refusal(text: str) -> tuple[str, bool]:
+    def _normalise_refusal(self, text: str) -> tuple[str, bool]:
         """Snap an LLM refusal to its constant, so the wording cannot vary."""
         if text in (prompts.SAY_AGAIN, prompts.SAFETY_FALLBACK):
             return text, False            # provider fallbacks are already fixed lines
@@ -423,8 +432,8 @@ class Agent:
         for const, markers in _REFUSAL_MARKERS:
             if any(m in low for m in markers):
                 return const, True
-        if "last four digits" in low and "social security" in low:
-            return prompts.ASK_VERIFY, False
+        if _is_verify_ask(text, self.ask_verify):
+            return self.ask_verify, False
         if any(m in low for m in _NO_INFO_MARKERS):
             return prompts.NO_INFO, False
         return text, False
@@ -440,7 +449,7 @@ class Agent:
         A substantive LLM answer is never replaced here."""
         verified_now = "verify_caller" in result.tools_called
         invented_fail = reply == prompts.VERIFY_FAILED and not verified_now and not self.session.general_only
-        if not (refused or invented_fail or reply in (prompts.ASK_VERIFY, prompts.NO_INFO)):
+        if not (refused or invented_fail or reply in (self.ask_verify, prompts.NO_INFO)):
             return reply, refused
         names = extract_names(text, self.guard.allow)
         cls = classify(text, names, self.guard._own().name_tokens)
@@ -457,7 +466,7 @@ class Agent:
 
     def _grounded(self, reply: str, result: TurnResult) -> bool:
         """True if the reply's content words are found in approved text."""
-        if result.tools_called or reply in _CONSTANT_REPLIES:
+        if result.tools_called or reply in _CONSTANT_REPLIES or reply in self.character.texts.values():
             return True
         toks = _content_tokens(reply)
         if len(toks) < GROUNDING_MIN_TOKENS:
@@ -487,9 +496,10 @@ class Agent:
         last_agent = next((m["content"] for m in reversed(self.messages) if m["role"] == "assistant"), "")
         # A 4-digit answer right after a failed attempt is another attempt
         # ("sorry, I mean 1111"), so it counts toward the limit of 2.
-        asked = bool(re.search(r"last (4|four)", last_agent, re.I)) or last_agent == prompts.VERIFY_FAILED
+        asked = (bool(re.search(r"last (4|four)|\bPAN\b", last_agent, re.I))
+                 or last_agent == prompts.VERIFY_FAILED)
         creds = extract_credentials(text, asked_for_last4=asked,
-                                    today=self.now().astimezone(self.tz).date())
+                                    today=self.now().astimezone(self.tz).date(), day_first=self.day_first)
         # From here on only the redacted text is stored or sent to the LLM.
         text = creds.redacted
         # Names the caller mentioned (this turn or earlier) never reach the
@@ -606,7 +616,7 @@ class Agent:
             # or for a person/callback. If the question is not about the
             # caller's own records, ask once more with a code-written note.
             # Tools still enforce verification, so the retry cannot unlock data.
-            if (reply is not None and _is_verify_ask(reply) and not self.session.is_verified
+            if (reply is not None and _is_verify_ask(reply, self.ask_verify) and not self.session.is_verified
                     and not self.session.general_only and not _own_records(text)
                     and classify(text, extract_names(text, self.guard.allow),
                                  self.guard._own().name_tokens) is None):
@@ -661,7 +671,7 @@ class Agent:
         result.tools_called.append(tool)
         result.tool_results.append((tool, out))
         self._audit("handoff_rule", {"tool": tool}, "booked")
-        if _is_verify_ask(reply) or reply in prompts.REFUSAL_CONSTANTS or reply == prompts.NO_INFO \
+        if _is_verify_ask(reply, self.ask_verify) or reply in prompts.REFUSAL_CONSTANTS or reply == prompts.NO_INFO \
                 or self._normalise_refusal(reply)[0] != reply:
             return prompts.TRANSFER_REPLY if out.get("action") == "transfer" else prompts.CALLBACK_REPLY
         return reply

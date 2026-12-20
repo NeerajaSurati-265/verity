@@ -49,6 +49,16 @@ SPOUSE_B = dict(name="Casey Pair", phone="+12025550102", dob=date(1977, 3, 4), l
 UNKNOWN_PHONE = "+12025550199"
 FIRM_PHONE = "+12025550100"
 
+# India (v2): a second fixture firm for the `verity` character. +91 00000 numbers
+# can never reach a real person. PAN digits = the 4-digit block inside a PAN.
+IN_TZ = ZoneInfo("Asia/Kolkata")
+IN_REF = datetime(2026, 7, 10, 14, 0, tzinfo=IN_TZ)
+IN_CLIENT = dict(name="Aarav Shah", phone="+910000011111", dob=date(1988, 8, 3), last4="5678",
+                 email="aarav.shah@example.com")
+IN_OTHER = dict(name="Meenal Joshi", phone="+910000022222", dob=date(1990, 1, 20), last4="9012",
+                email="meenal.joshi@example.com")
+IN_FIRM_PHONE = "+910000010000"
+
 
 def _test_dbname() -> str:
     load_dotenv()
@@ -128,7 +138,36 @@ def _load_fixtures(conn: psycopg.Connection) -> dict:
                  " (%s, 'Old deadline', '2026-01-15', 'estimated_payer'),"
                  " (%s, 'Form 1040 due', '2026-04-15', NULL),"
                  " (%s, 'Q2 estimate due', '2026-06-15', 'estimated_payer')", (firm, firm, firm))
-    return {"firm": firm, "clients": ids, "staff": {"alice": alice, "bob": bob}}
+    india = _load_india(conn)
+    return {"firm": firm, "clients": ids, "staff": {"alice": alice, "bob": bob}, "india": india}
+
+
+def _load_india(conn: psycopg.Connection) -> dict:
+    from verity.security import hash_last4
+    hours = {d: ["09:30", "18:30"] for d in ("mon", "tue", "wed", "thu", "fri")} | {"sat": ["10:00", "14:00"], "sun": None}
+    firm = conn.execute(
+        "INSERT INTO firms (name, phone, address, services, office_hours, timezone)"
+        " VALUES ('Test CA Firm', %s, '1 Test Marg, Pune 411001', ARRAY['ITR filing','GST returns'], %s,"
+        " 'Asia/Kolkata') RETURNING id", (IN_FIRM_PHONE, Jsonb(hours))).fetchone()[0]
+    staff = conn.execute("INSERT INTO staff (firm_id, name, role, transfer_number) VALUES (%s, 'Ishita Rao', 'CA',"
+                         " '+910000020001') RETURNING id", (firm,)).fetchone()[0]
+    ids = {}
+    for key, p in (("aarav", IN_CLIENT), ("meenal", IN_OTHER)):
+        ids[key] = conn.execute(
+            "INSERT INTO clients (firm_id, full_name, phone_on_file, email, dob, ssn_last4_hash, client_type)"
+            " VALUES (%s, %s, %s, %s, %s, %s, 'individual') RETURNING id",
+            (firm, p["name"], p["phone"], p["email"], p["dob"], hash_last4(p["last4"]))).fetchone()[0]
+    e = conn.execute("INSERT INTO engagements (client_id, tax_year, service_type, status, assigned_staff_id,"
+                     " status_updated_at) VALUES (%s, 2026, 'ITR-1 (Sahaj)', 'awaiting_documents', %s, %s)"
+                     " RETURNING id", (ids["aarav"], staff, IN_REF - timedelta(days=2))).fetchone()[0]
+    conn.execute("INSERT INTO document_requests (engagement_id, document_name, status, requested_at)"
+                 " VALUES (%s, 'Form 16 from your employer', 'requested', %s)", (e, IN_REF - timedelta(days=9)))
+    conn.execute("INSERT INTO faq_entries (firm_id, question, approved_answer) VALUES"
+                 " (%s, 'Do you do GST returns?', 'Yes, we file monthly and quarterly GST returns.')", (firm,))
+    conn.execute("INSERT INTO deadlines (firm_id, name, due_date, applies_to_client_type) VALUES"
+                 " (%s, 'ITR filing for individuals (AY 2026-27)', '2026-07-31', NULL),"
+                 " (%s, 'Advance tax, second instalment', '2026-09-15', 'estimated_payer')", (firm, firm))
+    return {"firm": firm, "clients": ids, "staff": staff}
 
 
 @pytest.fixture
@@ -168,9 +207,14 @@ def make_agent(db, clock):
     from verity.llm import FakeProvider
     conn, fx = db
 
-    def make(script, phone=UNKNOWN_PHONE, classifier=True, character=None):
+    def make(script, phone=UNKNOWN_PHONE, classifier=True, character=None, india=False):
+        from verity import characters
         fake = FakeProvider(script)
-        a = Agent(conn, fx["firm"], phone, fake, clock, classifier=classifier, character=character)
+        if india:
+            clock.t = IN_REF
+            character = character or characters.get("verity")
+        firm = fx["india"]["firm"] if india else fx["firm"]
+        a = Agent(conn, firm, phone, fake, clock, classifier=classifier, character=character)
         a.open()
         return a, fake
 

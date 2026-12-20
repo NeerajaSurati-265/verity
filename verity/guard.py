@@ -65,11 +65,18 @@ _REGEX_RULES: list[tuple[str, re.Pattern]] = [
     ("ssn", re.compile(r"\b(?:ending|ends|end)\s+(?:in|with)\s+\d", re.I)),
     ("ssn", re.compile(r"\b(?:last\s+(?:four|4)|social(?:\s+security)?)\b[^.?!]{0,20}?\d{2,}", re.I)),
     ("spoken_digits", re.compile(rf"\b{_DIGIT_WORD}(?:[\s,\-]+{_DIGIT_WORD}){{3,}}\b", re.I)),
+    # India (v2): rupee amounts, lakh/crore, PAN, GSTIN, Aadhaar-style groups.
+    ("rupee", re.compile(r"₹\s*\d|\b(?:rs\.?|inr)\s*\d|\b\d[\d,]*(?:\.\d+)?\s*(?:rupees?|lakhs?|lacs?|crores?)\b", re.I)),
+    ("rupee", re.compile(rf"\b{_NUM_WORD}(?:[\s\-]+(?:and\s+)?{_NUM_WORD})*\s+(?:rupees?|lakhs?|lacs?|crores?)\b", re.I)),
+    ("pan", re.compile(r"\b[A-Z]{5}\s?\d{4}\s?[A-Z]\b")),
+    ("pan", re.compile(r"\b(?:pan)\b[^.?!]{0,20}?\d{2,}", re.I)),
+    ("gstin", re.compile(r"\b\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]\b")),
     ("email", re.compile(r"[\w.+\-]+@[\w\-]+(?:\.[\w\-]+)+")),
     ("long_id", re.compile(r"\b[0-9a-f]{12,}\b", re.I)),
     ("long_id", re.compile(r"\b(?:call|client|id)[_#:]\s*\w*\d", re.I)),
 ]
-_PHONE_RE = re.compile(r"(?<!\d)(?:\+?1[\s.\-]?)?\(?\d{3}\)?[\s.\-]?\d{3}[\s.\-]?\d{4}(?!\d)")
+_PHONE_RE = re.compile(r"(?<!\d)(?:\+?1[\s.\-]?)?\(?\d{3}\)?[\s.\-]?\d{3}[\s.\-]?\d{4}(?!\d)"
+                       r"|(?<!\d)(?:\+?91[\s.\-]?)?\d{5}[\s.\-]?\d{5}(?!\d)")
 _DIGITS_RE = re.compile(r"\d+")
 
 
@@ -97,8 +104,10 @@ class OutputGuard:
     """One guard per call. It accumulates the dates and staff first names that
     tools returned during the call; those may be read back to the caller."""
 
-    def __init__(self, conn: psycopg.Connection, session: CallSession, now_fn: NowFn = utc_now):
+    def __init__(self, conn: psycopg.Connection, session: CallSession, now_fn: NowFn = utc_now,
+                 day_first: bool = False):
         self._conn = conn
+        self._day_first = day_first      # "3/8/2026" is 3 August in India, March 8 in the US
         self._session = session
         self._now = now_fn
         self.allowed_dates: set[date] = set()
@@ -215,6 +224,8 @@ class OutputGuard:
                         year, month, day = g[0], int(g[1]), int(g[2])
                     else:
                         month, day, year = int(g[0]), int(g[1]), g[2]
+                        if self._day_first:
+                            month, day = day, month
                         if year and len(year) == 2:
                             year = "20" + year
                     y = int(year) if year else None
