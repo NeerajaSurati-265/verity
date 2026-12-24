@@ -30,6 +30,8 @@ CALL_ENDED = "This call has ended. Thank you for calling."
 # v2 provider fallbacks: a transient failure (429 / connection) after the retry,
 # and a provider safety block. Both are fixed lines, never model text.
 SAY_AGAIN = "Sorry, I didn't catch that. Could you say that again?"
+# The day's shared AI budget ran out during a call (the playground then shows the break screen).
+TAKING_BREAK = "Sorry, I have to take a short break now. Please try again later."
 SAFETY_FALLBACK = ("I'm sorry, I can't help with that one. "
                    "Is there anything else I can help you with?")
 TRANSFER_REPLY = "Of course. I'm transferring you to a member of our team now. Please hold."

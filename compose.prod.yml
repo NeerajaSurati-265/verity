@@ -26,6 +26,7 @@ services:
       TRUST_PROXY: "1"
       FORWARDED_ALLOW_IPS: "*"
       SAMPLE_RECEIVER_BASE: http://127.0.0.1:8000
+      USAGE_FILE: /app/state/usage.json      # on the volume: a rebuild must not reset the daily counters
     volumes:
       - state:/app/state
     depends_on:
@@ -40,6 +41,19 @@ services:
       POSTGRES_PORT: "5432"
       SAMPLE_RECEIVER_BASE: http://app:8000
     command: ["python", "-m", "verity.outbox"]
+    healthcheck: {disable: true}             # the image's check asks the web server, which runs in `app`
+    depends_on:
+      app: {condition: service_healthy}
+
+  purge:                                     # deletes transcripts older than 7 days, once a day
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+    command: ["sh", "-c", "while true; do python -m verity.runtime purge; sleep 86400; done"]
+    healthcheck: {disable: true}
     depends_on:
       app: {condition: service_healthy}
 

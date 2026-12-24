@@ -22,7 +22,7 @@ import time
 from datetime import datetime
 
 from scripts.voice_latency import machine_spec, pct, word_accuracy
-from verity import characters
+from verity import characters, usage
 from verity.db import PROJECT_ROOT, connect_agent, load_dotenv
 from verity.llm import default_provider
 from verity.runtime import make_agent
@@ -50,6 +50,7 @@ def main(argv=None) -> int:
     ap.add_argument("--combos", default="local/local,local/gemini,gemini/local")
     args = ap.parse_args(argv)
     load_dotenv()
+    usage.no_local_caps()
     caller_voice = local_tts("en_US-lessac-medium")
     provider = default_provider()
     rows, per_combo = [], {}

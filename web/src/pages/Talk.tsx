@@ -62,7 +62,8 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
       caption: (who, text) => setLines((ls) => [...ls, { who, text }]),
       level: setLevel,
       error: () => setPhase((p) => (p === "break" ? p : "ended")),
-      pause: (reason) => { setPauseReason(reason); setPhase(reason === "time_limit" ? "ended" : "break"); },
+      pause: (reason) => { setPauseReason(reason); setPhase(reason === "time_limit" ? "ended" : "break");
+        setTimeout(() => cl.hangup(), 5000); },      // let the last line play, then close a call cut off by the quota
       slowDown: () => { setSlow(true); setTimeout(() => setSlow(false), 4000); },
       done: (d) => {
         if (d.under_the_hood) {
@@ -231,10 +232,11 @@ function demoValue(d: DemoCaller, f: string): string {
 const BREAK_TEXT: Record<string, string> = {
   disabled: "The demo is switched off for now.",
   daily_cap: "today's free AI budget is used up. It resets tomorrow.",
+  own_key_quota: "your own Gemini key has used up its free requests for today. They reset at midnight Pacific time.",
   rate_limit: "you've started a lot of calls in a short time. Please try again in a few minutes.",
 };
 
-function BreakScreen({ reason, name, onRetry }: { reason: string; name: string; onRetry(): void }) {
+export function BreakScreen({ reason, name, onRetry }: { reason: string; name: string; onRetry(): void }) {
   return (
     <div className="flex flex-col gap-3" role="alert" data-testid="break">
       <h2 className="font-semibold text-lg">{name} is taking a break</h2>

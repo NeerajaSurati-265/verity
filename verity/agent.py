@@ -247,6 +247,7 @@ class TurnResult:
     ended: bool = False
     latency_ms: float = 0.0
     error: str | None = None
+    quota_out: bool = False             # the day's model quota is used up (the demo shows its break screen)
     truncated: bool = False             # an LLM response this turn hit the token cap
 
 
@@ -426,7 +427,7 @@ class Agent:
 
     def _normalise_refusal(self, text: str) -> tuple[str, bool]:
         """Snap an LLM refusal to its constant, so the wording cannot vary."""
-        if text in (prompts.SAY_AGAIN, prompts.SAFETY_FALLBACK):
+        if text in (prompts.SAY_AGAIN, prompts.TAKING_BREAK, prompts.SAFETY_FALLBACK):
             return text, False            # provider fallbacks are already fixed lines
         low = " ".join(text.lower().replace("\u2019", "'").split())
         for const, markers in _REFUSAL_MARKERS:
@@ -627,7 +628,8 @@ class Agent:
         except LLMTransientError as e:
             result.error = "llm_quota" if isinstance(e, LLMQuotaError) else "llm_transient"
             self._audit(result.error, {"error": str(e)[:200]}, "error")
-            reply = prompts.SAY_AGAIN
+            result.quota_out = getattr(e, "daily", False)
+            reply = prompts.TAKING_BREAK if result.quota_out else prompts.SAY_AGAIN
         except LLMError as e:
             result.error = "llm_error"
             self._audit("llm_error", {"error": str(e)[:200]}, "error")

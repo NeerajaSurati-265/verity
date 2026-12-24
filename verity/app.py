@@ -212,7 +212,7 @@ async def ws_talk(ws: WebSocket, character_id: str):
     who = protection.visitor({k.decode().lower(): v.decode() for k, v in ws.scope.get("headers", [])},
                              ws.client.host if ws.client else None)
     provider = default_provider()
-    byok_ok = False
+    byok_ok, own_key = False, None
     if ws.query_params.get("byok") == "1":
         # The visitor's own key arrives as the first message (never in the URL), before the greeting.
         from verity.byok import validate
@@ -224,7 +224,8 @@ async def ws_talk(ws: WebSocket, character_id: str):
         key = str(first.get("key", "")) if first.get("type") == "byok" else ""
         byok_ok = bool(key) and await run_in_threadpool(validate, key)
         if byok_ok:
-            provider = GeminiProvider(api_key=key.strip())
+            own_key = key.strip()             # this call only: language model and Gemini speech
+            provider = GeminiProvider(api_key=own_key)
         del key, first
         await ws.send_json({"type": "byok", "ok": byok_ok})
     reason = protection.break_reason(byok_ok) or (None if protection.allow_call(who) else "rate_limit")
@@ -234,8 +235,9 @@ async def ws_talk(ws: WebSocket, character_id: str):
         return
     caller = ws.query_params.get("caller") or None
     caller = normalize_phone(caller) if caller else None
-    stt = await run_in_threadpool(make_stt, ws.query_params.get("stt"))
-    tts = await run_in_threadpool(make_tts, ch, ws.query_params.get("tts"))
+    stt = await run_in_threadpool(make_stt, ws.query_params.get("stt"), own_key)
+    tts = await run_in_threadpool(make_tts, ch, ws.query_params.get("tts"), own_key)
+    del own_key
     conn = connect_agent(autocommit=True)
     agent = await run_in_threadpool(make_agent, conn, character_id, caller, provider, None, "web")
     sv = StreamingVoice(agent, stt, tts, ack_text=ch.texts.get("ACK", DEFAULT_ACK))
@@ -252,6 +254,9 @@ async def ws_talk(ws: WebSocket, character_id: str):
         if c.pcm:
             msg["audio_wav_b64"] = base64.b64encode(wav_bytes(c.pcm, c.rate)).decode()
         loop.call_soon_threadsafe(out.put_nowait, msg)
+        if msg.get("quota_out"):              # the day's quota ran out during the call
+            loop.call_soon_threadsafe(out.put_nowait, {
+                "type": "break", "reason": "daily_cap" if getattr(agent.provider, "shared", True) else "own_key_quota"})
 
     async def sender():
         while True:
@@ -304,6 +309,8 @@ async def ws_talk(ws: WebSocket, character_id: str):
                 ok = await run_in_threadpool(validate, key)
                 if ok:
                     agent.provider = GeminiProvider(api_key=key.strip())
+                    sv.stt = await run_in_threadpool(make_stt, ws.query_params.get("stt"), key.strip())
+                    sv.tts = await run_in_threadpool(make_tts, ch, ws.query_params.get("tts"), key.strip())
                 del key, data
                 out.put_nowait({"type": "byok", "ok": ok})
             elif kind == "text":

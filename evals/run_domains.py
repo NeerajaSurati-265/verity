@@ -30,7 +30,7 @@ import yaml
 from psycopg import sql
 
 from evals.run import PROVIDER_ERRORS, ProviderUnavailable
-from verity import characters, seed_domains
+from verity import characters, seed_domains, usage
 from verity.db import connect, connect_actions, connect_agent, conninfo, load_dotenv
 from verity.engine import DomainAgent
 from verity.llm import FakeProvider, LLMProvider, default_provider
@@ -72,6 +72,7 @@ def _seed(admin: psycopg.Connection) -> dict:
 
 def setup_world(character_id: str) -> World:
     load_dotenv()
+    usage.no_local_caps()
     ch = characters.get(character_id)
     with connect(autocommit=True) as a:
         a.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(DB)))

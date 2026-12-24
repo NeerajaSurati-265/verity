@@ -117,6 +117,7 @@ class StreamingVoice:
         emit(Chunk("done", turn.reply, meta={
             "timings_ms": {k: round(v) for k, v in timings.items()}, "ended": bool(turn.ended),
             "acked": acked.is_set(), "barged_in": self._cancel.is_set(),
+            "quota_out": bool(getattr(turn, "quota_out", False)),
             "under_the_hood": under_the_hood(turn)}))
         return timings
 

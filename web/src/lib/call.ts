@@ -12,7 +12,7 @@ export interface CallEvents {
   done(d: TurnDone): void;
   level(v: number): void;               // speaking amplitude 0..1 drives the avatar's mouth
   error(msg: string): void;
-  pause?(reason: string): void;        // "taking a break": disabled, daily_cap, rate_limit, time_limit
+  pause?(reason: string): void;        // "taking a break": disabled, daily_cap, own_key_quota, rate_limit, time_limit
   slowDown?(): void;
 }
 
@@ -32,6 +32,7 @@ export class Call {
   private raf = 0;
   muted = false;
   private typedPending = false;
+  private closed = false;
   state: CallState = "connecting";
 
   constructor(private characterId: string, private ev: CallEvents, private opts: { caller?: string; tts?: string; trick?: boolean; byokKey?: string | null } = {}) {}
@@ -157,6 +158,8 @@ export class Call {
   };
 
   hangup() {
+    if (this.closed) return;
+    this.closed = true;
     cancelAnimationFrame(this.raf);
     try { this.ws.send(JSON.stringify({ type: "hangup" })); } catch { /* closed */ }
     this.mic?.getTracks().forEach((t) => t.stop());

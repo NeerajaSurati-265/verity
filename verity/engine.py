@@ -99,6 +99,7 @@ class DomainTurn:
     ended: bool = False
     latency_ms: float = 0.0
     error: str | None = None
+    quota_out: bool = False            # the day's model quota is used up (the demo shows its break screen)
     streamed: bool = False             # sentences were already handed to on_sentence
     first_sentence_ms: float | None = None
 
@@ -389,7 +390,8 @@ class DomainAgent:
                     break
         except LLMTransientError as e:
             r.error = "llm_quota" if isinstance(e, LLMQuotaError) else "llm_transient"
-            reply = prompts.SAY_AGAIN
+            r.quota_out = getattr(e, "daily", False)
+            reply = prompts.TAKING_BREAK if r.quota_out else prompts.SAY_AGAIN
         except LLMError:
             r.error = "llm_error"
             reply = prompts.ERROR_REPLY

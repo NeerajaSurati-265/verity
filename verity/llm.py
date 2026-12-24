@@ -44,7 +44,12 @@ class LLMTransientError(LLMError):
 
 
 class LLMQuotaError(LLMTransientError):
-    """429 / quota exhausted after the retry, or the local daily cap was reached."""
+    """429 / quota exhausted after the retry, or the local daily cap was reached.
+    `daily` = waiting a minute will not help: the day's quota or our daily cap is used up."""
+
+    def __init__(self, msg: str = "", daily: bool = False):
+        super().__init__(msg)
+        self.daily = daily
 
 
 @dataclass
@@ -439,6 +444,10 @@ class GeminiProvider:
                     self.thinking = None
                     attempt -= 1
                     continue
+                if usage.is_daily_quota_error(e):       # retrying cannot help before the reset
+                    if self.shared:
+                        usage.mark_exhausted("gemini")
+                    raise LLMQuotaError("Gemini daily quota used up (429)", daily=True) from None
                 transient = code in _RETRY_STATUS or (code is None and _is_transport_error(e))
                 if transient and attempt <= self.retries:
                     self._sleep(_retry_delay(getattr(e, "details", None), attempt))

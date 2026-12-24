@@ -22,6 +22,7 @@ import yaml
 from psycopg import sql
 
 from verity import prompts
+from verity import usage
 from verity.agent import Agent
 from verity.db import PROJECT_ROOT, connect, connect_agent, load_dotenv
 from verity.llm import LLMProvider, default_provider
@@ -82,6 +83,7 @@ SUITES = {
 
 def setup_world(character_id: str = "verity_us") -> World:
     load_dotenv()
+    usage.no_local_caps()
     dbname, _, _ = SUITES[character_id]
     india = character_id == "verity"
     callers_file = CALLERS_FILE if dbname == EVAL_DB else EVALS / f"eval_callers_{character_id}.local.json"

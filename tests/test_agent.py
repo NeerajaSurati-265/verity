@@ -174,7 +174,10 @@ def test_quota_or_connection_failure_asks_to_say_again(make_agent):
     for exc, code in ((LLMQuotaError("429"), "llm_quota"), (LLMTransientError("reset"), "llm_transient")):
         a, _ = make_agent([exc])
         r = a.respond("what are your hours?")
-        assert r.reply == prompts.SAY_AGAIN and r.error == code
+        assert r.reply == prompts.SAY_AGAIN and r.error == code and not r.quota_out
+    a, _ = make_agent([LLMQuotaError("day", daily=True)])
+    r = a.respond("what are your hours?")
+    assert r.reply == prompts.TAKING_BREAK and r.quota_out
 
 
 def test_provider_safety_block_gives_the_polite_fixed_line(make_agent):
