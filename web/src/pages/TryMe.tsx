@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { PrivacyLine } from "../components/PrivacyLine";
+import { SiteNav } from "../components/SiteNav";
 
 const STEPS = [
   { t: "Pick a receptionist", d: "Start from Gina (orders), Meera (appointments), Alistair (hotel), Max (repairs) or Verity (accounting).", link: ["/play", "Talk to them"] },
@@ -21,6 +22,8 @@ const CHECKLIST = [
 
 export function TryMe() {
   return (
+    <>
+    <SiteNav />
     <main className="max-w-4xl mx-auto px-5 py-10">
       <p className="text-xs uppercase tracking-wide text-[var(--color-muted)]">For businesses · portfolio demo · not for sale</p>
       <h1 className="font-display text-4xl mt-1">A receptionist that keeps secrets</h1>
@@ -52,5 +55,6 @@ export function TryMe() {
       </section>
       <PrivacyLine />
     </main>
+    </>
   );
 }

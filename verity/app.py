@@ -67,7 +67,8 @@ WEB_DIST = Path(__file__).resolve().parent.parent / "web" / "dist"
 
 @app.get("/")
 def index():
-    return RedirectResponse("/play" if (WEB_DIST / "index.html").exists() else "/voice")
+    """The landing page; without a web build (API-only checkout) the v1 microphone page."""
+    return _spa() if (WEB_DIST / "index.html").exists() else RedirectResponse("/voice")
 
 
 def _spa(frame_ancestors: str = "'self'"):
@@ -83,7 +84,7 @@ def _spa_page():
     return _spa()
 
 
-for _route in ("/play", "/talk/{character_id}"):
+for _route in ("/play", "/how-its-built", "/talk/{character_id}"):
     app.add_api_route(_route, _spa_page, methods=["GET"], response_class=HTMLResponse, include_in_schema=False)
 
 if (WEB_DIST / "assets").exists():

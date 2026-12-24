@@ -1,5 +1,41 @@
 import { expect, test } from "@playwright/test";
 
+test("landing: two doors, the tour offer, and Meera's refusal in the tour", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "Open the demo" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Read the business guide" })).toBeVisible();
+  await page.screenshot({ path: "../docs/v2/screenshots/landing.png", fullPage: true });
+  await page.getByRole("button", { name: "Take the tour" }).click();
+  const tour = page.getByTestId("tour");
+  await expect(tour.getByTestId("tour-lines")).toContainText("large pepperoni", { timeout: 20_000 });
+  await tour.getByRole("button", { name: "Next" }).click();
+  await expect(tour.getByTestId("board")).toBeVisible();
+  await tour.getByRole("button", { name: "Next" }).click();
+  await expect(tour.getByTestId("tour-lines")).toContainText("can't share or confirm anything about anyone else", { timeout: 20_000 });
+  await expect(tour.getByTestId("hood")).toContainText("asked about someone else");
+  await page.screenshot({ path: "../docs/v2/screenshots/tour-meera.png" });
+  await tour.getByRole("button", { name: "Next" }).click();
+  await expect(tour.getByTestId("numbers")).toBeVisible();
+  await page.screenshot({ path: "../docs/v2/screenshots/tour-numbers.png" });
+  await page.keyboard.press("Escape");
+  await expect(tour).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId("tour-offer")).toHaveCount(0);
+});
+
+test("how it's built shows the diagram and the measured numbers, and fits a phone", async ({ page }) => {
+  await page.goto("/how-its-built");
+  await expect(page.getByRole("img", { name: /Call path/ })).toBeVisible();
+  await expect(page.getByTestId("eval-table")).toContainText("Meera");
+  await page.screenshot({ path: "../docs/v2/screenshots/how-its-built.png", fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const path of ["/", "/play", "/try-me", "/how-its-built"]) {
+    await page.goto(path);
+    await expect(page.locator("main")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  }
+});
+
 test("home shows five receptionists and the privacy line", async ({ page }) => {
   await page.goto("/play");
   await expect(page.getByRole("link", { name: /Talk to/ })).toHaveCount(5);

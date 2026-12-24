@@ -35,7 +35,7 @@ export class Call {
   private closed = false;
   state: CallState = "connecting";
 
-  constructor(private characterId: string, private ev: CallEvents, private opts: { caller?: string; tts?: string; trick?: boolean; byokKey?: string | null } = {}) {}
+  constructor(private characterId: string, private ev: CallEvents, private opts: { caller?: string; tts?: string; trick?: boolean; silent?: boolean; byokKey?: string | null } = {}) {}
 
   connect(): Promise<void> {
     const q = new URLSearchParams();
@@ -44,10 +44,12 @@ export class Call {
     if (this.opts.trick) q.set("trick", "1");
     if (this.opts.byokKey) q.set("byok", "1");          // a flag only: the key itself goes in the first message
     this.ws = new WebSocket(`${WS_BASE()}/ws/talk/${this.characterId}?${q}`);
-    this.ctx = new AudioContext();
-    this.analyser = this.ctx.createAnalyser();
-    this.analyser.fftSize = 512;
-    this.analyser.connect(this.ctx.destination);
+    if (!this.opts.silent) {                              // the guided tour shows captions only
+      this.ctx = new AudioContext();
+      this.analyser = this.ctx.createAnalyser();
+      this.analyser.fftSize = 512;
+      this.analyser.connect(this.ctx.destination);
+    }
     this.ws.onmessage = (m) => this.onMessage(JSON.parse(m.data));
     this.ws.onclose = () => this.setState("ended");
     this.ws.onerror = () => this.ev.error("The connection dropped.");
@@ -69,8 +71,7 @@ export class Call {
     if (m.type === "transcript") this.typedPending = false;
     if ((m.type === "sentence" || m.type === "ack") && m.audio_wav_b64) {
       if (m.type === "sentence" && m.text) this.ev.caption("agent", m.text);
-      this.queue.push(m.audio_wav_b64);
-      this.playNext();
+      if (!this.opts.silent) { this.queue.push(m.audio_wav_b64); this.playNext(); }
     }
     if (m.type === "done") {
       this.ev.done(m);
@@ -162,6 +163,7 @@ export class Call {
     this.closed = true;
     cancelAnimationFrame(this.raf);
     try { this.ws.send(JSON.stringify({ type: "hangup" })); } catch { /* closed */ }
+    this.ws?.close();
     this.mic?.getTracks().forEach((t) => t.stop());
     this.proc?.disconnect();
     this.ctx?.close();

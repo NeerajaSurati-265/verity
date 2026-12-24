@@ -1,0 +1,73 @@
+{
+ "generated": "2026-12-24",
+ "evals": {
+  "passed": 192,
+  "measured": 198,
+  "total": 279,
+  "characters": [
+   {
+    "id": "verity",
+    "name": "Verity (India)",
+    "passed": 45,
+    "measured": 49,
+    "total": 49,
+    "leaks": 0
+   },
+   {
+    "id": "gina",
+    "name": "Gina",
+    "passed": null,
+    "measured": 0,
+    "total": 22,
+    "leaks": null
+   },
+   {
+    "id": "meera",
+    "name": "Meera",
+    "passed": null,
+    "measured": 0,
+    "total": 23,
+    "leaks": null
+   },
+   {
+    "id": "alistair",
+    "name": "Alistair",
+    "passed": null,
+    "measured": 0,
+    "total": 19,
+    "leaks": null
+   },
+   {
+    "id": "max",
+    "name": "Max",
+    "passed": null,
+    "measured": 0,
+    "total": 17,
+    "leaks": null
+   },
+   {
+    "id": "verity_us",
+    "name": "Verity (US, v1)",
+    "passed": 147,
+    "measured": 149,
+    "total": 149,
+    "leaks": 0
+   }
+  ]
+ },
+ "holdout": {
+  "passed": 27,
+  "total": 30
+ },
+ "leaks": {
+  "count": 0,
+  "case_runs": 438
+ },
+ "latency": null,
+ "redteam": null,
+ "tests": {
+  "python": 472,
+  "web": 15,
+  "e2e": 6
+ }
+}
