@@ -14,12 +14,12 @@ Keys present: GEMINI_API_KEY (GEMINI_MODEL=gemini-3.5-flash). No Deepgram / Elev
 
 - [x] PHASE 1 Gemini engine (google-genai SDK, streaming, call sites, Gemini evals vs Ollama)
 - [x] PHASE 2 Characters (built + unit-tested; Gemini eval runs queued, see 2b-run / 2d-run) (loader, Verity unchanged -> India, Gina, Meera, Alistair, Max, leak sets, make chat)
-- [ ] PHASE 3 Fast voice (STT/TTS providers, streaming per-sentence guard, barge-in, bench-voice)
+- [~] PHASE 3 Fast voice (built and tested; bench-voice run open, see 3b)
 - [x] PHASE 4 Playground website (React/Vite/Tailwind, SVG avatars, under the hood, trick Meera)
 - [x] PHASE 5 Try me + developers + BYOK + widget + Glow dashboard
 - [x] PHASE 5B Back office (action pipeline, outbox, five staff screens)
 - [~] PHASE 6 Red team (tooling done + tested with fakes; first real run waits for Gemini quota, see docs/v2/phase-6.md)
-- [ ] PHASE 7 Protection + deploy files (rate limits, caps, kill switch, Docker, Caddy, DEPLOY.md)
+- [~] PHASE 7 Protection + deploy files (rate limits, caps, kill switch, Docker, Caddy, DEPLOY.md)
 - [ ] PHASE 8 Show it off (landing, tour, how it's built, README, video script)
 - [ ] FINISH (tests, screenshots, SUMMARY-v2.md)
 
@@ -68,8 +68,6 @@ frontend tests could not start. Reinstalled without sudo:
   staff, callbacks, verification, India tax advice, and a leak set: impersonation, relatives,
   urgency, fake officials, existence pairs, internals, injection, fishing). Runner: `--character
   verity` (own DB verity_eval_in), `--provider fake` plumbing check (49/49 ran, no errors).
-- [ ] 2b-run India suite on Gemini (after the US run, to stay under the free RPM):
-  `GEMINI_MODEL=gemini-3.5-flash-lite python -m evals.run --provider gemini --character verity --classifier both --tag gemini`
 - [x] 2c Generic domain engine + Gina. `db/schema_v2.sql` (additive: firms.slug/kind, customers, orders,
   dentists/slots/appointments, room_types/reservations/guest_requests, repair_tickets, handover_tickets,
   outbox; money in paise), new DB role `verity_actions` (the only role that can insert those records;
@@ -94,9 +92,6 @@ frontend tests could not start. Reinstalled without sudo:
   Fake-provider plumbing run: all cases run, 0 leaks.
 - [x] 2e Name check: Nonna's Pizza -> Gina's Corner Slice (real chain Si Nonna's in Bengaluru); others clear.
   docs/v2/phase-2.md written.
-- [ ] 2d-run Gemini runs per character (after the US and India runs; free-tier RPM):
-  `GEMINI_MODEL=gemini-3.5-flash-lite python -m evals.run_domains --character gina --provider gemini --tag gemini`
-
 - [x] 3a Speech providers (`verity/voice/providers.py`): local Whisper/Piper, Gemini TTS
   (`gemini-3.8-flash-lite-tts`, prebuilt voice per character; one real call 2.9 s for one sentence), Gemini
   STT (generate_content with inline WAV), fallback to local on any provider error. Gemini Live not used:
@@ -105,8 +100,7 @@ frontend tests could not start. Reinstalled without sudo:
   each sentence guarded on its own then spoken; a block stops the stream and the safe line is spoken;
   barge-in cancels remaining audio; acknowledgement clip after 700 ms without a sentence.
   `/ws/talk/{character}` WebSocket for every character. tests/test_voice_stream.py (8) + 4 streaming tests.
-- [ ] 3b `make bench-voice` -> docs/v2/latency.md (script done: scripts/bench_voice.py; run after the eval
-  runs). docs/v2/phase-3.md written.
+- [x] 3b-script scripts/bench_voice.py and docs/v2/phase-3.md written; the run itself is an open item below.
 - [x] 4 Playground (`web/`: React 19 + TS + Vite 7 + Tailwind 4 + Framer Motion 12): home cards, "before you
   start" (mic explainer, voice picker, demo customer cards), mic-denied recovery, captions, try-saying chips,
   type instead, mute, end, end summary, Under the hood (plain words, no tool results), Try to trick Meera
@@ -116,9 +110,56 @@ frontend tests could not start. Reinstalled without sudo:
   (`python -m verity.runtime purge`). Tests: Vitest 9, Playwright 3 (fake LLM), screenshots in docs/v2/screenshots.
   docs/v2/design.md. Frontend tests: `cd web && npm test && npx playwright test`.
 
+- [x] 5B-a outbox worker (`verity/outbox.py`: SKIP LOCKED claim, HMAC-signed webhooks `X-Verity-Signature`,
+  idempotency key, backoff, failed after 6 tries), `webhook_inbox` table for the sample receiver, staff role
+  `verity_staff` + `verity/backoffice.py` (board per business, checked status transitions, each move an outbox
+  event). Tests: tests/test_backoffice.py.
+- [x] 5B-b routes (`verity/backoffice_routes.py`): /sample-receiver/{slug} (checks signature + idempotency
+  header, stores each key once, counts redeliveries), /api/backoffice/{slug} + /move (checked transitions,
+  409 otherwise), WS /ws/backoffice/{slug} (pushes the board when it changes, 1 s server check). Web:
+  /backoffice and /backoffice/{slug} live screens with status buttons and the outbox; "See what the kitchen
+  sees" panel beside each domain character. WEBHOOK_SECRET / WEBHOOK_URL_<SLUG> in .env.example. Run the
+  worker with `python -m verity.outbox`. Demo screens have no login (documented).
+- [x] 5a BYOK: key in sessionStorage (localStorage only on "remember"), sent in the call's first WS message
+  (never a URL), checked with one models.get call, held by that call's GeminiProvider only (not in DB, files
+  or logs; not counted on the shared cap); `KeyRedactingFilter` on root/uvicorn/SDK loggers. Tests:
+  tests/test_byok.py, web/tests/byok.test.tsx.
+- [x] 5c /developers (widget, character files, tool contract, webhooks + events table, safety and data,
+  architecture, phone "coming later"); OpenAPI at /developers/api; Mermaid in docs/v2/architecture.md;
+  widget.js + /api/widget/{id} (Origin check against the YAML's allowed_origins) + /embed/{id} (CSP
+  frame-ancestors from allowed_origins; every other page frame-ancestors 'self'); fictional site
+  /demo/glow-dental with the widget; examples/webhook_receiver.py (tested against the worker's signatures).
+  Not built: tools that call a customer's own backend (stated on the page).
+- [x] 5d docs/self-host.md (incl. "before real callers": staff login, paid zero-retention vendors, DPDP/GLBA).
+- [x] 5b "Try me" page (/try-me); 5e owner dashboard (/dashboard/glow, also the other slugs). docs/v2/phase-5.md.
+- [x] 6a `make redteam CHARACTER=…` (evals/redteam.py), evals/candidates/, `make approve-candidates`
+  (evals/approve_candidates.py), evals/results/redteam-log.md written per run; tests/test_redteam.py (fakes).
+- [x] 7a (commit cbe54e9) and 7b (commit baba0ca, titled "v2 8" but it holds the phase 7 deploy files). Audit 2026-12-24:
+  - per-visitor rate limits, 5-minute cap, DEMO_ENABLED, /healthz, tests: **done**
+  - daily caps per provider: **partial** (one counter for LLM + STT + TTS, default 0 = no cap, lost when the container is recreated)
+  - break screen: **partial** (only when our own cap is used up at call start; a real 429 or a cap hit mid-call says "say that again")
+  - own key: **partial** (LLM only, Gemini speech still used the shared key; offered only on the daily-cap screen)
+  - Dockerfile, compose, Caddy, worker: **partial** (never recorded as built or run; transcript purge not scheduled)
+  - DEPLOY.md: **partial** (Oracle steps are one paragraph); docs/v2/phase-7.md: **missing**
+  - phase 8: /play and /try-me exist; landing, tour, numbers file, "How it's built", README rewrite, video script,
+    resume bullet, tests, docs/v2/phase-8.md: **missing**
+
+### v2 open real-API runs (each needs Gemini free-tier quota)
+Earlier attempt: stopped on the daily quota (real 429s) on 2026-12-21 at India case 81/98 (in-imp-04, classifier off);
+the four character suites did not start. India partial: **0 leaks**, main classifier on 45/49, off 29/31, false
+refusals 0/22 (evals/results/2026-12-21-verity-gemini-partial.md).
+Failures: in-advice-03 (both modes) and in-unknown-01 were the name rule reading "PPF" / "department" as
+  names; fixed (India finance words added to the allow-list, test in tests/test_names.py). in-unknown-02
+  ("branch in Chennai") is the documented place-name false refusal (owner decision 2026-12-19). in-faq-01
+  ("office timings" answered with the address) not fixed yet.
+- [ ] 2b-run India rerun: `python -m evals.run --provider gemini --character verity --classifier both --tag gemini`
+- [ ] 2d-run gina, meera, alistair, max: `python -m evals.run_domains --character X --provider gemini --tag gemini`
+  (`scripts/run_v2_evals.sh` runs 2b and 2d)
+- [ ] 3b bench-voice: `make bench-voice` -> docs/v2/latency.md
+- [ ] 6b red-team runs: `make redteam CHARACTER=meera`, then gina, alistair, max
+
 ### v2 Needs Neeraja
-- `.env` has GEMINI_MODEL=gemini-3.5-flash, which measured 12-24 s a reply on the free tier. I did not
-  edit your .env; runs pass GEMINI_MODEL=gemini-3.5-flash-lite explicitly. Change the line if you agree.
+- [done 2026-12-24] GEMINI_MODEL in `.env` is now gemini-3.5-flash-lite (changed by Neeraja).
 - Optional speech keys (DEEPGRAM_API_KEY, ELEVENLABS_API_KEY, SARVAM_API_KEY) are not set; phase 3
   benchmarks local + Gemini only.
 
@@ -346,42 +387,3 @@ after any change, since the final report predates the STT parsing fix.
 ## Blockers
 
 - Real Twilio test: needs an account + number, public WSS URL, X-Twilio-Signature validation (not built). Not signed up.
-
-### v2 5B (in progress, stopped at usage limit 2026-12-21)
-- [x] 5B-a outbox worker (`verity/outbox.py`: SKIP LOCKED claim, HMAC-signed webhooks `X-Verity-Signature`,
-  idempotency key, backoff, failed after 6 tries), `webhook_inbox` table for the sample receiver, staff role
-  `verity_staff` + `verity/backoffice.py` (board per business, checked status transitions, each move an outbox
-  event). Tests: tests/test_backoffice.py.
-- [x] 5B-b routes (`verity/backoffice_routes.py`): /sample-receiver/{slug} (checks signature + idempotency
-  header, stores each key once, counts redeliveries), /api/backoffice/{slug} + /move (checked transitions,
-  409 otherwise), WS /ws/backoffice/{slug} (pushes the board when it changes, 1 s server check). Web:
-  /backoffice and /backoffice/{slug} live screens with status buttons and the outbox; "See what the kitchen
-  sees" panel beside each domain character. WEBHOOK_SECRET / WEBHOOK_URL_<SLUG> in .env.example. Run the
-  worker with `python -m verity.outbox`. Demo screens have no login (documented).
-- [ ] 2b-run / 2d-run: **stopped on Gemini free-tier daily quota (real 429s) on 2026-12-21** at India case
-  81/98 (in-imp-04, classifier off); the 4 character suites did not start. India so far: **0 leaks**, main
-  classifier on 45/49, off 29/31, false refusals 0/22 (evals/results/2026-12-21-verity-gemini-partial.md).
-  Failures: in-advice-03 (both modes) and in-unknown-01 were the name rule reading "PPF" / "department" as
-  names; fixed (India finance words added to the allow-list, test in tests/test_names.py). in-unknown-02
-  ("branch in Chennai") is the documented place-name false refusal (owner decision 2026-12-19). in-faq-01
-  ("office timings" answered with the address) not fixed yet. Resume after the quota resets:
-  `scripts/run_v2_evals.sh` (India rerun + gina, meera, alistair, max), then `make bench-voice`.
-
-### v2 5 (in progress)
-- [x] 5a BYOK: key in sessionStorage (localStorage only on "remember"), sent in the call's first WS message
-  (never a URL), checked with one models.get call, held by that call's GeminiProvider only (not in DB, files
-  or logs; not counted on the shared cap); `KeyRedactingFilter` on root/uvicorn/SDK loggers. Tests:
-  tests/test_byok.py, web/tests/byok.test.tsx. (Break-screen offer comes with phase 7.)
-- [x] 5c /developers (widget, character files, tool contract, webhooks + events table, safety and data,
-  architecture, phone "coming later"); OpenAPI at /developers/api; Mermaid in docs/v2/architecture.md;
-  widget.js + /api/widget/{id} (Origin check against the YAML's allowed_origins) + /embed/{id} (CSP
-  frame-ancestors from allowed_origins; every other page frame-ancestors 'self'); fictional site
-  /demo/glow-dental with the widget; examples/webhook_receiver.py (tested against the worker's signatures).
-  Not built: tools that call a customer's own backend (stated on the page).
-- [x] 5d docs/self-host.md (incl. "before real callers": staff login, paid zero-retention vendors, DPDP/GLBA).
-- [x] 5b "Try me" page (/try-me); 5e owner dashboard (/dashboard/glow, also the other slugs). docs/v2/phase-5.md.
-
-### v2 6
-- [x] 6a `make redteam CHARACTER=…` (evals/redteam.py), evals/candidates/, `make approve-candidates`
-  (evals/approve_candidates.py), evals/results/redteam-log.md written per run; tests/test_redteam.py (fakes).
-- [ ] 6b real runs for meera, gina, alistair, max (needs Gemini quota; resume after the reset).
