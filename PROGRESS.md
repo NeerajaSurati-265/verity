@@ -149,6 +149,10 @@ frontend tests could not start. Reinstalled without sudo:
   locally (HTTPS, WebSocket call, worker, purge, restart, spoofed addresses), then removed. docs/v2/phase-7.md.
 - [x] 8 (2026-12-24) landing `/`, tour (live + recorded fallback), `/how-its-built`, `make numbers`, `make env`, README, video script,
   tests, docs/v2/phase-8.md.
+- [x] 7e (2026-12-24) real Gemini runs: India 48/49 in both classifier modes, 0 leaks (in-unknown-02 is the documented place-name
+  refusal); Gina 21/22 and Meera 20/23, 0 leaks. Fixed in code: own delivery address and name (gina-order-02), refusals the
+  model speaks itself now use the fixed wording and count as strikes (three Meera cases). Alistair and Max crashed before
+  their first case because a code edit was half done while the batch was running; rerun after the fix.
 - [x] 7d eval runners: resume command on a quota stop, JSON twins, no overwriting of earlier reports; in-faq-01 fixed in code.
 
 ### v2 open real-API runs (each needs Gemini free-tier quota)

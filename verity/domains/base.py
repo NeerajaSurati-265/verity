@@ -116,6 +116,7 @@ class Domain:
     KIND = ""
     FACTORS: list[str] = []          # verification factors, all required together
     VERIFY_TOOLS: set[str] = set()   # tools that need a verified caller
+    TAKES_ADDRESSES = False          # callers give a delivery address ("4 Sample Road" is then not a person)
 
     def __init__(self, conn: psycopg.Connection, firm_id: int, session: CallSession, now_fn: NowFn, tz):
         self.conn = conn

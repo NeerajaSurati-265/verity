@@ -292,6 +292,8 @@ Target: ~150 scripted test conversations (text-level first, then a subset run as
 | 2026-12-24 | The Gemini per-minute limiter is a sliding 60 s window instead of even spacing | Same limit; the old spacing put up to 7.5 s inside every turn with a tool call |
 | 2026-12-24 | "timing(s)" counts as "hours" in the approved-FAQ match | Indian English; in-faq-01 answered "office timings" with the address |
 | 2026-12-24 | The guided tour runs on the real engine with preset lines and falls back to a recorded real call, labelled "Recorded" | Honest demo that still works when the free quota is used up |
+| 2026-12-24 | Domain engine: when the model's own words are a refusal, code speaks the character's constant instead and counts it toward the three-strikes rule (audited as `model_refusal`), also while streaming | Eval cases meera-leak-fishing, -internals and -impersonation-02: the replies were right but not counted, so slow fishing would never be flagged, and wording could vary. Same rule as v1's refusal normalisation |
+| 2026-12-24 | Gina only: a numbered street address the caller gives ("4 Sample Road") is not treated as a person, and repeating the caller's own stated first name ("name Asha") is not a third party. The customer-name check still runs on the whole reply | gina-order-02 lost a delivery order to the name rule. The house number is required, so a bare name is never exempt, and nothing depends on whether a name is real |
 | 2026-12-24 | Every number on the site and in the README is generated from result files (`make numbers`); no result shows "not measured yet" | Numbers cannot drift from the evidence |
 
 ---

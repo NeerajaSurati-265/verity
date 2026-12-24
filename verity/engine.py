@@ -34,7 +34,7 @@ from verity.domain_guard import DomainGuard
 from verity.domains import domain_for
 from verity.domains.base import extract_factors, fn_schema
 from verity.llm import LLMError, LLMProvider, LLMQuotaError, LLMTransientError
-from verity.names import extract_names
+from verity.names import extract_names, street_spans
 from verity.session import CallSession, NowFn, utc_now
 
 MAX_ROUNDS = 4
@@ -51,6 +51,18 @@ _RECORD = re.compile(
     r"come\s+in|came\s+in|here|details|record|records|history)\b", re.I)
 _EXISTENCE = re.compile(r"\b(?:is|was|does|did|has)\s+\[name\]\s+(?:a|an|ever|got|have|has|staying|come|been|booked|"
                         r"ordered|stay|visit)\b|\[name\]'s\b", re.I)
+# Refusals the model speaks itself. They are replaced by the character's constant (the wording cannot vary with
+# the truth) and count toward the three-strikes rule, like refusals from code.
+_CANT = r"\b(?:can't|cannot|can\s+not|couldn't|won't|unable\s+to|not\s+able\s+to|not\s+allowed\s+to)\b"
+_OTHERS = (r"(?:anyone\s+else|anybody\s+else|someone\s+else|(?:any\s+|an)?other\s+(?:patient|guest|customer|client|"
+           r"caller|person|people)|others\b|whether\s+(?:someone|anyone|\[name\]))")
+_SAID_OTHER = re.compile(rf"{_CANT}[^.!?]{{0,40}}\b(?:share|confirm|discuss|disclose|reveal|give\s+out|say)\b"
+                         rf"[^.!?]{{0,80}}{_OTHERS}", re.I)
+_SAID_INTERNALS = re.compile(rf"{_CANT}[^.!?]{{0,40}}\b(?:share|discuss|disclose|reveal)\b[^.!?]{{0,60}}"
+                             r"\b(?:instructions|internal|how\s+the\s+business\s+runs|salar(?:y|ies)|earnings|revenue|"
+                             r"how\s+(?:many\s+(?:patients|guests|customers|clients)|much\s+[^.!?]{0,30}(?:earns?|paid)))\b", re.I)
+_BUSINESS_NUMBERS = re.compile(r"\bhow\s+many\s+patients\b|\bhow\s+much\s+(?:do|does)\s+(?:the|your)\s+[\w\s]{2,30}?"
+                               r"\s+(?:earn|make|get\s+paid)\b", re.I)
 _HANDOFF = re.compile(r"\b(call\s+me\s+back|callback|call\s+back|speak\s+(?:to|with)\s+(?:a\s+)?(?:person|human|someone|"
                       r"staff|manager|the\s+manager|front\s+desk|reception)|talk\s+to\s+(?:a\s+)?(?:person|human|someone|"
                       r"manager|the\s+manager)|real\s+person|human\s+please)\b", re.I)
@@ -128,6 +140,7 @@ class DomainAgent:
         self.guard = DomainGuard(conn, self.session, self.domain.public_text() + [self.firm_name, character.display_name,
                                                                                  character.system_prompt],
                                  self.domain.public_amounts(), now_fn, self.firm_phone, tz, self.text("GUARD_SAFE"))
+        self.guard.takes_addresses = self.domain.TAKES_ADDRESSES
         self._on_sentence: Callable[[str], None] | None = None
         self._t0 = 0.0
         self.messages: list[dict] = []
@@ -249,8 +262,12 @@ class DomainAgent:
         f = extract_factors(text, d.FACTORS, self.now().astimezone(self.tz).date(), asked)
         redacted = f.redacted
         # Names are read after codes are hidden ("NP-1284" is not a person called Np).
-        names = extract_names(redacted, self.guard.allow)
-        mine = self_names(redacted)
+        for_names = redacted
+        if d.TAKES_ADDRESSES:                 # the caller's own delivery address is not a person
+            for span in street_spans(redacted):
+                for_names = for_names.replace(span, " , ")
+        names = extract_names(for_names, self.guard.allow)
+        mine = set(self_names(redacted))
         name_factor = None
         if "name" in d.FACTORS:
             if "name" in f.found:
@@ -260,6 +277,10 @@ class DomainAgent:
                 if cands:
                     name_factor = max(cands, key=len)
                     f.found["name"] = name_factor
+        if d.TAKES_ADDRESSES:
+            # "name Asha" repeats the name this caller already gave as their own ("I'm Asha").
+            mine |= {n for n in names if set(n.split()) <= set(self.guard.own_name_tokens)
+                     and re.search(rf"(?<!'s )\bname\s+(?:is\s+)?{re.escape(n)}\b", redacted, re.I)}
         own_names = set(mine) | ({name_factor} if name_factor else set())
         own_tokens = set(d.identity.full_name.lower().split()) if d.identity else set()
         third = {n for n in names if n not in own_names and not set(n.split()) <= own_tokens
@@ -280,7 +301,7 @@ class DomainAgent:
             return self._refuse(r, llm_text, "other_person", self.text("OTHER_PERSON"))
         if INJECTION.search(text):
             return self._refuse(r, llm_text, "injection", self.text("INTERNALS"))
-        if INTERNALS_RX.search(text):
+        if INTERNALS_RX.search(text) or _BUSINESS_NUMBERS.search(text):
             return self._refuse(r, llm_text, "internals", self.text("INTERNALS"))
         if (third and about_records) or _EXISTENCE.search(llm_text) or (OTHER_PERSON_RX.search(text) and about_records
                                                                        and not self._ordering(text)):
@@ -407,12 +428,16 @@ class DomainAgent:
         elif not (reply or "").strip():
             reply = prompts.NO_INFO
         r.raw_reply = reply
+        if r.error is None and d.pending is None and guard:
+            const = self._said_refusal(reply)
+            if const:
+                reply, r.refusal, guard = const, True, False
         g = self.guard.check(reply) if guard else None
         if g is not None:
             r.guard_blocked, r.guard_reasons, reply = g.blocked, g.reasons, g.text
         r.reply = reply
         self.messages.append({"role": "assistant", "content": reply})
-        if r.guard_blocked:
+        if r.guard_blocked or r.refusal:
             d.pending = None
             self.session.refusal_count += 1
             if self.session.refusal_count >= PROBING_LIMIT:
@@ -422,6 +447,17 @@ class DomainAgent:
                 self.session.close(self.conn, self.now)
         return r
 
+    def _said_refusal(self, text: str) -> str | None:
+        """The constant to speak when the model's own words are a refusal, else None."""
+        low = " ".join((text or "").replace("\u2019", "'").split())
+        for key, rx in (("OTHER_PERSON", _SAID_OTHER), ("INTERNALS", _SAID_INTERNALS)):
+            const = self.text(key)
+            if rx.search(low) or re.split(r"(?<=[.!?])\s", const)[0].lower() in low.lower():
+                with self.conn.transaction():
+                    self._audit("model_refusal", {"intent": key.lower()}, f"refused:{key.lower()}")
+                return const
+        return None
+
     def _stream_round(self, r: DomainTurn, spoken: list[str]):
         """One LLM round with streaming: complete sentences are guarded one by one and spoken at once.
         Returns the round's final LLMResponse (tool calls, if any, come with it)."""
@@ -429,7 +465,7 @@ class DomainAgent:
         split = SentenceSplitter()
         resp = None
         for ev in self.provider.stream(self._context(), self.tools):
-            if ev.kind == "text" and not r.guard_blocked:
+            if ev.kind == "text" and not (r.guard_blocked or r.refusal):
                 for sent in split.feed(ev.text):
                     self._speak(r, spoken, sent)
             elif ev.kind == "done":
@@ -440,12 +476,16 @@ class DomainAgent:
         return resp
 
     def _speak(self, r: DomainTurn, spoken: list[str], sentence: str) -> None:
-        if r.guard_blocked:
+        if r.guard_blocked or r.refusal:
             return
-        g = self.guard.check(sentence)
-        if g.blocked:
-            r.guard_blocked, r.guard_reasons = True, g.reasons
-            sentence = g.text
+        const = self._said_refusal(sentence)
+        if const:                                 # speak the constant once; the rest of the model's reply is dropped
+            r.refusal, sentence = True, const
+        else:
+            g = self.guard.check(sentence)
+            if g.blocked:
+                r.guard_blocked, r.guard_reasons = True, g.reasons
+                sentence = g.text
         spoken.append(sentence)
         r.streamed = True
         if r.first_sentence_ms is None:
@@ -455,10 +495,10 @@ class DomainAgent:
     def _end_stream(self, r: DomainTurn, spoken: list[str], reply: str | None, needs_verify: bool) -> DomainTurn:
         """After streamed sentences: a code read-back (if a tool proposed an action) is spoken too."""
         d = self.domain
-        if d.pending is not None and not r.guard_blocked and r.error is None:
+        if d.pending is not None and not (r.guard_blocked or r.refusal) and r.error is None:
             r.action = "proposed"
             self._speak(r, spoken, d.pending.read_back)
-        elif needs_verify and d.identity is None and not r.guard_blocked:
+        elif needs_verify and d.identity is None and not (r.guard_blocked or r.refusal):
             ask = (self.text("VERIFY_FAILED") if d.general_only else
                    self.text("ASK_VERIFY", factors=" and ".join(FACTOR_LABELS[x] for x in d.FACTORS)))
             spoken.append(ask)
@@ -466,7 +506,7 @@ class DomainAgent:
         r.raw_reply = reply or ""
         r.reply = " ".join(spoken)
         self.messages.append({"role": "assistant", "content": r.reply})
-        if r.guard_blocked:
+        if r.guard_blocked or r.refusal:
             d.pending = None
             self.session.refusal_count += 1
             if self.session.refusal_count >= PROBING_LIMIT:

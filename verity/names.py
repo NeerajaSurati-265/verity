@@ -193,6 +193,16 @@ _BACKWARD = [
 _CAPS_RUN = re.compile(r"\b[A-Z][a-zA-Z'\-]+(?:\s+[A-Z][a-zA-Z'\-]+)*")
 
 
+# "4 Sample Road": a numbered street address, not a person. Used only where callers give a delivery address.
+# The house number is required, so "Is Sample Road ..." or a bare name is never exempt.
+_STREET_RE = re.compile(r"\b\d{1,4}[A-Za-z]?(?:/\d{1,4})?,?\s+(?:[A-Za-z][A-Za-z'.]*\s+){1,3}?"
+                        r"(?:road|rd|street|st|lane|avenue|cross|main|marg|layout|colony|nagar)\b", re.I)
+
+
+def street_spans(text: str) -> list[str]:
+    return [m.group(0) for m in _STREET_RE.finditer(text or "")]
+
+
 def extract_names(text: str, allow: frozenset[str] | None = None) -> set[str]:
     """Person names mentioned in one caller turn, lowercased."""
     allow = allow if allow is not None else common_words()

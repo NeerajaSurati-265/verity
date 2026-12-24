@@ -25,6 +25,7 @@ STATUS_WORDS = {"new": "received and waiting for the kitchen", "preparing": "in 
 class PizzaDomain(Domain):
     KIND = "pizza"
     FACTORS = ["order_no", "phone_last4"]
+    TAKES_ADDRESSES = True
     VERIFY_TOOLS = {"order_status"}
 
     def __init__(self, *a, **kw):

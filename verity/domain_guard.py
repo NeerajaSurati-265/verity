@@ -31,7 +31,7 @@ from psycopg.types.json import Jsonb
 
 from verity.guard import _DATE_PATTERNS, _MONTH_ABBR, _MONTHS, _NUM_WORD, GuardResult
 from verity.numwords import normalise_dates
-from verity.names import build_allow_list, contains_word, name_spans
+from verity.names import build_allow_list, contains_word, name_spans, street_spans
 from verity.session import CallSession, NowFn, utc_now
 
 _CODE_RE = re.compile(r"\b(?:NP|KG|FX)[\s\-]?[A-Z0-9]{3,6}\b", re.I)
@@ -92,6 +92,7 @@ class DomainGuard:
         self.public_names = {t for line in public_text for t in re.findall(r"[a-z]+", line.lower())}
         self.call = Allowances()           # grows with this call's tool results
         self.own_name_tokens: frozenset[str] = frozenset()
+        self.takes_addresses = False       # set by the engine for domains that deliver
         self.own_phone: str | None = None
         self._customer_names: list[str] | None = None
 
@@ -155,19 +156,24 @@ class DomainGuard:
         return self._customer_names
 
     def _names(self, text: str) -> str | None:
+        caller_low = "\n".join(self._session.caller_turns).lower()
+        full_low = _CODE_RE.sub(" ", text).lower()      # the customer list is checked on the whole text, always
+        if self.takes_addresses:                # the caller's own street address may be read back word for word
+            for span in street_spans(text):
+                if span.lower() in caller_low:
+                    text = text.replace(span, " , ")
         text = _CODE_RE.sub(" ", text)          # "FX-92730" is a code (checked below), not a name
         low = text.lower()
         exempt = set(self.own_name_tokens) | self.public_names | self.call.names
         for name in self._session.mentioned_names:
             if any(contains_word(low, t) for t in name.split() if t not in exempt):
                 return "mentioned_name"
-        caller_low = "\n".join(self._session.caller_turns).lower()
         for span in name_spans(text, self.allow):
             if any(contains_word(caller_low, t) for t in span.split() if t not in exempt):
                 return "echo_name"
         own_full = " ".join(sorted(self.own_name_tokens))
         for full in self._customer_list():
-            if " ".join(sorted(full.split())) != own_full and contains_word(low, full):
+            if " ".join(sorted(full.split())) != own_full and contains_word(full_low, full):
                 return "customer_name"
         return None
 
