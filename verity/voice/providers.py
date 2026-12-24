@@ -64,6 +64,7 @@ def _generate(p, counter: str, **kw):
     """generate_content; a per-day 429 on the shared key is remembered so the demo stops asking today."""
     if p.shared and usage.exhausted(counter):
         raise RuntimeError(f"{counter}: today's quota is used up")
+    usage.count(counter, shared=p.shared)
     try:
         return p._c.models.generate_content(**kw)
     except Exception as e:
@@ -83,7 +84,6 @@ class GeminiTTS:
     def synthesize(self, text: str) -> tuple[bytes, int, float]:
         from google.genai import types as t
         t0 = time.perf_counter()
-        usage.count("gemini_tts", shared=self.shared)
         r = _generate(self, "gemini_tts",
             model=self.model, contents=text,
             config=t.GenerateContentConfig(response_modalities=["AUDIO"], speech_config=t.SpeechConfig(
@@ -108,7 +108,6 @@ class GeminiSTT:
         audio = resample(pcm16_to_float(pcm), sample_rate, 16000)
         import numpy as np
         pcm16 = (np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes()
-        usage.count("gemini_stt", shared=self.shared)
         r = _generate(self, "gemini_stt",
             model=self.model,
             contents=[t.Part.from_bytes(data=_wav_bytes(pcm16, 16000), mime_type="audio/wav"), STT_PROMPT],

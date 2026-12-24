@@ -26,5 +26,5 @@ sentence** -> TTS per sentence -> audio chunk to the browser.
 
 Any provider error falls back to the local model for that call. Not built: Deepgram, ElevenLabs, Sarvam (no keys;
 "Needs Neeraja"). Not used: Gemini Live (native audio would speak text the guard never saw; a text-only mode is
-not documented; this key lists no Live model). Piper has no Indian-English voice, so Indian-English accents
-come only from Gemini voices.
+not documented; this key lists no Live model). Piper has no Indian-English voice, and Gemini's
+prebuilt voices have no documented accent, so no voice here is known to be Indian English (corrected 24 Dec).

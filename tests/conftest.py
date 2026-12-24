@@ -266,3 +266,9 @@ def domain_agent(db, test_db, clock):
 
     yield make
     act.close()
+
+
+@pytest.fixture(autouse=True)
+def _own_usage_file(tmp_path, monkeypatch):
+    """Never read or write the real daily counters: a used-up quota must not change a test."""
+    monkeypatch.setenv("USAGE_FILE", str(tmp_path / "usage.json"))

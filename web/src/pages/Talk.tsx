@@ -114,7 +114,7 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
                 <label className="text-sm flex items-center gap-2">Voice:
                   <select value={voice} onChange={(e) => setVoice(e.target.value as "local" | "gemini")} className="border rounded px-2 py-1">
                     <option value="local">Fast local voice{c.voice.local_accent ? ` (${c.voice.local_accent})` : ""}</option>
-                    <option value="gemini">Gemini voice ({c.voice.accent.replace("_", " ")})</option>
+                    <option value="gemini">Gemini voice (more natural)</option>
                   </select>
                 </label>
                 {c.demo_callers.length > 0 && (

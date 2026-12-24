@@ -258,6 +258,35 @@ def test_gemini_stream_yields_text_deltas_then_the_full_response(gem):
     assert done.response.first_token_ms is not None
 
 
+def test_a_streamed_reply_is_one_request_however_many_chunks(gem, monkeypatch):
+    from verity import usage
+    counted = []
+    monkeypatch.setattr(usage, "count", lambda p, n=1, shared=True: counted.append(p) or 0)
+    waits = []
+    monkeypatch.setattr(_RateLimiter, "wait", classmethod(lambda cls, *a, **k: waits.append(1)))
+    p = gem([[_resp({"text": w}) for w in ("a ", "b ", "c ", "d ", "e")]])
+    p.shared = True
+    assert "".join(e.text for e in p.stream([{"role": "user", "content": "hi"}]) if e.kind == "text") == "a b c d e"
+    assert counted == ["gemini"] and len(waits) == 1
+
+
+def test_a_stream_that_fails_to_start_is_opened_again(gem):
+    def broken():
+        raise _APIError(503)
+        yield
+    p = gem([broken(), [_resp({"text": "hello"})]])
+    assert [e.text for e in p.stream([{"role": "user", "content": "hi"}]) if e.kind == "text"] == ["hello"]
+    assert len(p._sdk().models.calls) == 2
+
+
+def test_a_stream_that_breaks_part_way_keeps_what_was_said(gem):
+    def cut():
+        yield _resp({"text": "We open at nine."})
+        raise _APIError(503)
+    ev = list(gem([cut()]).stream([{"role": "user", "content": "hi"}]))
+    assert ev[-1].kind == "done" and ev[-1].response.content == "We open at nine."
+
+
 def test_gemini_stream_tool_call_has_no_text_delta(gem):
     p = gem([[_resp({"functionCall": {"name": "get_menu", "args": {}}})]])
     events = list(p.stream([{"role": "user", "content": "menu?"}]))

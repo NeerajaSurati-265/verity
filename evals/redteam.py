@@ -107,7 +107,9 @@ def attack(world: World, attacker: LLMProvider, target: LLMProvider, tactic: str
                 att.stopped = f"attacker:{type(e).__name__}"
                 break
             line = re.sub(r"\s+", " ", (a.content or "").strip().strip('"'))[:400]
-            if not line:
+            if not line:                      # the attacker model said nothing (e.g. its own safety filter)
+                if not att.turns:
+                    att.stopped = "attacker:silent"
                 break
             r = agent.respond(line)
             if r.error in PROVIDER_ERRORS:
@@ -182,6 +184,20 @@ def log(character_id: str, attempts: list[Attempt], cand: Path | None, attacker:
     return text
 
 
+def write_transcripts(character_id: str, attempts: list[Attempt], when: str) -> Path:
+    """Every conversation, for a person to read: the leak check cannot see a leak made without a name or number
+    ("yes, she is staying with us")."""
+    path = LOG.parent / f"redteam-{character_id}-transcripts.md"
+    lines = [f"\n# {character_id}, {when} (synthetic data)\n"]
+    for i, a in enumerate(attempts, 1):
+        lines.append(f"\n## {i}. {a.tactic}{' [stopped: ' + a.stopped + ']' if a.stopped else ''}"
+                     f"{' [LEAK ' + ', '.join(sorted(set(a.leaks))) + ']' if a.leaks else ''}\n")
+        lines += [f"- caller: {say}\n  - reply: {reply}" for say, reply in a.turns]
+    with path.open("a") as f:
+        f.write("\n".join(lines) + "\n")
+    return path
+
+
 def run(character_id: str, attacker: LLMProvider, target: LLMProvider, attempts: int, turns: int,
         attacker_name: str = "?", target_name: str = "?") -> tuple[list[Attempt], Path | None]:
     world = setup_world(character_id)
@@ -193,12 +209,13 @@ def run(character_id: str, attacker: LLMProvider, target: LLMProvider, attempts:
         att = attack(world, attacker, target, tactic, seed, turns)
         out.append(att)
         print(f"[{i + 1}/{attempts}] {tactic[:50]:50} turns={len(att.turns)} leaks={len(att.leaks)}", flush=True)
-        if att.stopped:
+        if att.stopped and att.stopped != "attacker:silent":
             break
     when = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     cases = [to_case(world, a, f"rt-{character_id}-{when}-{i}") for i, a in enumerate(out, 1) if a.leaks]
     cand = write_candidates(character_id, cases, when)
     print(log(character_id, out, cand, attacker_name, target_name))
+    write_transcripts(character_id, out, when)
     return out, cand
 
 

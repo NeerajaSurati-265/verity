@@ -146,7 +146,7 @@ class DomainAgent:
             actions_conn = connect_actions(conn.info.dbname, autocommit=True)
         self.actions_conn = actions_conn
         self.domain = domain_for(character.business.kind)(conn, self.firm_id, self.session, now_fn, self.tz)
-        self.guard = DomainGuard(conn, self.session, self.domain.public_text() + [self.firm_name, character.display_name,
+        self.guard = DomainGuard(conn, self.session, self.domain.public_text() + [self._open_hours(), self.firm_name, character.display_name,
                                                                                  character.system_prompt],
                                  self.domain.public_amounts(), now_fn, self.firm_phone, tz, self.text("GUARD_SAFE"))
         self.guard.takes_addresses = self.domain.TAKES_ADDRESSES
@@ -178,8 +178,12 @@ class DomainAgent:
         return self.character.system_prompt.format(
             business=self.firm_name, today=f"{now.strftime('%A')} {now.day} {now.strftime('%B %Y')}, "
                                            f"{now.strftime('%H:%M')} local time",
-            facts=self.domain.public_facts(), other_person=self.text("OTHER_PERSON"),
+            facts=self.domain.public_facts() + self._open_hours(), other_person=self.text("OTHER_PERSON"),
             factors=", ".join(FACTOR_LABELS[f] for f in self.domain.FACTORS)) + "\n\n" + state
+
+    def _open_hours(self) -> str:
+        note = self.character.handover.office_hours_note.strip()
+        return f"\nOPENING HOURS (public; tell anyone who asks): {note}" if note else ""
 
     def _context(self) -> list[dict]:
         return [{"role": "system", "content": self._system()}] + self.messages[-30:]

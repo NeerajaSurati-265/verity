@@ -200,3 +200,10 @@ def test_sentence_splitter_keeps_abbreviations_and_prices():
     from verity.voice.sentences import split_all
     assert split_all("Dr. Nair is free at 10.30 a.m. tomorrow. It's ₹1,234.50 in total!") == [
         "Dr. Nair is free at 10.30 a.m. tomorrow.", "It's ₹1,234.50 in total!"]
+
+
+@pytest.mark.parametrize("cid,hours", [("gina", "11 a.m. to 11 p.m."), ("meera", "10 a.m. to 6 p.m.")])
+def test_opening_hours_are_in_the_models_facts(domain_agent, cid, hours):
+    a, _ = domain_agent(cid, [f"We're open {hours}, every day."])
+    assert hours in a._system()
+    assert not a.respond("When do you close?").guard_blocked

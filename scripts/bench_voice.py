@@ -49,13 +49,14 @@ ACCENTS = """## Which accents are real
 
 | Character | Wanted | Local voice (Piper) | Gemini voice |
 |---|---|---|---|
-| Verity, Meera | Indian English | **American** (lessac); Piper has no Indian English voice | Indian English, asked for in the style prompt |
-| Gina | American | American (amy) | American, asked for in the style prompt |
-| Alistair | British | British (alan) | British, asked for in the style prompt |
-| Max | Australian | **American** (ryan) | Australian, asked for in the style prompt |
+| Verity, Meera | Indian English | **American** (lessac); Piper has no Indian English voice | Kore, Leda: no documented accent |
+| Gina | American | American (amy) | Aoede: no documented accent |
+| Alistair | British | British (alan) | Charon: no documented accent |
+| Max | Australian | **American** (ryan) | Puck: no documented accent |
 
-Gemini's prebuilt voices have no fixed accent: the style prompt asks for one, and nobody has checked by ear how close each gets.
-The voice picker on the call page names the accent of the local voice."""
+So only Gina and Alistair have a voice known to match. Google's docs give prebuilt voices a mood, not an accent, and say the style
+setting is not for changing accents; voices with a stated accent are in its Extended Voice Library, which this build does not use
+(https://aistudio.google.com/docs/speech-generation). The voice picker names the accent of the local voice only."""
 
 
 def main(argv=None) -> int:
@@ -67,10 +68,13 @@ def main(argv=None) -> int:
     usage.no_local_caps()
     caller_voice = local_tts("en_US-lessac-medium")
     provider = default_provider()
-    rows, per_combo, stopped = [], {}, None
+    rows, per_combo, stopped, skipped = [], {}, None, []
     started = datetime.now()
     for combo in args.combos.split(","):
         stt_name, tts_name = combo.split("/")
+        if tts_name == "gemini" and usage.exhausted("gemini_tts"):
+            skipped.append(combo)
+            continue
         stt = make_stt(stt_name)
         samples = []
         n = 0
@@ -123,6 +127,8 @@ def main(argv=None) -> int:
                 agent.close()
             if stopped:
                 break
+        if "gemini" == tts_name:             # quota ran out part-way: those turns were spoken by Piper, so they are not counted
+            samples = [r[5] for r in rows if r[0] == combo and str(r[6]).startswith("gemini")]
         per_combo[combo] = samples
         if stopped:
             break
@@ -144,6 +150,9 @@ def main(argv=None) -> int:
         lines.append(f"| {combo} | {len(ss)} | {f('stt'):.2f} s | {f('first_text'):.2f} s | **{f('first_audio'):.2f} s** | "
                      f"**{f('first_audio', 90):.2f} s** | {f('total'):.2f} s | "
                      f"{statistics.mean(x['acc'] for x in ss) * 100:.0f}% |")
+    if skipped:
+        lines += ["", f"Not measured: {', '.join(skipped)}. The free daily quota of the Gemini voice was already used up; it allows only a "
+                      "few replies a day. Run `make bench-voice` again after the reset (midnight Pacific)."]
     lines += ["", ACCENTS, "", "## Turns", "", "| combo | character | caller said | heard | reply | first audio (s) | tts used |",
               "|---|---|---|---|---|---|---|"]
     for combo, cid, said, heard, reply, s, used in rows:

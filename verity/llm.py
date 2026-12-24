@@ -491,17 +491,16 @@ class GeminiProvider:
 
     def stream(self, messages: list[dict], tools: list[dict] | None = None) -> Iterator[StreamEvent]:
         t0 = time.perf_counter()
-        it = self._call(lambda: iter(self._sdk().models.generate_content_stream(
-            **self.build_request(messages, tools))))
+
+        def begin():
+            # The SDK sends the request on the first next(), so opening and the first chunk are one call:
+            # counted, rate-limited and retried once, together. Later chunks belong to the same request.
+            it = iter(self._sdk().models.generate_content_stream(**self.build_request(messages, tools)))
+            return it, next(it, None)
+        it, ch = self._call(begin)
         chunks: list = []
         first: float | None = None
         while True:
-            try:
-                ch = self._call(lambda: next(it, None))
-            except LLMError:
-                if chunks:                    # mid-stream failure: keep what was said
-                    break
-                raise
             if ch is None:
                 break
             chunks.append(ch)
@@ -512,6 +511,10 @@ class GeminiProvider:
                         if first is None:
                             first = (time.perf_counter() - t0) * 1000
                         yield StreamEvent("text", text=part.text)
+            try:
+                ch = next(it, None)
+            except Exception:  # noqa: BLE001 - failed part-way: keep what was already said
+                break
         resp = self._response(parse_gemini(chunks) if chunks else ("", [], [], False, False), t0)
         resp.first_token_ms = first if first is not None else resp.latency_ms
         yield StreamEvent("done", response=resp)

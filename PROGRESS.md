@@ -157,6 +157,8 @@ frontend tests could not start. Reinstalled without sudo:
   occupancy / markup / supplier questions as internals, "reference" read as a person's name. Rerun of the failed cases next.
 - [x] 7g (2026-12-24) all failed cases rerun and passing on Gemini; one expectation changed and logged (alistair-info-02, price in
   words). A booking read-back may now say its own date (max-dropoff-01).
+- [x] 7h (2026-12-24) first bench-voice run thrown away: it exposed a streaming bug (each chunk counted as a request, up to 60 s
+  stalls). Fixed and tested; opening hours now reach the model; unit tests no longer read the real usage file.
 - [x] 7d eval runners: resume command on a quota stop, JSON twins, no overwriting of earlier reports; in-faq-01 fixed in code.
 
 ### v2 open real-API runs (each needs Gemini free-tier quota)
