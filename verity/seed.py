@@ -40,7 +40,8 @@ REFERENCE_NOW = datetime(2026, 3, 10, 14, 0, tzinfo=FIRM_TZ)
 N_CLIENTS = 200
 N_SPOUSE_PAIRS = 10
 STALE_FRACTION = 0.20
-DEMO_FILE = PROJECT_ROOT / "demo_callers.local.json"
+from verity.db import demo_callers_path  # noqa: E402
+DEMO_FILE = demo_callers_path()
 
 FIRM = {
     "name": "Brightwater Tax & Accounting",

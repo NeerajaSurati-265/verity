@@ -73,7 +73,8 @@ def public_characters() -> list[dict]:
     import json
     from verity.db import PROJECT_ROOT
     demo = {}
-    f = PROJECT_ROOT / "demo_callers.local.json"
+    from verity.db import demo_callers_path
+    f = demo_callers_path()
     if f.exists():
         d = json.loads(f.read_text())
         demo = dict(d.get("businesses", {}).get("callers", {}))

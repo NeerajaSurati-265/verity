@@ -1,0 +1,61 @@
+# Production-style stack: app + Postgres 16 + Caddy (automatic HTTPS). Not deployed anywhere.
+#   DOMAIN=demo.example.com docker compose -f compose.prod.yml up -d --build
+# Secrets come from .env (never baked into the image). Postgres is not published to the host.
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      retries: 20
+
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      TRUST_PROXY: "1"
+      FORWARDED_ALLOW_IPS: "*"
+      SAMPLE_RECEIVER_BASE: http://127.0.0.1:8000
+    volumes:
+      - state:/app/state
+    depends_on:
+      db: {condition: service_healthy}
+
+  worker:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      SAMPLE_RECEIVER_BASE: http://app:8000
+    command: ["python", "-m", "verity.outbox"]
+    depends_on:
+      app: {condition: service_healthy}
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      app: {condition: service_healthy}
+
+volumes:
+  pgdata:
+  state:
+  caddy_data:

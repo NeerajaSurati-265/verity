@@ -109,7 +109,8 @@ def _domain_chat(character, provider, args) -> int:
     from verity.engine import DomainAgent
     from verity.seed_domains import REFERENCE_NOW as ref
     now_fn = (lambda: datetime.now(timezone.utc)) if args.real_clock else seed_clock(ref)
-    demo = Path(__file__).resolve().parent.parent / "demo_callers.local.json"
+    from verity.db import demo_callers_path
+    demo = demo_callers_path()
     if demo.exists():
         callers = json.loads(demo.read_text()).get("businesses", {}).get("callers", {}).get(character.business.slug, [])
         for c in callers:

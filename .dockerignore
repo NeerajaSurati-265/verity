@@ -1,0 +1,11 @@
+.git
+.venv
+.env
+.cache
+web/node_modules
+web/dist
+web/test-results
+models
+demo_callers.local.json
+evals/results/*.json
+**/__pycache__

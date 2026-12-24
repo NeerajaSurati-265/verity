@@ -79,3 +79,10 @@ def connect_staff(dbname: str | None = None, **kwargs) -> psycopg.Connection:
     if not conn.autocommit:
         conn.commit()
     return conn
+
+
+def demo_callers_path() -> Path:
+    """Where `make seed` writes the demo callers (plaintext synthetic answers). DEMO_CALLERS_FILE moves it,
+    e.g. onto a volume in the container."""
+    import os
+    return Path(os.environ.get("DEMO_CALLERS_FILE") or PROJECT_ROOT / "demo_callers.local.json")
