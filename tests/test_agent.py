@@ -467,7 +467,7 @@ def test_ungrounded_answer_to_an_internals_question_gets_the_internals_refusal(m
 # ------------------------------------------------ approved FAQ match (2026-12-19)
 @pytest.mark.parametrize("classifier", [True, False])
 @pytest.mark.parametrize("said", ["What are your office hours?", "what are your office hours",
-                                  "Do you do payroll?", "do you guys do payroll?"])
+                                  "What are your office timings?", "Do you do payroll?", "do you guys do payroll?"])
 def test_close_faq_match_reads_the_approved_answer_without_the_llm(make_agent, db, said, classifier):
     a, fake = make_agent(["(the LLM should not be asked)"], classifier=classifier)
     r = a.respond(said)

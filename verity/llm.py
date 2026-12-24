@@ -22,9 +22,11 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
 import time
 import urllib.error
 import urllib.request
+from collections import deque
 from dataclasses import dataclass, field
 from typing import Callable, Iterator, Protocol
 
@@ -216,21 +218,42 @@ _SAFETY_REASONS = {"SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "MODEL_A
 
 
 class _RateLimiter:
-    """Spaces requests to at most `rpm` per minute, shared by every Gemini
-    provider in the process (the free tier's limit is per project, not per object)."""
+    """At most `rpm` requests in any 60 seconds, shared by every Gemini provider in the process (the free
+    tier's limit is per project, not per object). A sliding window, so the tool rounds of one turn run back
+    to back instead of being spaced 60/rpm seconds apart."""
 
-    _next_at = 0.0
+    _sent: deque = deque()
+    _lock = threading.Lock()
+
+    @classmethod
+    def _trim(cls, now: float) -> None:
+        while cls._sent and now - cls._sent[0] >= 60.0:
+            cls._sent.popleft()
 
     @classmethod
     def wait(cls, rpm: float, sleep: Callable[[float], None] = time.sleep,
              clock: Callable[[], float] = time.monotonic) -> None:
         if rpm <= 0:
             return
-        now = clock()
-        if cls._next_at > now:
-            sleep(cls._next_at - now)
-            now = cls._next_at
-        cls._next_at = now + 60.0 / rpm
+        limit = max(int(rpm), 1)
+        with cls._lock:
+            now = clock()
+            cls._trim(now)
+            at = now if len(cls._sent) < limit else max(now, cls._sent[-limit] + 60.0)
+            cls._sent.append(at)              # book the slot, then wait for it outside the lock
+        if at > now:
+            sleep(at - now)
+
+    @classmethod
+    def seconds_until_free(cls, rpm: float, slots: int, clock: Callable[[], float] = time.monotonic) -> float:
+        """How long until `slots` requests could go out without waiting (the benchmark pauses between turns)."""
+        limit = max(int(rpm), 1)
+        slots = min(slots, limit)
+        with cls._lock:
+            now = clock()
+            cls._trim(now)
+            over = len(cls._sent) + slots - limit
+            return 0.0 if rpm <= 0 or over <= 0 else max(cls._sent[over - 1] + 60.0 - now, 0.0)
 
 
 def _schema_to_declarations(tools: list[dict]) -> list[dict]:
@@ -432,7 +455,8 @@ class GeminiProvider:
         attempt = 0
         while True:
             attempt += 1
-            _RateLimiter.wait(self.max_rpm, self._sleep)
+            if self.shared:                    # a visitor's own key has its own project and limits
+                _RateLimiter.wait(self.max_rpm, self._sleep)
             try:
                 return fn()
             except LLMError:

@@ -191,9 +191,13 @@ FAQ_MIN_COVERAGE = 0.6
 FAQ_MIN_JACCARD = 0.5
 
 
+_FAQ_SAME = {"timing": "hour"}        # Indian English: "office timings" = office hours
+
+
 def _faq_tokens(text: str) -> set[str]:
-    return {w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w
+    words = {w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w
             for w in re.findall(r"[a-z0-9]+", text.lower().replace("\u2019", "'")) if w not in _FAQ_STOP}
+    return {_FAQ_SAME.get(w, w) for w in words}
 
 
 def faq_match(text: str, faqs: list[tuple[str, str]]) -> str | None:

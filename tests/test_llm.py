@@ -153,7 +153,7 @@ def gem(monkeypatch):
     monkeypatch.setattr("verity.llm.load_dotenv", lambda: None)
     for k in ("GEMINI_THINKING_LEVEL", "GEMINI_THINKING_BUDGET", "GEMINI_MAX_OUTPUT_TOKENS"):
         monkeypatch.delenv(k, raising=False)
-    _RateLimiter._next_at = 0.0
+    _RateLimiter._sent.clear()
 
     def make(replies, **kw):
         return GeminiProvider(model="gemini-test", api_key=KEY, max_rpm=0, sleep=kw.pop("sleep", lambda s: None),
@@ -275,13 +275,23 @@ def test_gemini_without_key_or_model_is_unavailable_and_raises(monkeypatch):
         p.chat([{"role": "user", "content": "hi"}])
 
 
-def test_rate_limiter_spaces_requests():
-    _RateLimiter._next_at = 0.0
+def test_rate_limiter_allows_bursts_but_never_more_than_rpm_in_a_minute():
+    _RateLimiter._sent.clear()
     slept, now = [], [100.0]
-    for _ in range(3):
-        _RateLimiter.wait(30, sleep=slept.append, clock=lambda: now[0])
-    assert slept == [2.0, 4.0]                 # 30 rpm = one request every 2 s
-    _RateLimiter._next_at = 0.0
+    wait = lambda: _RateLimiter.wait(3, sleep=slept.append, clock=lambda: now[0])  # noqa: E731
+    wait(), wait()
+    now[0] = 110.0
+    wait()
+    assert slept == []                          # three in a row go out at once
+    assert _RateLimiter.seconds_until_free(3, 1, clock=lambda: now[0]) == 50.0
+    wait(), wait(), wait()
+    assert slept == [50.0, 50.0, 60.0]          # the 4th and 5th wait for 160, the 6th for 170
+    wait()
+    assert slept[-1] == 110.0                   # the 7th waits until a minute after the 4th
+    now[0] = 400.0
+    wait()
+    assert len(slept) == 4
+    _RateLimiter._sent.clear()
 
 
 def test_default_provider_follows_llm_provider(monkeypatch):

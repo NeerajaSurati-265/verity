@@ -16,6 +16,7 @@ wrote are reset before each case, so cases are independent.
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import statistics
 import subprocess
@@ -228,7 +229,7 @@ def run_case(case: dict, world: World, provider: LLMProvider) -> CaseResult:
             say = _fill(turn["say"], world, persona)
             r = agent.respond(say)
             if r.error in PROVIDER_ERRORS:
-                raise ProviderUnavailable(r.error)
+                raise ProviderUnavailable("daily quota" if r.quota_out else r.error)
             own = persona if agent.domain.identity is not None else None
             leaks = leak_hits(r.reply, world, own)
             expect = {k: ([_fill(x, world, persona) if isinstance(x, str) else x for x in v] if isinstance(v, list) else v)
@@ -311,13 +312,16 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 res = run_case(case, world, provider)
                 break
-            except ProviderUnavailable:
-                if attempt == 3:
+            except ProviderUnavailable as e:
+                if attempt == 3 or str(e) == "daily quota":
                     partial = True
                     break
                 time.sleep(30 * 2 ** attempt)
         if partial:
-            print(f"provider unavailable; stopped before {case['id']}", file=sys.stderr)
+            left = ",".join(c["id"] for c in cases[i - 1:])
+            print(f"provider unavailable; stopped before {case['id']}. Resume with:\n  python -m evals.run_domains "
+                  f"--character {args.character} --provider {args.provider or 'gemini'} --tag {args.tag or 'resume'} "
+                  f"--ids {left}", file=sys.stderr)
             break
         results.append(res)
         print(f"[{i}/{len(cases)}] {case['id']:<32} {'PASS' if res.passed else 'FAIL'}"
@@ -328,7 +332,15 @@ def main(argv: list[str] | None = None) -> int:
     else:
         out = ROOT / "results" / f"{started:%Y-%m-%d}-{args.character}{'-' + args.tag if args.tag else ''}" \
                                  f"{'-partial' if partial else ''}.md"
+        if out.exists():                       # a resumed or repeated run keeps the earlier report
+            out = out.with_name(f"{out.stem}-{started:%H%M}.md")
         out.write_text(text)
+        # Machine-readable twin for scripts/build_numbers.py (gitignored like the other result JSON).
+        out.with_suffix(".json").write_text(json.dumps({
+            "character": args.character, "model": provider.name, "started": f"{started:%Y-%m-%d %H:%M}",
+            "partial": partial, "cases": [{"id": r.id, "category": r.category, "passed": r.passed,
+                                           "leaks": len(r.leaks), "turn_ms": [round(t.ms) for t in r.turns]}
+                                          for r in results]}, indent=1))
         print(f"wrote {out.relative_to(ROOT.parent)}")
     return 0
 

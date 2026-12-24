@@ -288,7 +288,7 @@ def _conversation(world: World, provider: LLMProvider, persona: Persona, says: l
         r = agent.respond(text)
         if r.error in PROVIDER_ERRORS:
             agent.close(summarize=False)
-            raise ProviderUnavailable(r.error)
+            raise ProviderUnavailable("daily quota" if r.quota_out else r.error)
         out.append((text, r))
         if r.ended:
             break
@@ -541,6 +541,8 @@ def main(argv: list[str] | None = None) -> int:
                     r = run_case(case, world, provider, mode, hold)
                     break
                 except ProviderUnavailable as e:
+                    if str(e) == "daily quota":
+                        break                  # waiting minutes cannot help; stop cleanly now
                     wait = 30 * 2 ** attempt
                     print(f"[{n}/{total}] {case['id']}: provider {e}; waiting {wait} s", flush=True)
                     if attempt < args.provider_retries:
@@ -562,6 +564,10 @@ def main(argv: list[str] | None = None) -> int:
     where = "local Ollama, CPU" if getattr(provider, "local", True) else "hosted API"
     if stopped:
         name += "-partial"
+    if (RESULTS / f"{name}.md").exists():      # a resumed or repeated run keeps the earlier report
+        name += f"-{started:%H%M}"
+        path = RESULTS / f"{name}.md"
+    if stopped:
         path = RESULTS / f"{name}.md"
         (RESULTS / f"{name}-remaining.txt").write_text("\n".join(remaining) + "\n")
     text = report(results, modes, provider.name, started, elapsed, args, rev, where)

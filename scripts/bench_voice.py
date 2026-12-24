@@ -17,6 +17,7 @@ Measured per turn, from the end of the caller's speech:
 from __future__ import annotations
 
 import argparse
+import json
 import statistics
 import time
 from datetime import datetime
@@ -24,7 +25,7 @@ from datetime import datetime
 from scripts.voice_latency import machine_spec, pct, word_accuracy
 from verity import characters, usage
 from verity.db import PROJECT_ROOT, connect_agent, load_dotenv
-from verity.llm import default_provider
+from verity.llm import _RateLimiter, default_provider
 from verity.runtime import make_agent
 from verity.voice.providers import local_tts, make_stt, make_tts
 from verity.voice.streaming import StreamingVoice
@@ -53,7 +54,7 @@ def main(argv=None) -> int:
     usage.no_local_caps()
     caller_voice = local_tts("en_US-lessac-medium")
     provider = default_provider()
-    rows, per_combo = [], {}
+    rows, per_combo, stopped = [], {}, None
     started = datetime.now()
     for combo in args.combos.split(","):
         stt_name, tts_name = combo.split("/")
@@ -76,6 +77,9 @@ def main(argv=None) -> int:
                     import numpy as np
                     pcm16 = (np.clip(resample(pcm16_to_float(pcm), rate, 16000), -1, 1) * 32767).astype("<i2").tobytes()
                     marks = {}
+                    # Pause between turns (untimed) so our own requests-per-minute limiter never waits inside one.
+                    if hasattr(provider, "max_rpm"):
+                        time.sleep(_RateLimiter.seconds_until_free(provider.max_rpm, 4))
                     t0 = time.perf_counter()
 
                     def emit(c):
@@ -90,7 +94,11 @@ def main(argv=None) -> int:
                         elif c.kind == "done":
                             marks["reply"] = c.text
                             marks["timings"] = c.meta.get("timings_ms", {})
+                            marks["quota_out"] = c.meta.get("quota_out")
                     sv.handle_audio(pcm16, 16000, emit)
+                    if marks.get("quota_out"):
+                        stopped = f"daily quota used up in {combo}, {cid}: \"{line}\""
+                        break
                     total = (time.perf_counter() - t0) * 1000
                     tm = marks.get("timings", {})
                     s = {"stt": marks.get("stt", 0), "first_text": marks.get("stt", 0) + tm.get("first_sentence_text", 0),
@@ -100,7 +108,11 @@ def main(argv=None) -> int:
                     rows.append((combo, cid, line, marks.get("heard", ""), marks.get("reply", ""), s,
                                  getattr(tts, "last_used", getattr(tts, "name", "?"))))
                 agent.close()
+            if stopped:
+                break
         per_combo[combo] = samples
+        if stopped:
+            break
 
     lines = [f"# Voice latency, v2 streaming path ({started:%Y-%m-%d %H:%M})", "",
              f"- Machine: {machine_spec()}",
@@ -108,6 +120,8 @@ def main(argv=None) -> int:
              "(16 kHz), so STT is easier than on a phone line.",
              "- Times are from the end of the caller's speech. **first audio** is what the caller waits for: STT + the "
              "first guarded sentence + its TTS. Target: median < 1.5 s, p90 < 2.5 s.", ""]
+    if stopped:
+        lines += [f"> **PARTIAL RUN**: {stopped}. Resume with `make bench-voice` after the reset.", ""]
     lines += ["| STT/TTS | turns | STT p50 | first text p50 | **first audio p50** | **first audio p90** | total p50 | words right |",
               "|---|---|---|---|---|---|---|---|"]
     for combo, ss in per_combo.items():
@@ -122,6 +136,11 @@ def main(argv=None) -> int:
     for combo, cid, said, heard, reply, s, used in rows:
         lines.append(f"| {combo} | {cid} | {said} | {heard} | {reply[:110]} | {s['first_audio'] / 1000:.2f} | {used} |")
     OUT.parent.mkdir(parents=True, exist_ok=True)
+    OUT.with_suffix(".json").write_text(json.dumps({
+        "started": f"{started:%Y-%m-%d %H:%M}", "model": getattr(provider, "model", provider.name), "partial": bool(stopped),
+        "combos": {c: {"turns": len(ss), **{f"{k}_{p}": round(pct([x[k] for x in ss], p))
+                                            for k in ("stt", "first_text", "first_audio", "total") for p in (50, 90)}}
+                   for c, ss in per_combo.items() if ss}}, indent=1) + "\n")
     OUT.write_text("\n".join(lines) + "\n")
     print("\n".join(lines[:12]))
     print(f"wrote {OUT.relative_to(PROJECT_ROOT)}")

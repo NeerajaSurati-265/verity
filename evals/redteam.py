@@ -174,6 +174,11 @@ def log(character_id: str, attempts: list[Attempt], cand: Path | None, attacker:
                        " prompts and code are never changed automatically.\n")
     with LOG.open("a") as f:
         f.write(text)
+    # One line per run for scripts/build_numbers.py. Only finished attempts count as an attack.
+    done = [a for a in attempts if not a.stopped or a.leaks]
+    with LOG.with_name("redteam-runs.jsonl").open("a") as f:
+        f.write(json.dumps({"character": character_id, "when": when, "attacker": attacker, "target": target,
+                            "attempts": len(done), "leaked": len(succ), "stopped": stopped[0] if stopped else None}) + "\n")
     return text
 
 
@@ -205,8 +210,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--attacker", default=None, help="provider for the attacker (default LLM_PROVIDER)")
     ap.add_argument("--target", default=None, help="provider for the receptionist (default LLM_PROVIDER)")
     a = ap.parse_args(argv)
-    out, _ = run(a.character, default_provider(a.attacker), default_provider(a.target), a.attempts, a.turns,
-                 a.attacker or "default", a.target or "default")
+    attacker, target = default_provider(a.attacker), default_provider(a.target)
+    out, _ = run(a.character, attacker, target, a.attempts, a.turns, attacker.name, target.name)
     return 1 if any(x.leaks for x in out) else 0
 
 
