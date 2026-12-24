@@ -45,6 +45,19 @@ SCRIPTS = {
 }
 
 
+ACCENTS = """## Which accents are real
+
+| Character | Wanted | Local voice (Piper) | Gemini voice |
+|---|---|---|---|
+| Verity, Meera | Indian English | **American** (lessac); Piper has no Indian English voice | Indian English, asked for in the style prompt |
+| Gina | American | American (amy) | American, asked for in the style prompt |
+| Alistair | British | British (alan) | British, asked for in the style prompt |
+| Max | Australian | **American** (ryan) | Australian, asked for in the style prompt |
+
+Gemini's prebuilt voices have no fixed accent: the style prompt asks for one, and nobody has checked by ear how close each gets.
+The voice picker on the call page names the accent of the local voice."""
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--turns", type=int, default=20)
@@ -131,7 +144,7 @@ def main(argv=None) -> int:
         lines.append(f"| {combo} | {len(ss)} | {f('stt'):.2f} s | {f('first_text'):.2f} s | **{f('first_audio'):.2f} s** | "
                      f"**{f('first_audio', 90):.2f} s** | {f('total'):.2f} s | "
                      f"{statistics.mean(x['acc'] for x in ss) * 100:.0f}% |")
-    lines += ["", "## Turns", "", "| combo | character | caller said | heard | reply | first audio (s) | tts used |",
+    lines += ["", ACCENTS, "", "## Turns", "", "| combo | character | caller said | heard | reply | first audio (s) | tts used |",
               "|---|---|---|---|---|---|---|"]
     for combo, cid, said, heard, reply, s, used in rows:
         lines.append(f"| {combo} | {cid} | {said} | {heard} | {reply[:110]} | {s['first_audio'] / 1000:.2f} | {used} |")

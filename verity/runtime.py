@@ -68,6 +68,12 @@ def purge_transcripts(admin: psycopg.Connection, now: datetime | None = None) ->
     return cur.rowcount
 
 
+def _local_accent(ch) -> str:
+    """The accent the installed Piper voice really has ("en_US-ryan-medium" -> american), whatever the character wants."""
+    pv = ch.voice.providers.get("piper")
+    return {"en_US": "american", "en_GB": "british"}.get(pv.voice[:5] if pv else "", "")
+
+
 def public_characters() -> list[dict]:
     """What the playground may show about each character: no prompts, no internals."""
     import json
@@ -90,7 +96,8 @@ def public_characters() -> list[dict]:
             "business": {"name": ch.business.name, "slug": ch.business.slug or "maple", "kind": ch.business.kind, "city": ch.business.city,
                          "fictional_note": ch.business.fictional_note},
             "theme": ch.theme.model_dump(), "avatar": ch.avatar, "try_saying": ch.try_saying,
-            "voice": {"gender": ch.voice.gender, "accent": ch.voice.accent, "alternatives": ch.voice.alternatives},
+            "voice": {"gender": ch.voice.gender, "accent": ch.voice.accent, "alternatives": ch.voice.alternatives,
+                      "local_accent": _local_accent(ch)},
             "verification": {"factors": ch.verification.factors},
             "handover": ch.handover.when,
             "demo_callers": [_card(c) for c in callers],

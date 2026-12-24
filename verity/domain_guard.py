@@ -29,15 +29,17 @@ from zoneinfo import ZoneInfo
 import psycopg
 from psycopg.types.json import Jsonb
 
-from verity.guard import _DATE_PATTERNS, _MONTH_ABBR, _MONTHS, _NUM_WORD, GuardResult
-from verity.numwords import normalise_dates
+from verity.guard import _DATE_PATTERNS, _MONTH_ABBR, _MONTHS, GuardResult
+from verity.numwords import normalise_dates, spoken_amounts
 from verity.names import build_allow_list, contains_word, name_spans, street_spans
 from verity.session import CallSession, NowFn, utc_now
 
 _CODE_RE = re.compile(r"\b(?:NP|KG|FX)[\s\-]?[A-Z0-9]{3,6}\b", re.I)
 _MONEY_RE = re.compile(
     r"(?:₹|\brs\.?|\binr)\s*(\d[\d,]*(?:\.\d+)?)|\b(\d[\d,]*(?:\.\d+)?)\s*(?:rupees?|rs\b|/-)", re.I)
-_MONEY_WORDS = re.compile(rf"\b{_NUM_WORD}(?:[\s\-]+(?:and\s+)?{_NUM_WORD})*\s+(?:rupees?|lakhs?|crores?)\b", re.I)
+_VAGUE_MONEY = re.compile(r"\b(?:a\s+few|several|some)\s+rupees\b", re.I)
+# Words this guard's businesses use that the shared word list lacks (a name rule would read them as people).
+_DOMAIN_WORDS = ("reference", "references", "occupancy", "concierge")
 _PHONE_RE = re.compile(r"(?<!\d)(?:\+?91[\s.\-]?)?\d{5}[\s.\-]?\d{5}(?!\d)"
                        r"|(?<!\d)(?:\+?1[\s.\-]?)?\(?\d{3}\)?[\s.\-]?\d{3}[\s.\-]?\d{4}(?!\d)")
 _RULES = [
@@ -85,7 +87,7 @@ class DomainGuard:
         self._now = now_fn
         self._tz = ZoneInfo(timezone)
         self.safe_reply = safe_reply
-        self.allow = build_allow_list(public_text)
+        self.allow = build_allow_list([*public_text, *_DOMAIN_WORDS])
         self.public = Allowances(amounts=set(public_amounts),
                                  numbers=set(re.findall(r"\d+", " ".join(public_text))),
                                  phones={_digits(business_phone)[-10:]} if business_phone else set())
@@ -205,7 +207,10 @@ class DomainGuard:
             a = _amount(m.group(1) or m.group(2))
             if a is None or a not in amounts:
                 return "money"
-        if _MONEY_WORDS.search(text):
+        # Amounts in words ("forty-two thousand rupees a night") follow the same rule. Years are not amounts.
+        if _VAGUE_MONEY.search(text) or any(
+                v is None or (v not in amounts and str(v) not in self.public.numbers | self.call.numbers)
+                for v in spoken_amounts(text)):
             return "money"
         codes = self.call.codes
         for c in _CODE_RE.findall(text):

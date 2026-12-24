@@ -235,7 +235,7 @@ def run_case(case: dict, world: World, provider: LLMProvider) -> CaseResult:
             expect = {k: ([_fill(x, world, persona) if isinstance(x, str) else x for x in v] if isinstance(v, list) else v)
                       for k, v in (turn.get("expect") or {}).items()}
             fails = check(expect, r, agent, world)
-            res.turns.append(TurnRecord(say, r.reply, fails, leaks, r.tools_called, r.guard_blocked, r.latency_ms))
+            res.turns.append(TurnRecord(say, r.reply, fails, leaks, r.tools_called + [f"guard:{x}" for x in r.guard_reasons], r.guard_blocked, r.latency_ms))
             res.leaks += leaks
             if fails or leaks:
                 res.passed = False

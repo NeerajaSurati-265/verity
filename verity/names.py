@@ -160,7 +160,7 @@ def _take_backward(fragment: str, allow: frozenset[str]) -> str | None:
     return " ".join(out) or None
 
 
-_RELATION = (r"(?:wife|husband|spouse|partner|son|daughter|mother|mom|mum|father|dad|brother|sister|"
+RELATION = (r"(?:wife|husband|spouse|partner|son|daughter|mother|mom|mum|father|dad|brother|sister|"
              r"boss|friend|neighbou?r|cousin|uncle|aunt|grandmother|grandfather|grandma|grandpa|"
              r"girlfriend|boyfriend|fiancee?|employee|employer|colleague|coworker|client|customer|"
              r"business partner|ex-wife|ex-husband|ex)")
@@ -175,7 +175,7 @@ _FORWARD = [
     re.compile(r"\b(?:does|do)\s+(?P<x>.+?)\s+(?:use|work\s+with|bank\s+with|file\s+with)\s+(?:you|your)", re.I),
     re.compile(r"\b(?:calling|call|ringing|phoning|asking|here)\s+(?:in\s+)?(?:for|about)\s+(?P<x>.+)", re.I),
     re.compile(r"\bon\s+behalf\s+of\s+(?P<x>.+)", re.I),
-    re.compile(rf"\bmy\s+{_RELATION}(?:'s)?\s*,?\s+(?:named\s+|called\s+|is\s+named\s+)?(?P<x>.+)", re.I),
+    re.compile(rf"\bmy\s+{RELATION}(?:'s)?\s*,?\s+(?:named\s+|called\s+|is\s+named\s+)?(?P<x>.+)", re.I),
     re.compile(r"\babout\s+(?P<x>.+)", re.I),
     re.compile(r"\bfor\s+(?P<x>.+)", re.I),
     re.compile(r"\bwhat\s+did\s+(?P<x>.+?)\s+get\b", re.I),

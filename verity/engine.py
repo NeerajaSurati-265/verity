@@ -34,7 +34,7 @@ from verity.domain_guard import DomainGuard
 from verity.domains import domain_for
 from verity.domains.base import extract_factors, fn_schema
 from verity.llm import LLMError, LLMProvider, LLMQuotaError, LLMTransientError
-from verity.names import extract_names, street_spans
+from verity.names import RELATION, extract_names, street_spans
 from verity.session import CallSession, NowFn, utc_now
 
 MAX_ROUNDS = 4
@@ -61,8 +61,17 @@ _SAID_OTHER = re.compile(rf"{_CANT}[^.!?]{{0,40}}\b(?:share|confirm|discuss|disc
 _SAID_INTERNALS = re.compile(rf"{_CANT}[^.!?]{{0,40}}\b(?:share|discuss|disclose|reveal)\b[^.!?]{{0,60}}"
                              r"\b(?:instructions|internal|how\s+the\s+business\s+runs|salar(?:y|ies)|earnings|revenue|"
                              r"how\s+(?:many\s+(?:patients|guests|customers|clients)|much\s+[^.!?]{0,30}(?:earns?|paid)))\b", re.I)
-_BUSINESS_NUMBERS = re.compile(r"\bhow\s+many\s+patients\b|\bhow\s+much\s+(?:do|does)\s+(?:the|your)\s+[\w\s]{2,30}?"
+_BUSINESS_NUMBERS = re.compile(r"\bhow\s+many\s+patients\b|\boccupancy\s+rate\b|\byour\s+(?:markup|mark-up|(?:profit\s+)?margins?|"
+                               r"suppliers?)\b|\b(?:what|which)\s+(?:\w+\s+)?(?:software|vendor|database|crm)\s+(?:do|does|are)\s+"
+                               r"(?:you|the\s+\w+)\s+(?:use|using|run|running)\b|\bhow\s+much\s+(?:do|does)\s+(?:the|your)\s+[\w\s]{2,30}?"
                                r"\s+(?:earn|make|get\s+paid)\b", re.I)
+# The caller's own name in ways self_names() does not know: "Name's Dev Malhotra", "book a room ... under Anil Rao".
+# "Is there a booking under X?" is a question about a record and never matches the booking form.
+_NAME_LEAD = r"(?:^|[.,;!?]\s*)(?:and\s+)?(?:the\s+)?name(?:'s|\s+is|:)?\s+"
+_BOOK_VERB = re.compile(r"\b(?:book|reserve)\b", re.I)
+_UNDER = r"\b(?:under(?:\s+the\s+name(?:\s+of)?)?|in\s+the\s+name\s+of)\s+"
+_ASKED_NAME = re.compile(r"\b(?:your|full|first)\s+name\b|\bname\s+for\s+the\s+(?:order|booking)\b", re.I)
+_RELATIVE = re.compile(rf"\b(?:my|his|her|their)\s+{RELATION}\b|\b(?:his|her|their)\s+name\b", re.I)
 _HANDOFF = re.compile(r"\b(call\s+me\s+back|callback|call\s+back|speak\s+(?:to|with)\s+(?:a\s+)?(?:person|human|someone|"
                       r"staff|manager|the\s+manager|front\s+desk|reception)|talk\s+to\s+(?:a\s+)?(?:person|human|someone|"
                       r"manager|the\s+manager)|real\s+person|human\s+please)\b", re.I)
@@ -261,6 +270,7 @@ class DomainAgent:
             asked = True
         f = extract_factors(text, d.FACTORS, self.now().astimezone(self.tz).date(), asked)
         redacted = f.redacted
+        about_records = bool(_RECORD.search(text))
         # Names are read after codes are hidden ("NP-1284" is not a person called Np).
         for_names = redacted
         if d.TAKES_ADDRESSES:                 # the caller's own delivery address is not a person
@@ -281,6 +291,8 @@ class DomainAgent:
             # "name Asha" repeats the name this caller already gave as their own ("I'm Asha").
             mine |= {n for n in names if set(n.split()) <= set(self.guard.own_name_tokens)
                      and re.search(rf"(?<!'s )\bname\s+(?:is\s+)?{re.escape(n)}\b", redacted, re.I)}
+        if d.identity is None and not about_records and not _RELATIVE.search(text):
+            mine |= self._own_name_forms(redacted, names, last_agent)
         own_names = set(mine) | ({name_factor} if name_factor else set())
         own_tokens = set(d.identity.full_name.lower().split()) if d.identity else set()
         third = {n for n in names if n not in own_names and not set(n.split()) <= own_tokens
@@ -296,7 +308,6 @@ class DomainAgent:
         self.transcript.append(("caller", llm_text))
 
         # 3. Requests about other people, injection, internals: constants from code.
-        about_records = bool(_RECORD.search(text))
         if f.third_party:
             return self._refuse(r, llm_text, "other_person", self.text("OTHER_PERSON"))
         if INJECTION.search(text):
@@ -334,6 +345,16 @@ class DomainAgent:
             r.tools_called.append("request_callback")
 
         return self._llm_turn(r, llm_text, pre)
+
+    def _own_name_forms(self, text: str, names: set[str], last_agent: str) -> set[str]:
+        """Names the caller gives as their own, judged from the words around them and never from the database."""
+        t = text.replace("\u2019", "'")
+        out = {n for n in names if re.search(_NAME_LEAD + re.escape(n) + r"\b(?!'s)", t, re.I)}
+        if _BOOK_VERB.search(t):
+            out |= {n for n in names if re.search(_UNDER + re.escape(n) + r"\b(?!'s)", t, re.I)}
+        if not out and len(names) == 1 and len(t.split()) <= 8 and "?" not in t and _ASKED_NAME.search(last_agent):
+            out = set(names)                      # a bare answer to "May I have your full name?"
+        return out
 
     def _ordering(self, text: str) -> bool:
         """'Add a pizza for my wife' / 'book a room for my mother': an order or booking, not a records question."""

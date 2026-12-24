@@ -77,3 +77,56 @@ def normalise_dates(text: str) -> str:
     out = _YEAR.sub(_year, text or "")
     out = _DAY_AFTER.sub(_day_after, out)
     return _DAY_BEFORE.sub(_day_before, out)
+
+
+# ---------------------------------------------------------------- amounts
+_SCALES = {"thousand": 1_000, "lakh": 100_000, "lakhs": 100_000, "lac": 100_000, "lacs": 100_000,
+           "million": 1_000_000, "crore": 10_000_000, "crores": 10_000_000}
+_NUMTOK = "|".join([*_UNITS, *_TEENS, *_TENS, "hundred", *sorted(_SCALES, key=len, reverse=True)])
+_AMOUNT = re.compile(rf"\b(?:(\d[\d,]*(?:\.\d+)?){_SEP})?((?:{_NUMTOK})(?:{_SEP}(?:and{_SEP})?(?:{_NUMTOK}))*)\b"
+                     rf"(\s+rupees?\b|{_SEP}(?:per\s*cent|percent)\b)?", re.I)
+_VAGUE = re.compile(rf"\b(?:few|several|half|quarter|some|dozen)(?:{_SEP}a)?{_SEP}(?:hundred|thousand|lakhs?|lacs?|crores?|million)\b", re.I)
+
+
+def words_to_int(phrase: str, lead: float | None = None) -> int | None:
+    """"forty-two thousand four hundred and eighty" -> 42480. None when it is not one well-formed number."""
+    total, cur, last = 0, float(lead or 0), ("lead" if lead is not None else None)
+    prev_scale = None
+    for w in re.split(_SEP, phrase.lower()):
+        if w == "and":
+            continue
+        if w in _UNITS or w in _TEENS:
+            if last in ("unit", "lead") or (last == "ten" and w in _TEENS):
+                return None
+            cur, last = cur + (_UNITS.get(w) or _TEENS[w]), "unit"
+        elif w in _TENS:
+            if last in ("unit", "ten", "lead"):
+                return None
+            cur, last = cur + _TENS[w], "ten"
+        elif w == "hundred":
+            if last == "hundred" or cur >= 100:
+                return None
+            cur, last = (cur or 1) * 100, "hundred"
+        else:
+            sc = _SCALES[w]
+            if last == "scale" or (prev_scale is not None and sc >= prev_scale):
+                return None
+            total, cur, last, prev_scale = total + (cur or 1) * sc, 0.0, "scale", sc
+    return int(round(total + cur))
+
+
+def spoken_amounts(text: str) -> list[int | None]:
+    """Values of numbers written in words that could be an amount: followed by "rupees", or using hundred /
+    thousand / lakh / crore. None stands for one that cannot be read (the guard then blocks)."""
+    out: list[int | None] = [None for _ in _VAGUE.finditer(text or "")]
+    for m in _AMOUNT.finditer(text or ""):
+        tail = (m.group(3) or "").strip(" -").lower()
+        if tail.startswith("per"):
+            continue
+        big = re.search(r"hundred|thousand|la(?:kh|c)|crore|million", m.group(2), re.I)
+        if tail or big:
+            lead = float(m.group(1).replace(",", "")) if m.group(1) else None
+            v = words_to_int(m.group(2), lead)
+            if tail or v is None or not 1900 <= v <= 2100:       # "two thousand twenty-six" alone is a year
+                out.append(v)
+    return out

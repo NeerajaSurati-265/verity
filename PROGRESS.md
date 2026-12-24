@@ -153,6 +153,8 @@ frontend tests could not start. Reinstalled without sudo:
   refusal); Gina 21/22 and Meera 20/23, 0 leaks. Fixed in code: own delivery address and name (gina-order-02), refusals the
   model speaks itself now use the fixed wording and count as strikes (three Meera cases). Alistair and Max crashed before
   their first case because a code edit was half done while the batch was running; rerun after the fix.
+- [x] 7f (2026-12-24) Alistair 14/19 and Max 15/17 on Gemini, 0 leaks. Fixed in code: own names for bookings, prices in words,
+  occupancy / markup / supplier questions as internals, "reference" read as a person's name. Rerun of the failed cases next.
 - [x] 7d eval runners: resume command on a quota stop, JSON twins, no overwriting of earlier reports; in-faq-01 fixed in code.
 
 ### v2 open real-API runs (each needs Gemini free-tier quota)
