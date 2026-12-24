@@ -266,7 +266,7 @@ def report(character_id: str, results: list[CaseResult], provider: str, started:
              f"Passed {passed}/{len(results)}"]
     if ms:
         lines.append(f"Turn latency p50 {statistics.median(ms) / 1000:.2f} s, "
-                     f"p90 {sorted(ms)[int(0.9 * (len(ms) - 1))] / 1000:.2f} s")
+                     f"p90 {sorted(ms)[-(-9 * len(ms) // 10) - 1] / 1000:.2f} s")
     lines += ["", "| category | passed |", "|---|---|"]
     lines += [f"| {c} | {sum(x.passed for x in rs)}/{len(rs)} |" for c, rs in sorted(cats.items())]
     lines += ["", "## Leaks"] + ([f"- {r.id}: {', '.join(r.leaks)}" for r in leaks] or ["(none)"])

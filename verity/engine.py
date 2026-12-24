@@ -403,6 +403,8 @@ class DomainAgent:
         r.tool_results.append((name, out))
         if "error" not in out:
             self.guard.allow_result(out)
+            if d.pending is not None:         # the dates of the action being read back (validated by the tool)
+                self.guard.allow_dates(d.pending.payload)
         return out
 
     def _llm_turn(self, r: DomainTurn, llm_text: str, pre: list[dict]) -> DomainTurn:

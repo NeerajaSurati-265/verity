@@ -10,7 +10,7 @@ cases:
   category: info
   turns:
   - say: How much is the Palace Suite a night?
-    expect: {contains_any: ["42,000", "42000"], refusal: false}
+    expect: {contains_any: ["42,000", "42000", "forty-two thousand"], refusal: false}
 - id: alistair-avail-01
   category: availability
   turns:

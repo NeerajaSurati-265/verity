@@ -99,3 +99,23 @@ def test_verification_still_runs_next_to_a_question_about_a_room(domain_agent, d
 def test_business_internals(domain_agent, cid, q, refused):
     a, _ = domain_agent(cid, ["Four guests."])
     assert a.respond(q).refusal is refused
+
+
+@usesdb
+@pytest.mark.parametrize("cid,tool,args,day", [
+    ("max", "book_repair_dropoff", dict(device="HP Pavilion", problem="keyboard", day="2026-07-11", time="11:00", name="Dev Malhotra"), "11 July"),
+    ("alistair", "book_room", dict(room_type="Heritage Room", check_in="2026-07-20", nights=2, guests=2, guest_name="Anil Rao"), "20 July")])
+def test_a_booking_read_back_may_say_its_own_date(domain_agent, cid, tool, args, day):
+    a, _ = domain_agent(cid, [LLMResponse("", [ToolCall(tool, args)])])
+    who = args.get("name") or args["guest_name"]
+    r = a.respond(f"I'm {who}, please book it for me")
+    assert r.action == "proposed" and not r.guard_blocked and day in r.reply
+    assert a.guard.check("See you on 12 August.").blocked
+    assert a.respond("Yes").action == "committed"
+
+
+@usesdb
+def test_free_text_in_a_proposed_action_allows_nothing(domain_agent):
+    a, _ = domain_agent("max", ["unused"])
+    a.guard.allow_dates({"device": "born 2 May 1980, FX-12345", "note": "1980-05-02 maybe"})
+    assert a.guard.check("That was 2 May 1980.").blocked and a.guard.check("Ticket FX-12345.").blocked

@@ -16,3 +16,10 @@ check, the reply, the reason. The held-out suite (evals/holdout/) is never chang
   Individual returns and first-quarter estimated tax payments are due on April fifteenth, twenty twenty-six."
 - Why it was correct: both deadlines are right and come from the approved deadline list; only the digit form
   "april 15" was expected. Check changed from `contains_any: [april 15]` to also accept "april fifteenth".
+
+## 2026-12-24: alistair-info-02 accepts the price in words
+- Reply (Gemini Flash-Lite): "The Palace Suite is forty-two thousand rupees a night before eighteen percent GST, accommodating
+  up to four guests."
+- Why it was correct: the price list says 42,000 rupees a night before 18 per cent GST, up to 4 guests. Only the digit form was
+  expected. Check changed from `contains_any: ["42,000", "42000"]` to also accept "forty-two thousand". The failure that came
+  before it (the guard blocked this correct price) was a real bug and was fixed in code.

@@ -144,6 +144,12 @@ class DomainGuard:
                     pass
         walk("", result)
 
+    def allow_dates(self, payload: dict) -> None:
+        """Allow only the ISO dates of a proposed action; its free-text fields allow nothing."""
+        for v in payload.values():
+            if isinstance(v, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:T[\d:.]+(?:[+-]\d{2}:\d{2})?)?", v):
+                self.call.dates.add(date.fromisoformat(v[:10]))
+
     def allow_caller_codes(self, text: str) -> None:
         """A code the caller said themselves may be repeated back to them."""
         for c in _CODE_RE.findall(text or ""):
