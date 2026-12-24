@@ -23,6 +23,20 @@ Keys present: GEMINI_API_KEY (GEMINI_MODEL=gemini-3.5-flash). No Deepgram / Elev
 - [ ] PHASE 8 Show it off (landing, tour, how it's built, README, video script)
 - [ ] FINISH (tests, screenshots, SUMMARY-v2.md)
 
+### Toolchain (repaired 2026-12-24; everything lives on /data)
+The uv, Python 3.12, Node 22 and Playwright browsers under the home folder were gone, so `make test` and the
+frontend tests could not start. Reinstalled without sudo:
+- uv 0.14.0 in `/data/tools/uv` (`UV_INSTALL_DIR`), Python 3.12.16 in `/data/tools/python` (`UV_PYTHON_INSTALL_DIR`),
+  Node 22.24.0 in `/data/tools/node`, Playwright Chromium in `/data/tools/playwright` (`PLAYWRIGHT_BROWSERS_PATH`),
+  uv and npm caches in `/data/tools/cache`. The exports and PATH line are at the end of `~/.bashrc`; a shell that
+  does not read it needs `export PATH=/data/tools/uv:/data/tools/node/bin:$PATH` plus those variables.
+- `.venv` recreated with `uv sync --python 3.12 --extra dev` (the `dev` extra is needed for pytest). This created
+  `uv.lock`, now committed; some packages moved up a minor or patch version (e.g. fastapi 0.166 -> 0.168).
+- `web/`: `npm ci`, then `npx playwright install chromium`.
+- Confirmed from a fresh shell: `make test` 465 passed, Vitest 11 passed, web build OK, Playwright 6 passed.
+- Playwright rewrites the PNGs in docs/v2/screenshots on every run; restore them unless the change is wanted.
+- Commit messages carry no Co-Authored-By or "Generated with" lines (owner's instruction, 2026-12-24).
+
 ### v2 step log
 - [x] 1.1 Gemini provider on the official google-genai SDK (`models.generate_content[_stream]`,
   manual function calling, thought signatures kept as SDK Parts in memory), `stream()` on every
