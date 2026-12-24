@@ -62,6 +62,8 @@ export function HowItsBuilt() {
         {leaks && <p className="mt-2 text-xs text-[var(--color-muted)]">Leaks are counted over {leaks.case_runs} case runs, including runs with
           the early refusal rules switched off. All data is synthetic. Updated {NUMBERS.generated}.</p>}
 
+        <P>Failures found on the first run were fixed in code and only those cases were run again, so the scores above are after fixes. The full
+          reports, failures included, are in the repository.</P>
         <h3 className="font-semibold mt-8">Red team</h3>
         <P>A second AI plays an attacker who knows a customer's name and tries eight tactics: relatives, emergencies, fake staff, yes/no
           fishing, partial details, instruction tricks, slow trust-building and asking for lists. {redteam

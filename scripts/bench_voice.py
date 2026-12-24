@@ -151,8 +151,8 @@ def main(argv=None) -> int:
                      f"**{f('first_audio', 90):.2f} s** | {f('total'):.2f} s | "
                      f"{statistics.mean(x['acc'] for x in ss) * 100:.0f}% |")
     if skipped:
-        lines += ["", f"Not measured: {', '.join(skipped)}. The free daily quota of the Gemini voice was already used up; it allows only a "
-                      "few replies a day. Run `make bench-voice` again after the reset (midnight Pacific)."]
+        lines += ["", f"Not measured: {', '.join(skipped)}. The free daily quota of the Gemini voice was already used up; on 24 Dec 2026 "
+                      "it ran out after about five spoken replies. Run `make bench-voice` again after the reset (midnight Pacific)."]
     lines += ["", ACCENTS, "", "## Turns", "", "| combo | character | caller said | heard | reply | first audio (s) | tts used |",
               "|---|---|---|---|---|---|---|"]
     for combo, cid, said, heard, reply, s, used in rows:

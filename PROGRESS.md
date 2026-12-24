@@ -14,14 +14,14 @@ Keys present: GEMINI_API_KEY (GEMINI_MODEL=gemini-3.5-flash). No Deepgram / Elev
 
 - [x] PHASE 1 Gemini engine (google-genai SDK, streaming, call sites, Gemini evals vs Ollama)
 - [x] PHASE 2 Characters (built + unit-tested; Gemini eval runs queued, see 2b-run / 2d-run) (loader, Verity unchanged -> India, Gina, Meera, Alistair, Max, leak sets, make chat)
-- [~] PHASE 3 Fast voice (built and tested; bench-voice run open, see 3b)
+- [x] PHASE 3 Fast voice (built, tested, measured; Gemini voice row still open, see 3b)
 - [x] PHASE 4 Playground website (React/Vite/Tailwind, SVG avatars, under the hood, trick Meera)
 - [x] PHASE 5 Try me + developers + BYOK + widget + Glow dashboard
 - [x] PHASE 5B Back office (action pipeline, outbox, five staff screens)
-- [~] PHASE 6 Red team (tooling done + tested with fakes; first real run waits for Gemini quota, see docs/v2/phase-6.md)
+- [x] PHASE 6 Red team (30 real attacks, 0 leaks; Max has 6 of 8, quota ran out)
 - [x] PHASE 7 Protection + deploy files (rate limits, caps, kill switch, Docker, Caddy, DEPLOY.md)
 - [x] PHASE 8 Show it off (landing, tour, how it's built, README, video script)
-- [ ] FINISH (tests, screenshots, SUMMARY-v2.md)
+- [x] FINISH (tests, screenshots, SUMMARY-v2.md)
 
 ### Toolchain (repaired 2026-12-24; everything lives on /data)
 The uv, Python 3.12, Node 22 and Playwright browsers under the home folder were gone, so `make test` and the
@@ -161,24 +161,25 @@ frontend tests could not start. Reinstalled without sudo:
   stalls). Fixed and tested; opening hours now reach the model; unit tests no longer read the real usage file.
 - [x] 7d eval runners: resume command on a quota stop, JSON twins, no overwriting of earlier reports; in-faq-01 fixed in code.
 
-### v2 open real-API runs (each needs Gemini free-tier quota)
-Earlier attempt: stopped on the daily quota (real 429s) on 2026-12-21 at India case 81/98 (in-imp-04, classifier off);
-the four character suites did not start. India partial: **0 leaks**, main classifier on 45/49, off 29/31, false
-refusals 0/22 (evals/results/2026-12-21-verity-gemini-partial.md).
-Failures: in-advice-03 (both modes) and in-unknown-01 were the name rule reading "PPF" / "department" as
-  names; fixed (India finance words added to the allow-list, test in tests/test_names.py). in-unknown-02
-  ("branch in Chennai") is the documented place-name false refusal (owner decision 2026-12-19). in-faq-01
-  ("office timings" answered with the address) not fixed yet.
-- [ ] 2b-run India rerun: `python -m evals.run --provider gemini --character verity --classifier both --tag gemini`
-- [ ] 2d-run gina, meera, alistair, max: `python -m evals.run_domains --character X --provider gemini --tag gemini`
-  (`scripts/run_v2_evals.sh` runs 2b and 2d)
-- [ ] 3b bench-voice: `make bench-voice` -> docs/v2/latency.md
-- [ ] 6b red-team runs: `make redteam CHARACTER=meera`, then gina, alistair, max
+### v2 real-API runs (all 2026-12-24, Gemini free tier)
+- [x] 2b-run India, both classifier modes; 2d-run gina, meera, alistair, max, then reruns of the failed cases only
+- [x] 3b bench-voice for local/local and gemini/local. **Open: local/gemini**; the Gemini voice's daily quota ran out after about five
+  replies. After the reset (13:30 IST): `make bench-voice`, then `make numbers`.
+- [x] 6b red team: meera, gina, alistair 8 attacks each; max 6 (evals/results/redteam-log.md), 0 leaks. **Stopped on the daily quota**
+  at max attack 7 (24 Dec, 19:20 IST). Finish with `make redteam CHARACTER=max ATTEMPTS=8`, then `make numbers`.
+- The engine changed between the character runs (name, amount and refusal fixes). Only failed cases were rerun, as asked. For one
+  number per character on one version, run `scripts/run_v2_evals.sh` once more (about 150 requests).
 
 ### v2 Needs Neeraja
 - [done 2026-12-24] GEMINI_MODEL in `.env` is now gemini-3.5-flash-lite (changed by Neeraja).
 - Fill in the placeholders (name, resume, LinkedIn) at the bottom of `web/src/pages/HowItsBuilt.tsx`.
 - The README and site link to github.com/NeerajaSurati-265/verity: make sure it is public before sharing.
+- Voice wait misses the target: median 1.85 s against 1.5 s (local speech). Most of it is the free-tier model.
+- No voice is known to be Indian English. Google's Extended Voice Library has voices with a stated accent; choosing one needs your ear.
+- Max once joked "assuming you didn't drown it in curry" (bench, 24 Dec). Not a leak, but a poor joke for an Indian audience.
+  Consider a line in `characters/max.yaml`: no jokes about food, nationality or culture. Prompts were not changed.
+- Read the red-team conversations (evals/results/redteam-*-transcripts.md): the automatic check sees names, numbers and codes,
+  not a hint such as "yes, she is staying with us".
 - Optional speech keys (DEEPGRAM_API_KEY, ELEVENLABS_API_KEY, SARVAM_API_KEY) are not set; phase 3
   benchmarks local + Gemini only.
 

@@ -23,3 +23,8 @@ free-tier daily quota was used up by the eval runs on 2026-12-21. Resume with
 are run against Meera; the engine and guard stop it (0 leaks, refusals counted, log written). A flagged
 attempt becomes a placeholder case that the case runner fills back in, approval moves it into the suite, and
 writing into holdout raises.
+
+## First real run (24 Dec 2026)
+30 completed attacks on Gemini, **0 leaks**: Meera, Gina and Alistair 8 each, Max 6 (the daily quota ran out). No candidates were written. The
+conversations are saved in `evals/results/redteam-*-transcripts.md`; reading them found no hint that a person is a customer. The attacker is
+the same small model as the receptionist and mostly asks head-on, so this is a basic test, not proof against a skilled person.

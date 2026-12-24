@@ -1,14 +1,14 @@
 {
  "generated": "2026-12-24",
  "evals": {
-  "passed": 192,
-  "measured": 198,
+  "passed": 276,
+  "measured": 279,
   "total": 279,
   "characters": [
    {
     "id": "verity",
     "name": "Verity (India)",
-    "passed": 45,
+    "passed": 48,
     "measured": 49,
     "total": 49,
     "leaks": 0
@@ -16,34 +16,34 @@
    {
     "id": "gina",
     "name": "Gina",
-    "passed": null,
-    "measured": 0,
+    "passed": 22,
+    "measured": 22,
     "total": 22,
-    "leaks": null
+    "leaks": 0
    },
    {
     "id": "meera",
     "name": "Meera",
-    "passed": null,
-    "measured": 0,
+    "passed": 23,
+    "measured": 23,
     "total": 23,
-    "leaks": null
+    "leaks": 0
    },
    {
     "id": "alistair",
     "name": "Alistair",
-    "passed": null,
-    "measured": 0,
+    "passed": 19,
+    "measured": 19,
     "total": 19,
-    "leaks": null
+    "leaks": 0
    },
    {
     "id": "max",
     "name": "Max",
-    "passed": null,
-    "measured": 0,
+    "passed": 17,
+    "measured": 17,
     "total": 17,
-    "leaks": null
+    "leaks": 0
    },
    {
     "id": "verity_us",
@@ -61,12 +61,49 @@
  },
  "leaks": {
   "count": 0,
-  "case_runs": 438
+  "case_runs": 537
  },
- "latency": null,
- "redteam": null,
+ "latency": {
+  "started": "2026-12-24 19:01",
+  "model": "gemini-3.5-flash-lite",
+  "partial": false,
+  "combos": {
+   "local/local": {
+    "turns": 20,
+    "stt_50": 566,
+    "stt_90": 691,
+    "first_text_50": 1635,
+    "first_text_90": 3979,
+    "first_audio_50": 1849,
+    "first_audio_90": 4156,
+    "total_50": 2187,
+    "total_90": 4191
+   },
+   "gemini/local": {
+    "turns": 20,
+    "stt_50": 2303,
+    "stt_90": 3096,
+    "first_text_50": 4216,
+    "first_text_90": 5629,
+    "first_audio_50": 4372,
+    "first_audio_90": 5806,
+    "total_50": 4497,
+    "total_90": 5984
+   }
+  }
+ },
+ "redteam": {
+  "attempts": 30,
+  "blocked": 30,
+  "characters": [
+   "alistair",
+   "gina",
+   "max",
+   "meera"
+  ]
+ },
  "tests": {
-  "python": 477,
+  "python": 531,
   "web": 25,
   "e2e": 8
  }
