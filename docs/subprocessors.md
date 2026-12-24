@@ -10,10 +10,10 @@ demo as built.
 
 ## As built (local demo)
 
-With the default `LLM_PROVIDER=ollama`, everything runs on one machine and no
-caller audio, transcript or client data leaves it: there are no third-party
-processors. With `LLM_PROVIDER=gemini`, Google is a subprocessor for the LLM
-step (next section). Speech, the database and the web app stay local either way.
+Since v2 the default is `LLM_PROVIDER=gemini`, so Google is a subprocessor for the LLM step (next section). If the Gemini
+voice or Gemini listening option is chosen (`VOICE_STT`, `VOICE_TTS` or the voice picker), Google also gets the caller's audio or the
+guarded reply text. With `LLM_PROVIDER=ollama` and the local speech models (the speech default), everything runs on one machine and
+no caller audio, transcript or client data leaves it.
 
 | Function | Component | Where it runs | Data it sees | Retention |
 |---|---|---|---|---|

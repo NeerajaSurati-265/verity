@@ -286,6 +286,13 @@ Target: ~150 scripted test conversations (text-level first, then a subset run as
 | 2026-12-21 | Domain other-person rule: a turn naming someone else (or a relative) AND asking about records gets the constant OTHER_PERSON from code; a name in an order ("a pizza for my wife") goes on, blinded to [name] | A pizzeria or hotel hears other people's names in normal orders; the existence oracle is about records, which this rule covers byte-identically |
 | 2026-12-21 | DomainGuard (default deny): amounts only from the public price list or this call's tool results, reference codes only from tool results or the caller's own words, the business phone and the caller's own phone, dates only from tools or today | Same design as the CPA guard; a model cannot invent a price, a date or another customer's code |
 | 2026-12-21 | The pizzeria is "Gina's Corner Slice" (slug `cornerslice`), not "Nonna's Pizza": a web check found a real Bengaluru chain, Si Nonna's, and a Nonna's brand in Mumbai/Pune. Glow Dental Clinic, The Kensington Grand (Udaipur), FixIt Laptop Clinic and Maple & Co. (Pune) had no match in their city and sector | Characters and businesses must be invented and not confusable with real ones |
+| 2026-12-24 | Daily caps are three counters (LLM 400, Gemini STT 60, Gemini TTS 50 by default); eval, bench and red-team runs switch them off and stop on Google's real quota | Google's free tier is per project and per model; the LLM and STT share a model, so their caps together stay under the ~500 a day observed |
+| 2026-12-24 | When the day's quota is gone (our cap, or a 429 that names a per-day quota) the caller hears the fixed TAKING_BREAK line and the site shows the break screen, also mid-call; a per-minute 429 still gets SAY_AGAIN | "Say that again" is wrong when repeating cannot help |
+| 2026-12-24 | A visitor's own Gemini key is also used for Gemini speech in that call, and skips the shared caps and rate limiter | Otherwise their voice turns still spent the shared quota |
+| 2026-12-24 | The Gemini per-minute limiter is a sliding 60 s window instead of even spacing | Same limit; the old spacing put up to 7.5 s inside every turn with a tool call |
+| 2026-12-24 | "timing(s)" counts as "hours" in the approved-FAQ match | Indian English; in-faq-01 answered "office timings" with the address |
+| 2026-12-24 | The guided tour runs on the real engine with preset lines and falls back to a recorded real call, labelled "Recorded" | Honest demo that still works when the free quota is used up |
+| 2026-12-24 | Every number on the site and in the README is generated from result files (`make numbers`); no result shows "not measured yet" | Numbers cannot drift from the evidence |
 
 ---
 

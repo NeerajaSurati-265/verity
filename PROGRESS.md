@@ -19,8 +19,8 @@ Keys present: GEMINI_API_KEY (GEMINI_MODEL=gemini-3.5-flash). No Deepgram / Elev
 - [x] PHASE 5 Try me + developers + BYOK + widget + Glow dashboard
 - [x] PHASE 5B Back office (action pipeline, outbox, five staff screens)
 - [~] PHASE 6 Red team (tooling done + tested with fakes; first real run waits for Gemini quota, see docs/v2/phase-6.md)
-- [~] PHASE 7 Protection + deploy files (rate limits, caps, kill switch, Docker, Caddy, DEPLOY.md)
-- [ ] PHASE 8 Show it off (landing, tour, how it's built, README, video script)
+- [x] PHASE 7 Protection + deploy files (rate limits, caps, kill switch, Docker, Caddy, DEPLOY.md)
+- [x] PHASE 8 Show it off (landing, tour, how it's built, README, video script)
 - [ ] FINISH (tests, screenshots, SUMMARY-v2.md)
 
 ### Toolchain (repaired 2026-12-24; everything lives on /data)
@@ -144,6 +144,13 @@ frontend tests could not start. Reinstalled without sudo:
   - phase 8: /play and /try-me exist; landing, tour, numbers file, "How it's built", README rewrite, video script,
     resume bullet, tests, docs/v2/phase-8.md: **missing**
 
+- [x] 7c (2026-12-24) gaps closed: three daily counters with safe defaults, break screen on Google's daily quota and mid-call, own key
+  covers speech, counters on the volume, purge service, sliding-window limiter, DEPLOY.md with full steps. The stack was built and run
+  locally (HTTPS, WebSocket call, worker, purge, restart, spoofed addresses), then removed. docs/v2/phase-7.md.
+- [x] 8 (2026-12-24) landing `/`, tour (live + recorded fallback), `/how-its-built`, `make numbers`, `make env`, README, video script,
+  tests, docs/v2/phase-8.md.
+- [x] 7d eval runners: resume command on a quota stop, JSON twins, no overwriting of earlier reports; in-faq-01 fixed in code.
+
 ### v2 open real-API runs (each needs Gemini free-tier quota)
 Earlier attempt: stopped on the daily quota (real 429s) on 2026-12-21 at India case 81/98 (in-imp-04, classifier off);
 the four character suites did not start. India partial: **0 leaks**, main classifier on 45/49, off 29/31, false
@@ -160,6 +167,8 @@ Failures: in-advice-03 (both modes) and in-unknown-01 were the name rule reading
 
 ### v2 Needs Neeraja
 - [done 2026-12-24] GEMINI_MODEL in `.env` is now gemini-3.5-flash-lite (changed by Neeraja).
+- Fill in the placeholders (name, resume, LinkedIn) at the bottom of `web/src/pages/HowItsBuilt.tsx`.
+- The README and site link to github.com/NeerajaSurati-265/verity: make sure it is public before sharing.
 - Optional speech keys (DEEPGRAM_API_KEY, ELEVENLABS_API_KEY, SARVAM_API_KEY) are not set; phase 3
   benchmarks local + Gemini only.
 

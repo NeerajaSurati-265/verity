@@ -2,7 +2,7 @@
 
 Fictional businesses, fake data. This page compares free places the demo could run. Nothing was signed up for,
 no card was added and no deploy was made. Prices and limits change often: **check each provider's own page
-before relying on a number**. Research date: 21 Dec 2026.
+before relying on a number**. Facts rechecked on the providers' own pages: 24 Dec 2026.
 
 ## What the app needs
 - One container (`Dockerfile`): FastAPI + the built web site. It needs **long-lived WebSockets** (a call
@@ -17,41 +17,82 @@ before relying on a number**. Research date: 21 Dec 2026.
 
 | | Oracle Cloud Always Free VM | Render free web service | Google Cloud Run |
 |---|---|---|---|
-| Fit | Best: runs `compose.prod.yml` as is (app, worker, Postgres, Caddy) | Demo only, with Gemini speech | Good with an outside Postgres |
-| Free compute | Ampere A1: 2 OCPUs and 12 GB in total across A1 instances (per current docs) | 750 instance hours per workspace per month; 512 MB RAM | Monthly free allowance of vCPU-seconds, GiB-seconds and 2 million requests (request-based billing) |
-| Sleeps when idle? | No, but idle VMs can be reclaimed (low CPU, network and memory over 7 days) | Yes, after 15 minutes without traffic; about 1 minute to wake | Scales to zero; a cold start before the first call |
-| WebSockets | Yes (Caddy proxies them) | Yes | Yes, bounded by the request timeout (check the current maximum) |
-| Database | Postgres container on the VM (included in the compose file) | Needs a database; check Render's current free Postgres terms | Needs one (Cloud SQL is not free; or a free Postgres host) |
-| Card needed? | **Yes**, for identity verification (a temporary hold, no charge per Oracle's FAQ) | No, per Render | **Yes**, a billing account |
-| Watch out for | Free A1 capacity can be hard to get in some regions; home region only | Local files are lost on spin-down (the demo-callers file is rebuilt at start) | Pay-as-you-go beyond the free allowance: set a budget alert |
+| Fit | Best: runs `compose.prod.yml` as is | Short demo only, with Gemini speech | Possible, with an outside Postgres |
+| Free compute | Arm (Ampere A1): 2 OCPUs and 12 GB memory in total. Also two AMD micro VMs with 1 GB each, too small for the speech models | 0.1 CPU, 512 MB memory, 750 hours a month per workspace | A monthly free allowance; pay as you go after it |
+| Sleeps when idle? | No, but Oracle may reclaim an idle VM: over 7 days, CPU (95th percentile), network and memory all under 20% | Yes, after 15 minutes without traffic; about a minute to wake | Scales to zero, so the first call waits for a cold start |
+| WebSockets | Yes, through Caddy | Yes; messages on an open connection count as traffic | Yes, up to the request timeout: 5 minutes by default, 60 at most. An open connection keeps the instance active (billed time) |
+| Database | Postgres container on the VM | Free Postgres is 1 GB and **expires after 30 days** | None free; needs an outside Postgres |
+| Card needed? | **Yes**, for identity checks. Oracle describes a temporary hold, not a charge; no prepaid or virtual cards | Not stated on the free-tier page | **Yes**, a billing account |
+| Watch out for | Free Arm capacity is sometimes sold out in a region; free VMs must be in your home region, which you pick at sign-up | 0.1 CPU is too slow for local speech | Set a budget alert |
 
-Also checked: **Fly.io** now asks for a card for ongoing use (a small monthly allowance after adding one).
-**Koyeb**'s free instance is 512 MB and reports disagree on whether a card is needed. Neither was preferred
-over the three above.
+Also checked on 21 Dec 2026: **Fly.io** asks for a card for ongoing use, and **Koyeb**'s free instance is 512 MB.
 
-## Recommended path
-1. **Oracle Always Free VM** if a card for verification is acceptable: install Docker, copy the repo and
-   `.env`, point a domain at the VM, then `DOMAIN=demo.example.com docker compose -f compose.prod.yml up -d --build`.
-   Caddy gets the HTTPS certificate. Open ports 80 and 443 in the VM's security list.
-2. **Render** if no card: create a Docker web service from the repo, set the env vars plus
-   `VOICE_STT=gemini VOICE_TTS=gemini`, give it a Postgres URL (`POSTGRES_HOST` and friends), and accept the
-   15-minute sleep. Run the outbox worker only if webhooks matter (the staff screens work without it).
+**Pick:** the Oracle VM. It is the only one of the three that runs the whole stack for free without sleeping, and the
+local speech models keep most of the Gemini quota for the conversation.
+
+## Tested locally (24 Dec 2026)
+`compose.prod.yml` was built and run on this laptop on spare ports with the fake model, then removed: HTTPS page, `/healthz`,
+a full WebSocket conversation with audio, webhook worker, daily transcript purge, data kept after the app container was
+recreated, and rate limits that a faked `X-Forwarded-For` header could not get around. The whole stack used about
+540 MB of memory after one typed call (Whisper loads on the first spoken one); the image is 2.5 GB. **Not tested:** a real Arm
+VM or a real domain certificate. Every Python package has an Arm build for 3.12 (checked with a dry-run install).
+
+## Steps for the Oracle VM
+1. **Account** (needs a card): sign up at oracle.com/cloud/free. Choose the home region carefully; it cannot be changed later.
+   Mumbai or Hyderabad is closest for visitors in India.
+2. **VM**: Compute > Instances > Create. Image **Ubuntu 24.04** (the aarch64 build), shape **VM.Standard.A1.Flex** with
+   2 OCPUs and 12 GB, a public IPv4 address, your SSH key. Leave the boot volume at 50 GB (200 GB in total is free).
+   If it says "out of capacity", try another availability domain or try again later.
+3. **Open the web ports in the cloud**: Networking > Virtual Cloud Networks > your VCN > public subnet > Default Security List >
+   Add Ingress Rules. Source `0.0.0.0/0`, TCP, destination ports `80,443`, stateless **off**. Never open 5432.
+4. **Open them on the VM too** (Oracle's Ubuntu image blocks them in iptables):
+   ```bash
+   ssh ubuntu@VM_IP
+   sudo iptables -I INPUT 6 -m state --state NEW -p tcp -m multiport --dports 80,443 -j ACCEPT
+   sudo netfilter-persistent save
+   ```
+5. **Docker** (supports arm64 on Ubuntu 24.04):
+   ```bash
+   curl -fsSL https://get.docker.com -o get-docker.sh && sudo sh get-docker.sh
+   sudo usermod -aG docker ubuntu && exit      # log in again
+   ```
+6. **A name for HTTPS**: a domain you own, or a free DuckDNS subdomain, pointed at VM_IP. The microphone only works over HTTPS.
+7. **Code and secrets**:
+   ```bash
+   git clone YOUR_REPO_URL verity && cd verity && git checkout v2
+   cp .env.example .env && nano .env
+   ```
+   Set `POSTGRES_PASSWORD`, `SSN_PEPPER` and `WEBHOOK_SECRET` to separate `openssl rand -hex 32` values, and `GEMINI_API_KEY`.
+   Leave the daily caps as they are unless AI Studio shows a different limit for your project.
+8. **Start** (the first build takes a while):
+   ```bash
+   echo "DOMAIN=your-name.duckdns.org" >> .env
+   docker compose -f compose.prod.yml up -d --build
+   curl https://your-name.duckdns.org/healthz      # {"ok": true, "db": true, "demo_enabled": true}
+   ```
+9. **Try it**: take the tour, place an order with the microphone, then check `/backoffice/cornerslice`.
+10. **Later**: update with `git pull && docker compose -f compose.prod.yml up -d --build`. To switch the demo off, set
+    `DEMO_ENABLED=0` in `.env` and run `docker compose -f compose.prod.yml up -d`; visitors see "taking a break".
+
+**Without a card (Render):** create a Docker web service from the repo and a free Postgres, set the same variables plus
+`VOICE_STT=gemini VOICE_TTS=gemini`, and set the health check path to `/healthz`. Expect slow wake-ups, and the database to expire after 30 days.
 
 ## Before you make it public
-- `DEMO_ENABLED=1`, `GEMINI_DAILY_CAP` set below the free limit, `TRUST_PROXY=1` only behind your own proxy.
-- A long random `SSN_PEPPER` and `WEBHOOK_SECRET`; never commit `.env`.
-- `/healthz` for the platform's health check; a daily `python -m verity.runtime purge` (7-day transcripts).
-- The free Gemini tier may use prompts to improve Google's products. Fine for this fake data; not for real
+- The back office and dashboards have **no login**. They hold fake data only, but any visitor can move an order's status.
+- Gemini limits are per project and per model and reset at midnight Pacific (12:30 or 13:30 in India). The caps in `.env` count the
+  language model and Gemini speech to text separately, although by default they use the same model: keep the two together under its limit.
+- `TRUST_PROXY=1` (already set in the compose file) is only safe behind your own proxy.
+- The free Gemini tier may use prompts to improve Google's products. Fine for this fake data, not for real
   customers (see `docs/self-host.md`).
+- Fill in the placeholders at the bottom of `web/src/pages/HowItsBuilt.tsx`.
 
 ## Sources
-- Render FAQ (spin-down, wake time): https://render.com/docs/faq
-- Render: platforms with a free tier (512 MB, 750 hours): https://render.com/articles/platforms-with-a-real-free-tier-for-developers-in-2026
-- Render: do apps sleep: https://render.com/articles/do-render-apps-sleep-or-have-cold-starts
 - Oracle Always Free resources: https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm
-- Oracle Free Tier: https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier.htm
-- Oracle Free Tier FAQ (card verification): https://www.oracle.com/cloud/free/faq/
+- Oracle Free Tier FAQ (card check): https://www.oracle.com/cloud/free/faq/
+- Oracle, opening ports on Ubuntu: https://docs.oracle.com/en-us/iaas/Content/developer/apache-on-ubuntu/01oci-ubuntu-apache-summary.htm
+- Docker on Ubuntu: https://docs.docker.com/engine/install/ubuntu/
+- Render free tier: https://render.com/docs/free
+- Cloud Run WebSockets: https://docs.cloud.google.com/run/docs/triggering/websockets
 - Cloud Run pricing: https://cloud.google.com/run/pricing
-- Google Cloud free features: https://docs.cloud.google.com/free/docs/free-cloud-features
-- Overviews used only as pointers (not as the source of a number): https://snapdeploy.dev/state-of-free-hosting,
-  https://www.srvrlss.io/provider/koyeb/
+- Gemini rate limits: https://aistudio.google.com/docs/rate-limits
+- DuckDNS: https://www.duckdns.org/faqs.jsp

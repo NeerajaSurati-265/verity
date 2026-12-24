@@ -66,8 +66,8 @@
  "latency": null,
  "redteam": null,
  "tests": {
-  "python": 472,
-  "web": 15,
-  "e2e": 6
+  "python": 477,
+  "web": 25,
+  "e2e": 8
  }
 }

@@ -1,6 +1,15 @@
 PY ?= .venv/bin/python
+.DEFAULT_GOAL := up
 
-.PHONY: up down db-reset seed test psql chat bench-voice redteam approve-candidates
+# .env with random secrets (only if there is none)
+env:
+	python3 -m scripts.make_env
+
+# Refresh web/src/data/numbers.json and the README table from the latest results
+numbers:
+	PYTHONPATH= $(PY) -m scripts.build_numbers
+
+.PHONY: env numbers up down db-reset seed test psql chat bench-voice redteam approve-candidates
 
 up:
 	docker compose up -d --wait
