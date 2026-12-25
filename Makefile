@@ -24,8 +24,14 @@ seed:
 	$(PY) -m verity.seed
 
 # PYTHONPATH is cleared so system site-packages (e.g. ROS pytest plugins) do not leak in.
+# Three parts at once, each with its own database. One part: make test-part-1. One file: $(PY) -m pytest tests/test_x.py
+TEST_1 = tests/test_agent.py tests/test_deepgram.py tests/test_security.py
+TEST_2 = tests/test_tools.py tests/test_domains.py tests/test_gina.py tests/test_voice.py tests/test_voice_stream.py tests/test_model_refusals.py
+TEST_3 = $(filter-out $(TEST_1) $(TEST_2),$(wildcard tests/test_*.py))
 test:
-	PYTHONPATH= $(PY) -m pytest -q
+	@$(MAKE) --no-print-directory -j3 --output-sync=target test-part-1 test-part-2 test-part-3
+test-part-%:
+	@POSTGRES_TEST_DB=verity_test_$* PYTHONPATH= $(PY) -m pytest -q -p no:cacheprovider $(TEST_$*)
 
 psql:
 	docker compose exec db sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'

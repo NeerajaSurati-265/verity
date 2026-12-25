@@ -5,8 +5,11 @@ data reloaded before every test. They never depend on the random seed data.
 
 from __future__ import annotations
 
+import fcntl
 import os
+import tempfile
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import psycopg
@@ -75,8 +78,11 @@ def test_db() -> str:
         exists = admin.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,)).fetchone()
         if not exists:
             admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
-    with connect(name) as conn:
-        apply_schema(conn)
+    # Roles belong to the whole Postgres server, so parallel test runs set theirs up one after the other.
+    with open(Path(tempfile.gettempdir()) / "verity-test-schema.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        with connect(name) as conn:
+            apply_schema(conn)
     return name
 
 

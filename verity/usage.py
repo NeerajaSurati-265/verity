@@ -6,6 +6,7 @@ that provider is reached. Three counters, each with its own cap from env:
   gemini      the language model      GEMINI_DAILY_CAP      [400]
   gemini_stt  Gemini speech to text   GEMINI_STT_DAILY_CAP  [60]
   gemini_tts  Gemini text to speech   GEMINI_TTS_DAILY_CAP  [50]
+  deepgram    seconds of audio        DEEPGRAM_DAILY_SECONDS_CAP [3600]  (paid from a fixed credit, so no script lifts it)
 0 means no local cap (evals use that: the real quota stops them). Google counts
 requests per project and per model, and the LLM and STT default to the same
 model, so keep those two caps together below that model's daily limit (about
@@ -22,6 +23,7 @@ against the shared cap (`shared=False`).
 from __future__ import annotations
 
 import json
+import math
 import os
 import threading
 from datetime import datetime
@@ -33,7 +35,8 @@ _TZ = ZoneInfo("America/Los_Angeles")
 _ROOT = Path(__file__).resolve().parent.parent
 
 
-DEFAULT_CAPS = {"gemini": 400, "gemini_stt": 60, "gemini_tts": 50}
+DEFAULT_CAPS = {"gemini": 400, "gemini_stt": 60, "gemini_tts": 50, "deepgram": 3600}
+CAP_ENV = {"deepgram": "DEEPGRAM_DAILY_SECONDS_CAP"}
 
 
 def _file() -> Path:
@@ -55,7 +58,7 @@ def _load(path: Path) -> dict:
 def cap(provider: str) -> int:
     default = DEFAULT_CAPS.get(provider, 0)
     try:
-        raw = os.environ.get(f"{provider.upper()}_DAILY_CAP", "").strip()
+        raw = os.environ.get(CAP_ENV.get(provider, f"{provider.upper()}_DAILY_CAP"), "").strip()
         return int(raw) if raw else default
     except ValueError:
         return default              # a typo must not switch the cap off
@@ -93,9 +96,15 @@ def count(provider: str, n: int = 1, shared: bool = True) -> int:
     return _add(provider, n, cap(provider))
 
 
+def add_seconds(provider: str, seconds: float, shared: bool = True) -> None:
+    """Record audio seconds already sent. Never raises: the cap is checked before the next utterance."""
+    if shared and seconds > 0 and os.environ.get("USAGE_DISABLED") != "1":
+        _add(provider, math.ceil(seconds), 0)
+
+
 def no_local_caps() -> None:
     """For eval, bench and red-team runs: only the provider's real quota stops them."""
-    for p in DEFAULT_CAPS:
+    for p in ("gemini", "gemini_stt", "gemini_tts"):
         os.environ[f"{p.upper()}_DAILY_CAP"] = "0"
 
 

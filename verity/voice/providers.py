@@ -1,13 +1,14 @@
 """Speech providers behind two small interfaces (STT, TTS in pipeline.py), chosen per character with
 automatic fallback to the local models.
 
-  STT: local   faster-whisper base.en on CPU (no data leaves the machine)
+  STT: local   faster-whisper on CPU (no data leaves the machine)
+       deepgram  Deepgram Nova-3, streamed while the caller talks (verity/voice/listen.py, deepgram_live.py)
        gemini  Gemini audio understanding (models.generate_content with inline audio)
   TTS: local   Piper (the character's piper voice)
        gemini  Gemini TTS (models.generate_content, response_modalities AUDIO, a prebuilt or library voice). The accent and
                delivery instruction goes in the part's speech_metadata.style: the text itself is read out word for word
 
-Not built (no key on this machine; see PROGRESS.md "Needs Neeraja"): Deepgram, ElevenLabs, Sarvam.
+Not built (no key on this machine; see PROGRESS.md "Needs Neeraja"): ElevenLabs, Sarvam.
 Not used: Gemini Live. Its native-audio output would speak model text that never passed the output
 guard, and a text-only response mode is not documented; this key also lists no Live model.
 
@@ -17,6 +18,7 @@ Every provider is only ever given text that already passed the guard (TTS) or ca
 from __future__ import annotations
 
 import io
+import logging
 import os
 import time
 import wave
@@ -24,6 +26,8 @@ from typing import Callable
 
 from verity import usage
 from verity.voice.audio import pcm16_to_float, resample
+
+log = logging.getLogger("verity.voice")
 
 GEMINI_TTS_MODEL = "gemini-3.8-flash-lite-tts"
 GEMINI_STT_MODEL = "gemini-3.5-flash-lite"
@@ -117,6 +121,53 @@ class GeminiSTT:
         return (r.text or "").strip(), (time.perf_counter() - t0) * 1000
 
 
+DEEPGRAM_MODEL = "nova-3"
+DEEPGRAM_LANGUAGE = "en-IN"
+END_OF_SPEECH_MS = 500           # silence that ends a turn; the docs' 10 ms default cuts dictated digits apart
+
+
+class DeepgramSTT:
+    """Deepgram Nova-3. `open_live` streams one call; `transcribe` sends one finished recording (benchmarks, checks).
+
+    `mip_opt_out` is always on: without it Deepgram may keep the audio to improve its models
+    (https://developers.deepgram.com/trust-security/your-data)."""
+
+    def __init__(self, model: str | None = None, language: str | None = None, api_key: str | None = None, client=None):
+        self.model = model or os.environ.get("DEEPGRAM_MODEL") or DEEPGRAM_MODEL
+        self.language = language or os.environ.get("DEEPGRAM_LANGUAGE") or DEEPGRAM_LANGUAGE
+        self.name = f"deepgram:{self.model}:{self.language}"
+        self.shared = api_key is None
+        if client is None:
+            key = api_key or os.environ.get("DEEPGRAM_API_KEY", "")
+            if not key:
+                raise RuntimeError("DEEPGRAM_API_KEY is not set")
+            from deepgram import DeepgramClient
+            client = DeepgramClient(api_key=key, timeout=15, max_retries=0)
+        self._c = client
+
+    def live_params(self) -> dict:
+        # `extra` options are strings on the socket's query line.
+        return dict(model=self.model, language=self.language, encoding="linear16", sample_rate="16000", channels="1",
+                    smart_format="true", interim_results="true", endpointing=str(END_OF_SPEECH_MS),
+                    utterance_end_ms="1000", mip_opt_out="true")
+
+    def open_live(self, on_event: Callable[[str, str], None], on_error: Callable[[str], None]):
+        from verity.voice.deepgram_live import DeepgramLive
+        return DeepgramLive(self._c, self.live_params(), on_event, on_error).open()
+
+    def transcribe(self, pcm: bytes, sample_rate: int = 16000) -> tuple[str, float]:
+        t0 = time.perf_counter()
+        if len(pcm) < sample_rate // 5:        # under 0.1 s
+            return "", (time.perf_counter() - t0) * 1000
+        if self.shared and usage.remaining("deepgram") == 0:
+            raise RuntimeError("deepgram: today's seconds are used up")
+        r = self._c.listen.v1.media.transcribe_file(request=_wav_bytes(pcm, sample_rate), model=self.model,
+                                                    language=self.language, smart_format=True, mip_opt_out=True)
+        usage.add_seconds("deepgram", len(pcm) / 2 / sample_rate, self.shared)
+        alts = r.results.channels[0].alternatives
+        return (alts[0].transcript if alts else "").strip(), (time.perf_counter() - t0) * 1000
+
+
 class FallbackTTS:
     """Try the primary TTS; on any error use the fallback (and say so in `last_used`)."""
 
@@ -138,13 +189,26 @@ class FallbackTTS:
 
 
 class FallbackSTT:
+    _stuck = False
+
     def __init__(self, primary, fallback_factory: Callable):
         self.primary, self._fallback_factory, self._fallback = primary, fallback_factory, None
         self.name = primary.name
         self.last_used = primary.name
 
+    @property
+    def live(self):
+        """The streaming engine behind this, if it has one."""
+        return self.primary if hasattr(self.primary, "open_live") else None
+
+    def use_fallback(self) -> None:
+        """The streaming connection failed: the rest of this call is transcribed locally."""
+        self._stuck = True
+
     def transcribe(self, pcm: bytes, sample_rate: int = 16000):
         try:
+            if self._stuck:
+                raise RuntimeError("using the fallback for this call")
             out = self.primary.transcribe(pcm, sample_rate)
             self.last_used = self.primary.name
             return out
@@ -190,8 +254,22 @@ def make_tts(character, provider: str | None = None, api_key: str | None = None)
     return local_tts(*piper)
 
 
-def make_stt(provider: str | None = None, api_key: str | None = None):
-    name = provider or os.environ.get("VOICE_STT", "local")
+def stt_provider() -> str:
+    """The configured speech-to-text, or local when its key is missing."""
+    name = (os.environ.get("VOICE_STT") or "local").strip().lower()
+    key = {"deepgram": "DEEPGRAM_API_KEY", "gemini": "GEMINI_API_KEY"}.get(name)
+    return name if key and os.environ.get(key) else "local"
+
+
+def make_stt(provider: str | None = None, api_key: str | None = None, deepgram_key: str | None = None):
+    """The call's speech-to-text: `provider` or VOICE_STT (local | deepgram | gemini). A visitor's own Deepgram key
+    selects Deepgram for that call. No key, or any error later: local Whisper."""
+    name = "deepgram" if deepgram_key else provider or os.environ.get("VOICE_STT") or "local"
+    if name == "deepgram":
+        try:
+            return FallbackSTT(DeepgramSTT(api_key=deepgram_key), local_stt)
+        except RuntimeError:
+            log.warning("VOICE_STT=deepgram but DEEPGRAM_API_KEY is not set: using local Whisper")
     if name == "gemini":
         try:
             return FallbackSTT(GeminiSTT(api_key=api_key), local_stt)

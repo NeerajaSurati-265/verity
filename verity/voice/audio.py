@@ -17,9 +17,15 @@ def float_to_pcm16(x: np.ndarray) -> bytes:
 
 
 def resample(x: np.ndarray, src: int, dst: int) -> np.ndarray:
-    """Linear-interpolation resampler (good enough for speech at these rates)."""
+    """Linear-interpolation resampler. Going down, a low-pass filter runs first: without it, sound above the new
+    rate's limit folds back into the speech range as noise."""
     if src == dst or len(x) == 0:
         return x.astype(np.float32)
+    if dst < src and len(x) > 1:
+        t = np.arange(-32, 33)
+        fc = 0.45 * dst / src
+        h = 2 * fc * np.sinc(2 * fc * t) * np.hamming(len(t))
+        x = np.convolve(x, h / h.sum(), mode="full")[32:-32]
     n = int(round(len(x) * dst / src))
     t = np.linspace(0, len(x) - 1, n)
     return np.interp(t, np.arange(len(x)), x).astype(np.float32)

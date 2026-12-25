@@ -198,7 +198,7 @@ def test_own_key_is_used_for_speech_too(client, monkeypatch, domains_db):
     monkeypatch.setenv("LLM_PROVIDER", "fake")
     key, got = "AIza" + "D" * 35, []
     monkeypatch.setattr(byok, "validate", lambda k, model=None: k == key)
-    monkeypatch.setattr(providers, "make_stt", lambda p=None, k=None: got.append(k) or FakeSTT(""))
+    monkeypatch.setattr(providers, "make_stt", lambda p=None, k=None, dg=None: got.append(k) or FakeSTT(""))
     monkeypatch.setattr(providers, "make_tts", lambda c, p=None, k=None: got.append(k) or FakeTTS())
     with client.websocket_connect("/ws/talk/max?byok=1") as ws:
         ws.send_json({"type": "byok", "key": key})

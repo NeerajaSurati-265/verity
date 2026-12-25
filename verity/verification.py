@@ -12,6 +12,7 @@ import re
 from dataclasses import dataclass
 from datetime import date
 
+from verity.numwords import normalise_dates
 from verity.tools import parse_dob
 
 LAST4_PLACEHOLDER = "[last 4 digits given]"
@@ -25,11 +26,11 @@ _DOB_RES = [
     re.compile(r"\b\d{1,2}[/\-.]\d{1,2}[/\-.]\d{4}\b"),
     re.compile(r"\b\d{4}-\d{1,2}-\d{1,2}\b"),
 ]
-_DIGIT_WORDS = {"zero": "0", "oh": "0", "o": "0", "one": "1", "two": "2", "three": "3", "four": "4",
+DIGIT_WORDS = {"zero": "0", "oh": "0", "o": "0", "one": "1", "two": "2", "three": "3", "four": "4",
                 "five": "5", "six": "6", "seven": "7", "eight": "8", "nine": "9"}
 _SPOKEN4 = re.compile(r"\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)"
                       r"(?:[\s,\-]+(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)){3}\b", re.I)
-_DIGITS4 = re.compile(r"(?<![\d$,])\d[\s\-]?\d[\s\-]?\d[\s\-]?\d(?!\d|,\d)")
+_DIGITS4 = re.compile(r"(?<![\d$₹,])\d[\s\-]?\d[\s\-]?\d[\s\-]?\d(?!\d|,\d)")
 _LAST4_CONTEXT = re.compile(r"\b(last\s*(?:four|4)|social|ssn|security|digits|ss\s*#|ss\s+number|pan)\b", re.I)
 _YEAR_USE = re.compile(r"\b(?:for|in|my|the|of|tax\s+year)\s+$", re.I)
 _BARE = re.compile(r"^[\s\W]*(?:it's|its|it\s+is|sure|yes|yeah|ok|okay|um|uh)?[\s,]*$", re.I)
@@ -45,15 +46,57 @@ _THIRD_PARTY_ID = re.compile(
 
 # Speech-to-text artefacts (faster-whisper): "3,599" for a spoken last 4, "11 slash 28 slash 1979",
 # "DOB03 ...". A comma group preceded by "$" or by more digits ("$1,200", "12,500") is left alone.
-_STT_COMMA4 = re.compile(r"(?<![\d$,.])(\d),(\d{3})(?!\d|,\d|\.\d)")
+_STT_COMMA4 = re.compile(r"(?<![\d$₹,.])(\d),(\d{3})(?!\d|,\d|\.\d)")
 _STT_DOB_JOIN = re.compile(r"\b(dob)(?=\d)", re.I)
 _STT_SLASH = re.compile(r"\b(\d{1,2})\s+slash\s+(\d{1,2})\s+slash\s+(\d{4})\b", re.I)
+
+
+# Deepgram writes what it hears more literally: "03 08 1988", "5. 6. 7. 8.", "double five", "fifty six seventy eight",
+# "third August nineteen eighty eight". Each rule needs its whole pattern, so ordinary numbers are left alone.
+_DIGIT = r"(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)"
+_UNITS = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
+                                     "fifteen sixteen seventeen eighteen nineteen".split())}
+_TENS = {w: 10 * i for i, w in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(), 2)}
+_TENS_RE = "(?:" + "|".join(_TENS) + ")"
+_PAIR = rf"(?:{_TENS_RE}(?:[\s\-]+(?:one|two|three|four|five|six|seven|eight|nine))?|ten|eleven|twelve|\w+teen)"
+_STT_SPACED_DATE = re.compile(r"(?<![\d/.\-])\b(0?[1-9]|[12]\d|3[01])[\s,]+(0?[1-9]|[12]\d|3[01])[\s,]+((?:19|20)\d\d)\b")
+_STT_DOTTED4 = re.compile(r"(?<![\d.])\b(\d)\.\s+(\d)\.\s+(\d)\.\s+(\d)\b(?!\d)")
+_STT_REPEAT = re.compile(rf"\b(double|triple)\s+({_DIGIT}|\d)\b", re.I)
+# "last four four five six seven": the first "four" is not one of the digits.
+_STT_LAST_FOUR = re.compile(rf"\blast\s+four(?=(?:[\s,:]+(?:is|are|digits))*(?:[\s,\-:]+{_DIGIT}){{4}}\b)", re.I)
+_STT_PAIRS4 = re.compile(rf"\b({_PAIR})[\s,]+({_PAIR})\b(?!\s*(?:hundred|thousand|lakh|rupees|percent))", re.I)
+
+
+def _pair(s: str) -> int | None:
+    """"fifty six" -> 56, "twelve" -> 12."""
+    vals = [(_TENS | _UNITS).get(w) for w in re.split(r"[\s\-]+", s.strip().lower())]
+    return None if None in vals else sum(vals)
+
+
+def _pairs(m: re.Match) -> str:
+    a, b = _pair(m[1]), _pair(m[2])
+    return m.group(0) if a is None or b is None or a == 19 else f"{a:02d}{b:02d}"
+
+
+def _repeat(m: re.Match) -> str:
+    return " ".join([m[2]] * (2 if m[1].lower() == "double" else 3))
 
 
 def normalise_stt(text: str) -> str:
     text = _STT_COMMA4.sub(r"\1\2", text)
     text = _STT_DOB_JOIN.sub(r"\1 ", text)
-    return _STT_SLASH.sub(r"\1/\2/\3", text)
+    text = _STT_SLASH.sub(r"\1/\2/\3", text)
+    text = _STT_SPACED_DATE.sub(r"\1/\2/\3", text)
+    text = _STT_DOTTED4.sub(r"\1\2\3\4", text)
+    in_digits = normalise_dates(text)
+    if in_digits != text and any(rx.search(in_digits) for rx in _DOB_RES):
+        text = in_digits
+    if len(re.findall(rf"\b(?:{_DIGIT}|\d)\b", text, re.I)) >= 2:       # "double five seven eight", not "a double one"
+        text = _STT_REPEAT.sub(_repeat, text)
+    text = _STT_LAST_FOUR.sub("last digits", text)
+    if _LAST4_CONTEXT.search(text) or _BARE.match(_STT_PAIRS4.sub("", text)):
+        text = _STT_PAIRS4.sub(_pairs, text)
+    return text
 
 
 @dataclass
@@ -106,7 +149,7 @@ def extract_credentials(text: str, asked_for_last4: bool = False, today: date | 
     context = bool(_LAST4_CONTEXT.search(redacted)) or asked_for_last4
     m = _SPOKEN4.search(redacted)
     if m and (context or _BARE.match(redacted[:m.start()] + redacted[m.end():])):
-        last4 = "".join(_DIGIT_WORDS[w.lower()] for w in re.findall(r"[a-z]+", m.group(0), re.I))
+        last4 = "".join(DIGIT_WORDS[w.lower()] for w in re.findall(r"[a-z]+", m.group(0), re.I))
         redacted = redacted[:m.start()] + LAST4_PLACEHOLDER + redacted[m.end():]
     else:
         ctx = _LAST4_CONTEXT.search(redacted)

@@ -3,10 +3,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Avatar } from "../avatars/Avatar";
 import type { AvatarMood } from "../avatars/config";
-import { PrivacyLine } from "../components/PrivacyLine";
+import { PrivacyLine, speechLine, useSpeech } from "../components/PrivacyLine";
 import { BoardView } from "../components/BoardView";
 import { ByokPanel } from "../components/ByokPanel";
-import { getKey } from "../lib/byok";
+import { getDeepgramKey, getKey } from "../lib/byok";
 import { UnderTheHood } from "../components/UnderTheHood";
 import { FACTOR_LABELS, fetchCharacters, themeStyle, type Character, type DemoCaller } from "../lib/api";
 import { Call, type CallState, type Hood } from "../lib/call";
@@ -42,13 +42,15 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
   const [mood, setMood] = useState<AvatarMood>("idle");
   const [kitchen, setKitchen] = useState(false);
   const [pauseReason, setPauseReason] = useState("");
+  const [interim, setInterim] = useState("");
+  const stt = useSpeech();
   const [slow, setSlow] = useState(false);
   const call = useRef<Call | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => { fetchCharacters().then((cs) => setC(cs.find((x) => x.id === id) ?? null)); }, [id]);
   useEffect(() => () => call.current?.hangup(), []);
-  useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [lines]);
+  useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [lines, interim]);
   useEffect(() => {
     if (state === "talking") setMood("talking");
     else if (state === "thinking") setMood("thinking");
@@ -59,6 +61,7 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
   const start = async (withMic: boolean) => {
     const cl = new Call(id, {
       state: setState,
+      interim: setInterim,
       caption: (who, text) => setLines((ls) => [...ls, { who, text }]),
       level: setLevel,
       error: () => setPhase((p) => (p === "break" ? p : "ended")),
@@ -75,7 +78,7 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
         }
         if (d.ended) setTimeout(() => setPhase("ended"), 4000);
       },
-    }, { caller: caller?.phone, tts: voice, trick, byokKey: getKey() });
+    }, { caller: caller?.phone, tts: voice, trick, byokKey: getKey(), deepgramKey: getDeepgramKey() });
     call.current = cl;
     await cl.connect();
     if (withMic) {
@@ -110,7 +113,7 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
               <div className="flex flex-col gap-4" data-testid="intro">
                 <h2 className="font-semibold text-lg">Before you start</h2>
                 <p className="text-sm">{c.name} listens through your microphone. Speak normally and pause when you're done; interrupt any time.
-                  Your audio is turned into text and never stored. You can type instead.</p>
+                  {getDeepgramKey() ? speechLine("deepgram") : speechLine(stt)} We never store it. You can type instead.</p>
                 <label className="text-sm flex items-center gap-2">Voice:
                   <select value={voice} onChange={(e) => setVoice(e.target.value as "local" | "gemini")} className="border rounded px-2 py-1">
                     <option value="local">Fast local voice{c.voice.local_accent ? ` (${c.voice.local_accent.replace("_", " ")})` : ""}</option>
@@ -164,6 +167,8 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
                       </motion.p>
                     ))}
                   </AnimatePresence>
+                  {interim && <p className="rounded-2xl px-4 py-2 max-w-[85%] text-sm ml-auto border border-dashed border-[var(--c-primary)] text-[var(--c-primary)] italic"
+                    data-testid="interim">{interim}…</p>}
                   <div ref={endRef} />
                 </div>
                 {phase === "live" && (

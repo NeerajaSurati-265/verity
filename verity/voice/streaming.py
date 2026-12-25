@@ -46,6 +46,7 @@ class StreamingVoice:
         self._ack_pcm: tuple[bytes, int] | None = None
         self._cancel = threading.Event()
         self.domain = hasattr(agent, "domain")
+        self.stt_fallback: str | None = None      # why the local backup writes the words, if it does
 
     def cancel(self) -> None:
         self._cancel.set()
@@ -67,10 +68,11 @@ class StreamingVoice:
     def handle_audio(self, pcm: bytes, sample_rate: int, emit: Callable[[Chunk], None]) -> dict:
         t0 = time.perf_counter()
         text, stt_ms = self.stt.transcribe(pcm, sample_rate)
-        return self.handle_text(text, emit, t0=t0, stt_ms=stt_ms)
+        return self.handle_text(text, emit, t0=t0, stt_ms=stt_ms,
+                                heard_by=getattr(self.stt, "last_used", getattr(self.stt, "name", "?")))
 
     def handle_text(self, text: str, emit: Callable[[Chunk], None], t0: float | None = None,
-                    stt_ms: float = 0.0) -> dict:
+                    stt_ms: float = 0.0, heard_by: str | None = None) -> dict:
         t0 = t0 or time.perf_counter()
         self._cancel.clear()
         timings = {"stt": stt_ms}
@@ -118,7 +120,8 @@ class StreamingVoice:
             "timings_ms": {k: round(v) for k, v in timings.items()}, "ended": bool(turn.ended),
             "acked": acked.is_set(), "barged_in": self._cancel.is_set(),
             "quota_out": bool(getattr(turn, "quota_out", False)),
-            "under_the_hood": under_the_hood(turn)}))
+            "under_the_hood": under_the_hood(turn) | {
+                "heard_by": heard_by, "stt_fallback": self.stt_fallback if heard_by else None}}))
         return timings
 
 

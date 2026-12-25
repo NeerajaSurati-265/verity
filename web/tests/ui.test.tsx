@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Avatar } from "../src/avatars/Avatar";
 import { LOOKS } from "../src/avatars/config";
 import { UnderTheHood } from "../src/components/UnderTheHood";
-import { PRIVACY_LINE } from "../src/components/PrivacyLine";
+import { PrivacyLine, speechLine } from "../src/components/PrivacyLine";
 import { Home } from "../src/pages/Home";
 
 const CHAR = (id: string) => ({
@@ -31,11 +31,11 @@ describe("Avatar", () => {
 
 describe("Home", () => {
   it("shows five cards and the privacy line", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(
-      ["verity", "gina", "meera", "alistair", "max"].map(CHAR))));
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => new Response(JSON.stringify(
+      String(url).endsWith("/speech") ? { stt: "local" } : ["verity", "gina", "meera", "alistair", "max"].map(CHAR))));
     render(<MemoryRouter><Home /></MemoryRouter>);
     await waitFor(() => expect(screen.getAllByRole("link", { name: /Talk to/ })).toHaveLength(5));
-    expect(screen.getByTestId("privacy-line")).toHaveTextContent(PRIVACY_LINE);
+    expect(screen.getByTestId("privacy-line")).toHaveTextContent("We store no audio");
     expect(screen.getAllByText(/Fictional business · fake data/)).toHaveLength(5);
   });
 });
@@ -52,5 +52,22 @@ describe("Under the hood", () => {
       refusal_reason: null, guard: "blocked", guard_reasons: ["money"], action: null, latency_ms: 900 }} />);
     expect(screen.getByTestId("hood")).toHaveTextContent("blocked the reply (money)");
     expect(screen.getByTestId("hood")).toHaveTextContent("checked the price list");
+  });
+});
+
+describe("Speech to text is stated truthfully", () => {
+  it("names Deepgram and links its policy when the server uses it", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ stt: "deepgram" })));
+    render(<PrivacyLine />);
+    expect(screen.getByTestId("privacy-line")).toHaveTextContent("may be sent to a speech service");     // until we know
+    await waitFor(() => expect(screen.getByTestId("privacy-line")).toHaveTextContent(speechLine("deepgram")));
+    expect(screen.getByRole("link")).toHaveAttribute("href", expect.stringContaining("deepgram.com"));
+  });
+  it("shows who heard the caller, and why Deepgram was not used", () => {
+    const hood = { tools: [], verified_now: false, refused: false, refusal_reason: null, guard: "passed" as const, guard_reasons: [], action: null, latency_ms: 900 };
+    const { rerender } = render(<UnderTheHood open onToggle={() => {}} hood={{ ...hood, heard_by: "deepgram:nova-3:en-IN" }} />);
+    expect(screen.getByTestId("heard-by")).toHaveTextContent("Heard by Deepgram nova-3 (en-IN)");
+    rerender(<UnderTheHood open onToggle={() => {}} hood={{ ...hood, heard_by: "faster-whisper:base.en:int8", stt_fallback: "no_credit" }} />);
+    expect(screen.getByTestId("heard-by")).toHaveTextContent("Whisper base.en on this server. Deepgram is off for this call: its credit is used up");
   });
 });

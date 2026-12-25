@@ -3,6 +3,24 @@
 Autonomous build log. A new session should read this file, CLAUDE.md and
 `git log --oneline -30`, then continue from the first task that isn't done.
 
+## 2026-12-26: two tasks, one after the other (never push, no co-author lines)
+
+### Task 1: Deepgram speech-to-text for real voices
+- [x] 1.1 Audio path checked. **Two real bugs found and fixed**, each with a test that failed before the fix (`web/tests/vad.test.ts`,
+  `tests/test_deepgram.py`): the browser cut off the start of the first word (about 60 ms plus any soft sound before it; now 300 ms of
+  sound before speech is kept), and 48 kHz to 16 kHz had no low-pass filter, so sound above 8 kHz came back as noise on the speech.
+  Rate, channel count and format were right (16 kHz mono PCM16). `VOICE_DEBUG_SAVE_AUDIO=1` saves the last 5 utterances in
+  `/data/verity/.cache/debug-audio/`.
+- [x] 1.2 `VOICE_STT=deepgram` (nova-3, en-IN, smart formatting, `mip_opt_out`), streamed while the caller talks: live captions, the reply
+  starts on Deepgram's end-of-speech signal, any failure means local Whisper for that call (nothing said is lost) and shows in Under the
+  hood. Seconds cap, visitor's own key, log redaction, digits and dates as Deepgram writes them. Tests use fakes only.
+- [ ] 1.3 Whisper small.en vs base.en
+- [ ] 1.4 Privacy line (done), docs/subprocessors.md, docs/data-flow.md, README, How it's built
+- [ ] 1.5 Measure: accuracy, `bench-voice` deepgram/local and deepgram/gemini, `make numbers`
+
+### Task 2: live panel for every receptionist, Verity's Indian English voice, Meera in Hindi
+- [ ] A panel   - [ ] B Verity's voice   - [ ] C Meera's Hindi   - [ ] finish
+
 ## v2 phases (branch `v2`, started 2026-12-21; prompt: Verity v2 full build, 8 phases)
 
 Plan: one engine, five invented characters (Verity, Gina, Meera, Alistair, Max), playground site,

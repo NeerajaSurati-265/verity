@@ -1,7 +1,8 @@
-"""Speech to text: faster-whisper `base.en`, int8 on CPU. Models download to models/hf."""
+"""Local speech to text: faster-whisper (WHISPER_MODEL), int8 on CPU. Models download to models/hf."""
 
 from __future__ import annotations
 
+import os
 import time
 
 import numpy as np
@@ -10,12 +11,14 @@ from verity.db import PROJECT_ROOT
 from verity.voice.audio import pcm16_to_float, resample
 
 MODEL_DIR = PROJECT_ROOT / "models" / "hf"
+DEFAULT_MODEL = "base.en"
 
 
 class WhisperSTT:
-    def __init__(self, model: str = "base.en", compute_type: str = "int8", cpu_threads: int = 4):
+    def __init__(self, model: str | None = None, compute_type: str = "int8", cpu_threads: int = 4):
         from faster_whisper import WhisperModel   # heavy import, only when used
 
+        model = model or os.environ.get("WHISPER_MODEL") or DEFAULT_MODEL
         MODEL_DIR.mkdir(parents=True, exist_ok=True)
         self.name = f"faster-whisper:{model}:{compute_type}"
         self.model = WhisperModel(model, device="cpu", compute_type=compute_type,

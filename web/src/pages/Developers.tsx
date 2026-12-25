@@ -97,7 +97,7 @@ ok = hmac.compare_digest(want, v1) and abs(time.time() - t) <= 300`}</Code>
         <li>Questions about anyone else get one fixed sentence, word for word the same whether that person exists or not.</li>
         <li>Two failed verification attempts switch the call to general questions only; five failures from one number in
           24 hours lock verification for that number.</li>
-        <li>No audio is stored. Web transcripts are kept as text for 7 days, with verification answers and other people's
+        <li>We store no audio. Web transcripts are kept as text for 7 days, with verification answers and other people's
           names already removed, then deleted.</li>
         <li>The playground uses Google's Gemini free tier, which may use prompts to improve Google's products. That is fine for
           fake data and not for a real business: a real deployment needs paid, no-training, zero-retention terms (and a DPDP Act

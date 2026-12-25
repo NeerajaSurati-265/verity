@@ -27,7 +27,7 @@ from psycopg.types.json import Jsonb
 
 from verity.classifier import self_names
 from verity.session import CallSession, NowFn
-from verity.verification import extract_credentials
+from verity.verification import DIGIT_WORDS, extract_credentials
 
 LOCKOUT_FAILURES = 5
 LOCKOUT_WINDOW = timedelta(hours=24)
@@ -40,6 +40,7 @@ _CODE_PATTERNS = {
     "booking_ref": re.compile(r"\b(k\s*g)[\s\-#:]*((?:[a-z0-9][\s\-]?){4}[a-z0-9])\b", re.I),
     "ticket_no": re.compile(r"\b(f\s*x)[\s\-#:]*((?:\d[\s\-]?){4}\d)\b", re.I),
 }
+_CODE_IN_WORDS = re.compile(r"\b(n\s*p|k\s*g|f\s*x)((?:[\s,\-]+(?:zero|oh|one|two|three|four|five|six|seven|eight|nine|double|triple))+)\b", re.I)
 _CODE_PREFIX = {"order_no": "NP-", "booking_ref": "KG-", "ticket_no": "FX-"}
 _PLACEHOLDER = {"order_no": "[order number given]", "booking_ref": "[booking reference given]",
                 "ticket_no": "[ticket number given]", "dob": "[date of birth given]",
@@ -62,9 +63,20 @@ class Factors:
     third_party: bool = False
 
 
+def _code_digits(m: re.Match) -> str:
+    """"n p one double two three" -> "n p 1223"."""
+    out, times = "", 1
+    for w in re.findall(r"[a-z]+", m.group(2).lower()):
+        if w in ("double", "triple"):
+            times = 2 if w == "double" else 3
+        else:
+            out, times = out + DIGIT_WORDS[w] * times, 1
+    return f"{m.group(1)} {out}"
+
+
 def extract_factors(text: str, wanted: list[str], today, asked: bool = False) -> Factors:
     """Find verification answers in one caller turn and replace them with placeholders."""
-    out = Factors(redacted=text or "")
+    out = Factors(redacted=_CODE_IN_WORDS.sub(_code_digits, text or ""))
     for key in ("order_no", "booking_ref", "ticket_no"):
         if key not in wanted:
             continue
@@ -74,7 +86,7 @@ def extract_factors(text: str, wanted: list[str], today, asked: bool = False) ->
             out.redacted = out.redacted[:m.start()] + _PLACEHOLDER[key] + out.redacted[m.end():]
     if "phone_last4" in wanted or "dob" in wanted:
         # "my phone ends in 7513": the CPA parser reads "in 7513" as a year, so say what it is.
-        out.redacted = _ENDS_IN.sub("last four ", out.redacted)
+        out.redacted = _ENDS_IN.sub("last digits ", out.redacted)
         c = extract_credentials(out.redacted, asked_for_last4=asked, today=today, day_first=True)
         out.third_party = c.third_party
         out.redacted = c.redacted

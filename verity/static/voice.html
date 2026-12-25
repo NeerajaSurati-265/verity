@@ -142,7 +142,11 @@ function stopRec() {
   // Downsample to 16 kHz, 16-bit PCM.
   const ratio = audioCtx.sampleRate / 16000, n = Math.floor(all.length / ratio);
   const pcm = new Int16Array(n);
-  for (let i = 0; i < n; i++) { const s = Math.max(-1, Math.min(1, all[Math.floor(i * ratio)])); pcm[i] = s * 32767; }
+  for (let i = 0; i < n; i++) {                     // average each group of samples: a simple low-pass filter
+    const from = Math.floor(i * ratio), to = Math.max(from + 1, Math.floor((i + 1) * ratio));
+    let s = 0; for (let k = from; k < to; k++) s += all[k];
+    pcm[i] = Math.max(-1, Math.min(1, s / (to - from))) * 32767;
+  }
   if (n < 3200) { $("status").textContent = "Too short; hold the button while you speak."; return; }
   ws.send(pcm.buffer); busy = true;
   $("status").textContent = "Transcribing and thinking…";

@@ -1,14 +1,16 @@
-import { DEFAULT_VAD, Vad, resampleTo16k, rms, toPcm16 } from "./vad";
+import { DEFAULT_VAD, Resampler16k, Segmenter, toPcm16 } from "./vad";
 
 export interface Hood {
   tools: string[]; verified_now: boolean; refused: boolean; refusal_reason: string | null;
   guard: "passed" | "blocked"; guard_reasons: string[]; action: string | null; latency_ms: number;
+  heard_by?: string; stt_fallback?: string | null;       // which speech-to-text wrote the caller's words, and why it is the backup
 }
 export interface TurnDone { text: string; timings_ms?: Record<string, number>; ended?: boolean; under_the_hood?: Hood; greeting?: boolean }
 export type CallState = "connecting" | "listening" | "thinking" | "talking" | "ended";
 export interface CallEvents {
   state(s: CallState): void;
   caption(who: "caller" | "agent", text: string): void;
+  interim?(text: string): void;         // words heard so far, while the caller is still talking ("" clears them)
   done(d: TurnDone): void;
   level(v: number): void;               // speaking amplitude 0..1 drives the avatar's mouth
   error(msg: string): void;
@@ -27,22 +29,23 @@ export class Call {
   private playing?: AudioBufferSourceNode;
   private mic?: MediaStream;
   private proc?: ScriptProcessorNode;
-  private chunks: Float32Array[] = [];
-  private vad = new Vad();
+  private seg?: Segmenter;
+  private down?: Resampler16k;
+  private answered = false;              // the server already has this utterance's words
   private raf = 0;
   muted = false;
   private typedPending = false;
   private closed = false;
   state: CallState = "connecting";
 
-  constructor(private characterId: string, private ev: CallEvents, private opts: { caller?: string; tts?: string; trick?: boolean; silent?: boolean; byokKey?: string | null } = {}) {}
+  constructor(private characterId: string, private ev: CallEvents, private opts: { caller?: string; tts?: string; trick?: boolean; silent?: boolean; byokKey?: string | null; deepgramKey?: string | null } = {}) {}
 
   connect(): Promise<void> {
     const q = new URLSearchParams();
     if (this.opts.caller) q.set("caller", this.opts.caller);
     if (this.opts.tts) q.set("tts", this.opts.tts);
     if (this.opts.trick) q.set("trick", "1");
-    if (this.opts.byokKey) q.set("byok", "1");          // a flag only: the key itself goes in the first message
+    if (this.opts.byokKey || this.opts.deepgramKey) q.set("byok", "1");   // a flag only: keys go in the first message
     this.ws = new WebSocket(`${WS_BASE()}/ws/talk/${this.characterId}?${q}`);
     if (!this.opts.silent) {                              // the guided tour shows captions only
       this.ctx = new AudioContext();
@@ -56,7 +59,8 @@ export class Call {
     this.tick();
     return new Promise((res) => (this.ws.onopen = () => {
       // The visitor's own key travels inside the socket, never in the URL.
-      if (this.opts.byokKey) this.ws.send(JSON.stringify({ type: "byok", key: this.opts.byokKey }));
+      if (this.opts.byokKey || this.opts.deepgramKey)
+        this.ws.send(JSON.stringify({ type: "byok", key: this.opts.byokKey ?? undefined, deepgram_key: this.opts.deepgramKey ?? undefined }));
       res();
     }));
   }
@@ -67,6 +71,16 @@ export class Call {
     // Typed text is captioned when sent; only speech needs the server's transcript.
     if (m.type === "break") { this.ev.pause?.((m as unknown as { reason: string }).reason); return; }
     if (m.type === "slow_down") { this.ev.slowDown?.(); this.setState("listening"); return; }
+    if (m.type === "interim") {
+      this.ev.interim?.(m.text ?? "");
+      if (m.text && (this.playing || this.queue.length)) this.stopSpeaking();   // the caller went on talking
+      return;
+    }
+    if (m.type === "transcript") {
+      this.answered = true;
+      this.ev.interim?.("");
+      if (!this.typedPending) this.setState("thinking");      // streaming: the server decides when the caller has finished
+    }
     if (m.type === "transcript" && m.text && !this.typedPending) this.ev.caption("caller", m.text);
     if (m.type === "transcript") this.typedPending = false;
     if ((m.type === "sentence" || m.type === "ack") && m.audio_wav_b64) {
@@ -116,35 +130,37 @@ export class Call {
   }
 
   async startMic(): Promise<void> {
-    this.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    this.mic = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     const src = this.ctx!.createMediaStreamSource(this.mic);
     // ScriptProcessor is deprecated but universally available; 20 ms frames at the context rate.
     const frame = Math.pow(2, Math.round(Math.log2(this.ctx!.sampleRate * 0.02)));
     this.proc = this.ctx!.createScriptProcessor(frame, 1, 1);
     this.proc.onaudioprocess = (e) => {
-      if (this.muted) return;
-      const data = new Float32Array(e.inputBuffer.getChannelData(0));
-      const evt = this.vad.push(rms(data));
-      if (evt === "start") {
-        this.chunks = [];
+      const seg = this.seg!;
+      if (this.muted) { if (seg.reset()) this.control("speech_drop"); return; }
+      const { event, audio } = seg.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+      if (event === "start") {
         if (this.playing || this.queue.length) this.stopSpeaking();   // barge-in
+        this.down = new Resampler16k(this.ctx!.sampleRate);
+        this.answered = false;
+        this.control("speech_start");
       }
-      if (this.vad.speaking || evt === "end") this.chunks.push(data);
-      if (evt === "end") this.sendUtterance();
+      for (const a of audio) this.sendAudio(this.down!.push(a));
+      if (event === "end") { this.sendAudio(this.down!.flush()); if (!this.answered) this.setState("thinking"); this.control("speech_end"); }
+      if (event === "drop") this.control("speech_drop");
     };
+    this.seg = new Segmenter(this.ctx!.sampleRate);
     src.connect(this.proc);
     this.proc.connect(this.ctx!.destination);
     this.setState("listening");
   }
 
-  private sendUtterance() {
-    const total = this.chunks.reduce((n, c) => n + c.length, 0);
-    const all = new Float32Array(total);
-    let o = 0;
-    for (const c of this.chunks) { all.set(c, o); o += c.length; }
-    this.chunks = [];
-    this.setState("thinking");
-    this.ws.send(toPcm16(resampleTo16k(all, this.ctx!.sampleRate)));
+  private control(type: "speech_start" | "speech_end" | "speech_drop") {
+    if (this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ type }));
+  }
+  /** 16 kHz mono 16-bit PCM, sent while the caller is still talking. */
+  private sendAudio(x: Float32Array) {
+    if (x.length && this.ws.readyState === WebSocket.OPEN) this.ws.send(toPcm16(x));
   }
 
   private tick = () => {

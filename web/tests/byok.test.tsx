@@ -28,4 +28,18 @@ describe("BYOK", () => {
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("doesn't look like"));
     expect(f).not.toHaveBeenCalled();
   });
+  it("keeps a Deepgram key the same way, separately", async () => {
+    const f = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ ok: true })));
+    render(<ByokPanel />);
+    fireEvent.click(screen.getByText("Use my own Deepgram API key"));
+    fireEvent.change(screen.getByLabelText("Deepgram API key"), { target: { value: "a1".repeat(20) } });
+    fireEvent.click(screen.getByText("Save key"));
+    await waitFor(() => expect(screen.getByText("Remove my Deepgram key")).toBeInTheDocument());
+    expect(JSON.parse(f.mock.calls[0][1]!.body as string).provider).toBe("deepgram");
+    expect(sessionStorage.getItem("verity.byok.deepgram")).toBe("a1".repeat(20));
+    expect(localStorage.getItem("verity.byok.deepgram")).toBeNull();
+    expect(getKey()).toBeNull();
+    fireEvent.click(screen.getByText("Remove my Deepgram key"));
+    expect(sessionStorage.getItem("verity.byok.deepgram")).toBeNull();
+  });
 });
