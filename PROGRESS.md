@@ -14,9 +14,12 @@ Autonomous build log. A new session should read this file, CLAUDE.md and
 - [x] 1.2 `VOICE_STT=deepgram` (nova-3, en-IN, smart formatting, `mip_opt_out`), streamed while the caller talks: live captions, the reply
   starts on Deepgram's end-of-speech signal, any failure means local Whisper for that call (nothing said is lost) and shows in Under the
   hood. Seconds cap, visitor's own key, log redaction, digits and dates as Deepgram writes them. Tests use fakes only.
-- [ ] 1.3 Whisper small.en vs base.en
-- [ ] 1.4 Privacy line (done), docs/subprocessors.md, docs/data-flow.md, README, How it's built
-- [ ] 1.5 Measure: accuracy, `bench-voice` deepgram/local and deepgram/gemini, `make numbers`
+- [x] 1.3 `WHISPER_MODEL`: `small.en` 1.2 s an utterance (max 1.3), `base.en` 0.4 s. Under the 2 s limit, so `small.en` is the default.
+- [x] 1.4 Privacy line on every page (says what this server really uses), subprocessors, data-flow, README, How it's built.
+- [x] 1.5 Measured (docs/v2/latency.md, docs/v2/stt.json). Deepgram used about 305 s of audio, roughly $0.02 at $0.0043 to $0.0048 a
+  minute (from their pricing page; the key may not read the balance, 403). **Found on the way:** `smart_format` writes dates in US order even for `en-IN`, so it is off.
+  - **Stop point:** `deepgram/gemini` not measured, the Gemini voice's free quota is used up until 13:30 IST. Resume:
+    `.venv/bin/python -m scripts.bench_voice --combos deepgram/gemini --keep && make numbers`
 
 ### Task 2: live panel for every receptionist, Verity's Indian English voice, Meera in Hindi
 - [ ] A panel   - [ ] B Verity's voice   - [ ] C Meera's Hindi   - [ ] finish

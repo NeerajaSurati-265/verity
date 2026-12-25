@@ -129,6 +129,10 @@ END_OF_SPEECH_MS = 500           # silence that ends a turn; the docs' 10 ms def
 class DeepgramSTT:
     """Deepgram Nova-3. `open_live` streams one call; `transcribe` sends one finished recording (benchmarks, checks).
 
+    Not `smart_format`: it rewrites every date in US order, also with en-IN ("third August 1988" became 08/03/1988,
+    "three, eight, nineteen eighty eight" became 381988), so a caller with the right date of birth would fail.
+    `numerals` keeps the words as said.
+
     `mip_opt_out` is always on: without it Deepgram may keep the audio to improve its models
     (https://developers.deepgram.com/trust-security/your-data)."""
 
@@ -148,7 +152,7 @@ class DeepgramSTT:
     def live_params(self) -> dict:
         # `extra` options are strings on the socket's query line.
         return dict(model=self.model, language=self.language, encoding="linear16", sample_rate="16000", channels="1",
-                    smart_format="true", interim_results="true", endpointing=str(END_OF_SPEECH_MS),
+                    numerals="true", punctuate="true", interim_results="true", endpointing=str(END_OF_SPEECH_MS),
                     utterance_end_ms="1000", mip_opt_out="true")
 
     def open_live(self, on_event: Callable[[str, str], None], on_error: Callable[[str], None]):
@@ -162,7 +166,8 @@ class DeepgramSTT:
         if self.shared and usage.remaining("deepgram") == 0:
             raise RuntimeError("deepgram: today's seconds are used up")
         r = self._c.listen.v1.media.transcribe_file(request=_wav_bytes(pcm, sample_rate), model=self.model,
-                                                    language=self.language, smart_format=True, mip_opt_out=True)
+                                                    language=self.language, numerals=True, punctuate=True,
+                                                    mip_opt_out=True)
         usage.add_seconds("deepgram", len(pcm) / 2 / sample_rate, self.shared)
         alts = r.results.channels[0].alternatives
         return (alts[0].transcript if alts else "").strip(), (time.perf_counter() - t0) * 1000

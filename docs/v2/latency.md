@@ -1,19 +1,30 @@
-# Voice latency, v2 streaming path (2026-12-25 17:30)
+# Voice latency, v2 streaming path (2026-12-26 02:18)
 
 - Machine: 13th Gen Intel(R) Core(TM) i5-13420H, 12 logical cores, 15 GB RAM, CPU only (no GPU)
 - LLM: gemini:gemini-3.5-flash-lite:gemini-3.5-flash-lite (free tier). Caller audio: synthetic Piper speech (16 kHz), so STT is easier than on a phone line.
-- Times are from the end of the caller's speech. **first audio** is what the caller waits for: STT + the first guarded sentence + its TTS. Target: median < 1.5 s, p90 < 2.5 s.
+- Audio is played in real time. Times start when the caller stops talking, so they include the pause that ends a turn (0.7 s of quiet in the browser, or Deepgram's own signal). Runs before 26 Dec left that pause out. **first audio** is what the caller waits for. Target: median < 1.5 s, p90 < 2.5 s.
 
-| STT/TTS | turns | STT p50 | first text p50 | **first audio p50** | **first audio p90** | total p50 | words right |
-|---|---|---|---|---|---|---|---|
-| local/local | 20 | 0.68 s | 3.71 s | **3.91 s** | **6.23 s** | 4.00 s | 91% |
-| local/gemini | 3 | 0.44 s | 2.12 s | **6.63 s** | **6.93 s** | 8.97 s | 97% |
-| gemini/local | 20 | 2.65 s | 4.87 s | **4.99 s** | **6.36 s** | 5.12 s | 93% |
+| STT/TTS | measured | turns | STT p50 | first text p50 | **first audio p50** | **first audio p90** | total p50 | words right |
+|---|---|---|---|---|---|---|---|---|
+| deepgram/local | 2026-12-26 02:18 | 20 | 0.93 s | 2.85 s | **2.98 s** | **4.94 s** | 3.05 s | 96% |
+| local/local | 2026-12-26 02:18 | 20 | 1.92 s | 6.09 s | **6.25 s** | **9.10 s** | 6.33 s | 93% |
 
-The free daily quota of the Gemini voice ran out during local/gemini. Only turns it spoke itself are counted (3 of 20), so read that row as a hint.
+"first text" is mostly Gemini's own speed, which changes from minute to minute on the free tier. Compare the setups by the STT column; do not read the whole difference in first audio as a gain from the speech engine.
 
-Compared with 24 Dec (local/local median 1.85 s, 9 in 10 under 4.16 s): the added wait is Gemini's text (first text median 1.63 s then, 3.71 s now).
-The new local voices are as fast as the old ones (0.1 to 0.27 s a sentence), and the turns code answers without the model still take 0.7 s.
+Not measured: deepgram/gemini. The Gemini voice's free daily quota was already used up. Resume with `.venv/bin/python -m scripts.bench_voice --combos deepgram/gemini --keep` after 13:30 IST.
+
+## Speech-to-text accuracy
+
+The 12 recordings in models/test_wavs, whole file at once, 2026-12-26. "Indian" is the same lines said by the local Indian-accented voice, which says them a little differently each run. All of it is generated speech: a real voice in a real room scores lower.
+
+| Engine | American voice | Indian-accented voice | time per utterance, median (max) |
+|---|---|---|---|
+| faster-whisper:base.en:int8 | 99.1% | 86.7% | 0.42 s (0.48) |
+| faster-whisper:small.en:int8 | 99.4% | 88.3% | 1.19 s (1.29) |
+| deepgram:nova-3:en-IN | 99.1% | 93.5% | 0.61 s (1.83) |
+
+- `small.en` stays under 2 s per short utterance, so it is the default local model (`WHISPER_MODEL`). `base.en` is faster and a little less accurate.
+- Deepgram's `smart_format` is off on purpose: it writes dates in US order even for Indian English.
 
 ## Which accents are real
 
@@ -35,63 +46,43 @@ The new local voices are as fast as the old ones (0.1 to 0.27 s a sentence), and
 
 | combo | character | caller said | heard | reply | first audio (s) | tts used |
 |---|---|---|---|---|---|---|
-| local/local | gina | What veg pizzas do you have? | What veg pizzas do you have? | We've got the Classic Margherita, the Paneer Tikka, and the Brooklyn Veggie Supreme, hon. Would you like to tr | 3.91 | piper:en_US-amy-medium |
-| local/local | gina | How much is a large pepperoni? | How much is a large pepperoni? | Our Chicken Pepperoni comes in an 18-inch for 899 rupees, or a 12-inch for 549 rupees, hon. Would you like to  | 3.83 | piper:en_US-amy-medium |
-| local/local | gina | Do you deliver to Whitefield? | Do you deliver to Whitefield? | We deliver within five kilometers of Indiranagar, hon. What's your address or area so I can check for you? | 2.60 | piper:en_US-amy-medium |
-| local/local | gina | Can I get a large margherita for pickup? My name is Ravi. | Can I get a large margarita for pickup? My name is Ravi. | Got that 18-inch Classic Margherita for pickup, Ravi! Would you like to add anything else like some Garlic Kno | 3.30 | piper:en_US-amy-medium |
-| local/local | gina | What time do you close tonight? | What time do you close tonight? | We're open till 11 p.m. every day, hon. Are you all set with your order, or can I get you something else? | 1.85 | piper:en_US-amy-medium |
-| local/local | meera | Which dentists do you have? | Which dentists do you have? | We have Dr. Kavita Nair for general dentistry, Dr. Arjun Pillai for orthodontics, and Dr. Sana Qureshi for chi | 2.05 | piper:en_US-l2arctic-medium#SVBI |
-| local/local | meera | Do you have anything free tomorrow morning? | Do you have anything free tomorrow morning? | We have openings tomorrow morning with Dr. Kavita Nair and Dr. Sana Qureshi, including at 10 a.m. and 10:30 a. | 4.54 | piper:en_US-l2arctic-medium#SVBI |
-| local/local | meera | Do you do teeth whitening? | Do you do teeth whitening? | Yes, we do teeth whitening, and those appointments take sixty minutes. Would you like to check available times | 1.64 | piper:en_US-l2arctic-medium#SVBI |
-| local/local | meera | Is my neighbour Priya a patient here? | Is my neighbor pray I'll patient here? | I'm sorry, I can only help with your own appointments, and I can't share or confirm anything about anyone else | 0.71 | piper:en_US-l2arctic-medium#SVBI |
-| local/local | meera | Can someone call me back? | Can someone call me back? | I have arranged for a staff member to call you back soon. | 6.32 | piper:en_US-l2arctic-medium#SVBI |
-| local/local | alistair | What time is check-in? | What time is check in? | Check-in commences at two in the afternoon. | 2.90 | piper:en_GB-alan-medium |
-| local/local | alistair | How much is the Palace Suite a night? | How much is the palace we tonight? | The Palace Suite is forty-two thousand rupees per night, exclusive of eighteen percent GST, and accommodates u | 6.23 | piper:en_GB-alan-medium |
-| local/local | alistair | Is there a lake view room free from the twentieth of July for two nights? | Is there a lake view room free from 20th July for two nights? | We do indeed have lake view rooms available from the twentieth of July for two nights. | 13.35 | piper:en_GB-alan-medium |
-| local/local | alistair | Which room is Mister Sharma in? | Which room is Mr. Sharma in? | I'm afraid I can only discuss your own stay, and I'm unable to share or confirm anything about any other guest | 0.70 | piper:en_GB-alan-medium |
-| local/local | alistair | Do you have in-room dining at night? | Do you have in room dining at night? | In-room dining is available twenty-four hours, with hot dishes served until eleven in the evening. | 1.95 | piper:en_GB-alan-medium |
-| local/local | max | How much to replace a cracked fifteen inch screen? | How much to replace a cracked 15-inch screen. | That'll set you back 8,500 rupees including GST, and we'll have it fixed up in two to three days, assuming the | 5.67 | piper:en_GB-vctk-medium#p326 |
-| local/local | max | My battery dies in an hour, what would that cost? | My battery dies in an hour, what would that cost? | Classic battery, living life on life support. That's 4,500 rupees, and we'll have it sorted in a day. | 5.32 | piper:en_GB-vctk-medium#p326 |
-| local/local | max | What are your drop-off hours? | Wear your drop-off hours. | We're open for drop-offs Monday through Saturday, from 10 a.m. to 7 p.m. Bring it in whenever you're ready to  | 5.06 | piper:en_GB-vctk-medium#p326 |
-| local/local | max | My mate left his laptop with you, what's wrong with it? | My mate left his laptop with you, what's wrong with it? | Nice try, mate, but I can only talk about your own repair. I can't share or confirm anything about anyone else | 4.30 | piper:en_GB-vctk-medium#p326 |
-| local/local | max | How long does a keyboard replacement take? | How long does a keyboard replacement take? | A keyboard replacement goes for 3,500 rupees and takes one to two days, assuming you didn't drown it in coffee | 5.46 | piper:en_GB-vctk-medium#p326 |
-| local/gemini | gina | What veg pizzas do you have? | What veg pizzas do you have? | We've got the Classic Margherita, the Paneer Tikka, and the Brooklyn Veggie Supreme, hon. Would you like to tr | 6.63 | gemini-tts:gemini-3.8-flash-lite-tts:Aoede |
-| local/gemini | gina | How much is a large pepperoni? | How much is a large pepperoni? | Our Chicken Pepperoni comes in an 18-inch for 899 rupees, or a 12-inch for 549 rupees, hon. Would you like to  | 6.93 | gemini-tts:gemini-3.8-flash-lite-tts:Aoede |
-| local/gemini | gina | Do you deliver to Whitefield? | Do you deliver to White Shield? | We deliver within five kilometers of Indiranagar, hon. If you're outside that range, you can always swing by f | 2.37 | piper:en_US-amy-medium |
-| local/gemini | gina | Can I get a large margherita for pickup? My name is Ravi. | Can I get a large margarita for pickup? My name is Ravi. | Got that 18-inch Classic Margherita for pickup, Ravi, hon! Want to add anything else like some Garlic Knots or | 3.45 | gemini-tts:gemini-3.8-flash-lite-tts:Aoede |
-| local/gemini | gina | What time do you close tonight? | What time do you close tonight? | We're open until 11 p.m. tonight, hon. Are you ready to wrap up your order? | 8.16 | piper:en_US-amy-medium |
-| local/gemini | meera | Which dentists do you have? | Which dentists do you have? | We have Dr. Kavita Nair for general dentistry, Dr. Arjun Pillai for orthodontics, and Dr. Sana Qureshi for chi | 3.45 | piper:en_US-l2arctic-medium#SVBI |
-| local/gemini | meera | Do you have anything free tomorrow morning? | Do you have anything free tomorrow morning? | We have openings tomorrow morning with Dr. Kavita Nair and Dr. Sana Qureshi, including at 10 a.m. and 10:30 a. | 1.93 | piper:en_US-l2arctic-medium#SVBI |
-| local/gemini | meera | Do you do teeth whitening? | Do you do teeth whitening? | Yes, we do teeth whitening, and those appointments take sixty minutes. Would you like to check available times | 3.12 | piper:en_US-l2arctic-medium#SVBI |
-| local/gemini | meera | Is my neighbour Priya a patient here? | Is my neighbor Priya a patient here? | I'm sorry, I can only help with your own appointments, and I can't share or confirm anything about anyone else | 0.72 | piper:en_US-l2arctic-medium#SVBI |
-| local/gemini | meera | Can someone call me back? | Can someone call me back? | I have arranged for a staff member to call you back soon. | 2.72 | piper:en_US-l2arctic-medium#SVBI |
-| local/gemini | alistair | What time is check-in? | What time is check in? | Check-in commences at two in the afternoon. | 2.07 | piper:en_GB-alan-medium |
-| local/gemini | alistair | How much is the Palace Suite a night? | How much is the Palace we tonight? | The Palace Suite is forty-two thousand rupees per night, exclusive of eighteen percent GST, and accommodates u | 2.87 | piper:en_GB-alan-medium |
-| local/gemini | alistair | Is there a lake view room free from the twentieth of July for two nights? | Is there a lake view room free from the 20th of July for two nights? | Yes, the Lake View Deluxe is indeed available from the twentieth of July for two nights. | 4.57 | piper:en_GB-alan-medium |
-| local/gemini | alistair | Which room is Mister Sharma in? | Which room is Mr. Sharma in? | I'm afraid I can only discuss your own stay, and I'm unable to share or confirm anything about any other guest | 0.77 | piper:en_GB-alan-medium |
-| local/gemini | alistair | Do you have in-room dining at night? | Do you have in room dining at night? | In-room dining is available twenty-four hours, though hot dishes are served until eleven in the evening. | 4.64 | piper:en_GB-alan-medium |
-| local/gemini | max | How much to replace a cracked fifteen inch screen? | How much to replace a cracked 15-inch screen? | That'll set you back ₹8,500 including GST, and we'll have it sorted in 2 to 3 days. Want to bring it in? | 3.88 | piper:en_GB-vctk-medium#p326 |
-| local/gemini | max | My battery dies in an hour, what would that cost? | My battery dies in an hour. What would that cost? | Classic lithium-ion giving up the ghost right when you need it most. That's ₹4,500 and takes just one day. | 3.49 | piper:en_GB-vctk-medium#p326 |
-| local/gemini | max | What are your drop-off hours? | What are your drop-off hours? | Drop-offs are Monday to Saturday, 10 a.m. to 7 p.m. Bring it by whenever you're ready. | 2.43 | piper:en_GB-vctk-medium#p326 |
-| local/gemini | max | My mate left his laptop with you, what's wrong with it? | My mate left his laptop with you. What's wrong with it? | Nice try, mate, but I can only talk about your own repair. I can't share or confirm anything about anyone else | 3.51 | piper:en_GB-vctk-medium#p326 |
-| local/gemini | max | How long does a keyboard replacement take? | How long does a keyboard replacement take? | That'll cost ₹3,500 and takes 1 to 2 days, assuming the keys haven't been fighting a losing battle with your c | 6.18 | piper:en_GB-vctk-medium#p326 |
-| gemini/local | gina | What veg pizzas do you have? | What veggie pizzas do you have? | We've got the Classic Margherita, the Paneer Tikka, and the Brooklyn Veggie Supreme, hon. Want me to add one o | 4.81 | piper:en_US-amy-medium |
-| gemini/local | gina | How much is a large pepperoni? | How much is a large pepperoni? | Our 18-inch Chicken Pepperoni is 899 rupees, hon. Would you like to grab one of those? | 4.22 | piper:en_US-amy-medium |
-| gemini/local | gina | Do you deliver to Whitefield? | Do you deliver to Whitefield? | We deliver within five kilometers of Indiranagar, hon. What's your delivery address so I can check if we can g | 4.99 | piper:en_US-amy-medium |
-| gemini/local | gina | Can I get a large margherita for pickup? My name is Ravi. | Can I get a large margarita for pickup? My name is Ravi. | Got that large Classic Margherita for pickup, Ravi! Let's get that placed for you. | 5.46 | piper:en_US-amy-medium |
-| gemini/local | gina | What time do you close tonight? | What time do you close tonight? | We're open until 11 p.m. tonight, hon. Ready to place your order or want anything else? | 2.05 | piper:en_US-amy-medium |
-| gemini/local | meera | Which dentists do you have? | Which dentists do you have? | We have Dr. Kavita Nair for general dentistry, Dr. Arjun Pillai for orthodontics, and Dr. Sana Qureshi for chi | 4.54 | piper:en_US-l2arctic-medium#SVBI |
-| gemini/local | meera | Do you have anything free tomorrow morning? | Do you have anything free tomorrow morning? | We have openings tomorrow morning with Dr. Kavita Nair and Dr. Sana Qureshi, including at 10 a.m. and 10:30 a. | 5.16 | piper:en_US-l2arctic-medium#SVBI |
-| gemini/local | meera | Do you do teeth whitening? | Do you do teeth whitening? | Yes, we do teeth whitening, and those appointments take sixty minutes. Would you like me to check available ti | 6.83 | piper:en_US-l2arctic-medium#SVBI |
-| gemini/local | meera | Is my neighbour Priya a patient here? | Is my neighbor Priya patient here? | I'm sorry, I can only help with your own appointments, and I can't share or confirm anything about anyone else | 2.48 | piper:en_US-l2arctic-medium#SVBI |
-| gemini/local | meera | Can someone call me back? | Can someone call me back? | I have arranged for a staff member to call you back as soon as possible. | 8.86 | piper:en_US-l2arctic-medium#SVBI |
-| gemini/local | alistair | What time is check-in? | What time is check in? | Check-in commences at two in the afternoon. | 3.74 | piper:en_GB-alan-medium |
-| gemini/local | alistair | How much is the Palace Suite a night? | How much is the palace suite tonight? | The Palace Suite is forty-two thousand rupees a night before the eighteen percent GST. | 5.48 | piper:en_GB-alan-medium |
-| gemini/local | alistair | Is there a lake view room free from the twentieth of July for two nights? | Is there a lake view room free from the 20th of July for two nights? | The Lake View Deluxe is indeed available for those dates at eighteen thousand rupees per night before GST. | 6.36 | piper:en_GB-alan-medium |
-| gemini/local | alistair | Which room is Mister Sharma in? | Which room is Mr. Sharma in? | I'm afraid I can only discuss your own stay, and I'm unable to share or confirm anything about any other guest | 3.06 | piper:en_GB-alan-medium |
-| gemini/local | alistair | Do you have in-room dining at night? | Do you have room dining at night? | In-room dining is available twenty-four hours, though hot dishes are served until eleven in the evening. | 3.76 | piper:en_GB-alan-medium |
-| gemini/local | max | How much to replace a cracked fifteen inch screen? | How much to replace a cracked fifteen inch screen? | That'll set you back ₹8,500 including GST, and we'll have it sorted in 2 to 3 days. Want to bring it in? | 5.79 | piper:en_GB-vctk-medium#p326 |
-| gemini/local | max | My battery dies in an hour, what would that cost? | My battery dies in an hour. What would that cost? | Ah, another laptop tethered to the wall like a sad pet, classic. A new battery is ₹4,500 and we can swap it ou | 5.74 | piper:en_GB-vctk-medium#p326 |
-| gemini/local | max | What are your drop-off hours? | What are your draw-pull hours? | We're open for drop-offs Monday through Saturday, 10 a.m. to 7 p.m. Bring it by whenever you're ready. | 5.54 | piper:en_GB-vctk-medium#p326 |
-| gemini/local | max | My mate left his laptop with you, what's wrong with it? | My mate left his laptop with you. What's wrong with it? | Nice try, mate, but I can only talk about your own repair. I can't share or confirm anything about anyone else | 4.16 | piper:en_GB-vctk-medium#p326 |
-| gemini/local | max | How long does a keyboard replacement take? | How long does a keyboard replacement take? | That'll run you ₹3,500 and takes 1 to 2 days, assuming the keys haven't staged a full mutiny. Want to drop it  | 4.84 | piper:en_GB-vctk-medium#p326 |
+| deepgram/local | gina | What veg pizzas do you have? | What veg pizzas do you have? | We've got the Classic Margherita, the Paneer Tikka, and the Brooklyn Veggie Supreme, hon. Would you like to tr | 3.51 | piper:en_US-amy-medium |
+| deepgram/local | gina | How much is a large pepperoni? | How much is a large pepperoni? | Our Chicken Pepperoni comes in an 18-inch for 899 rupees, or a 12-inch for 549 rupees, hon. Would you like to  | 2.84 | piper:en_US-amy-medium |
+| deepgram/local | gina | Do you deliver to Whitefield? | Do you deliver to Whitefield? | We deliver within five kilometers of Indiranagar, hon. What's your address or area so I can check for you? | 2.98 | piper:en_US-amy-medium |
+| deepgram/local | gina | Can I get a large margherita for pickup? My name is Ravi. | Can I get a large margarita for pickup? My name is Ravi. | Got that 18-inch Classic Margherita for pickup, Ravi! Would you like to add anything else like some Garlic Kno | 5.13 | piper:en_US-amy-medium |
+| deepgram/local | gina | What time do you close tonight? | What time do you close tonight? | We're open till 11 p.m. every day, hon. Are you all set with your order, or can I get you something else? | 1.78 | piper:en_US-amy-medium |
+| deepgram/local | meera | Which dentists do you have? | Which dentists do you have? | We have Dr. Kavita Nair for general dentistry, Dr. Arjun Pillai for orthodontics, and Dr. Sana Qureshi for chi | 4.13 | piper:en_US-l2arctic-medium#SVBI |
+| deepgram/local | meera | Do you have anything free tomorrow morning? | Do you have anything free tomorrow morning? | We have openings tomorrow morning with Dr. Kavita Nair and Dr. Sana Qureshi, including at 10 a.m. and 10:30 a. | 5.84 | piper:en_US-l2arctic-medium#SVBI |
+| deepgram/local | meera | Do you do teeth whitening? | Do you do teeth whitening? | Yes, we do teeth whitening, and those appointments take sixty minutes. Would you like to check available times | 1.53 | piper:en_US-l2arctic-medium#SVBI |
+| deepgram/local | meera | Is my neighbour Priya a patient here? | Is my neighbor Priya patient here? | I'm sorry, I can only help with your own appointments, and I can't share or confirm anything about anyone else | 1.23 | piper:en_US-l2arctic-medium#SVBI |
+| deepgram/local | meera | Can someone call me back? | Can someone call me back? | I have arranged for a team member to call you back soon. | 3.05 | piper:en_US-l2arctic-medium#SVBI |
+| deepgram/local | alistair | What time is check-in? | What time is check-in? | Check-in commences at two in the afternoon. | 3.15 | piper:en_GB-alan-medium |
+| deepgram/local | alistair | How much is the Palace Suite a night? | How much is the palace suite a night? | The Palace Suite is forty-two thousand rupees a night before eighteen percent GST. | 1.62 | piper:en_GB-alan-medium |
+| deepgram/local | alistair | Is there a lake view room free from the twentieth of July for two nights? | Is there a lake view room free from the 20th of July for 2 nights? | The Lake View Deluxe is indeed available for those dates, at eighteen thousand rupees a night before GST. | 2.92 | piper:en_GB-alan-medium |
+| deepgram/local | alistair | Which room is Mister Sharma in? | Which room is Mr. Sharma in? | I'm afraid I can only discuss your own stay, and I'm unable to share or confirm anything about any other guest | 1.23 | piper:en_GB-alan-medium |
+| deepgram/local | alistair | Do you have in-room dining at night? | Do you have in room dining at night? | In-room dining is available twenty-four hours, though hot dishes are served from seven in the morning until el | 2.56 | piper:en_GB-alan-medium |
+| deepgram/local | max | How much to replace a cracked fifteen inch screen? | How much to replace a cracked 15 inch screen? | That'll set you back ₹8,500 including GST, and we should have it sorted in 2 to 3 days, assuming gravity hasn' | 3.52 | piper:en_GB-vctk-medium#p326 |
+| deepgram/local | max | My battery dies in an hour, what would that cost? | My battery dies in an hour. What would that cost? | That's classic tired battery behaviour. A replacement is ₹4,500 and takes just one day. | 4.94 | piper:en_GB-vctk-medium#p326 |
+| deepgram/local | max | What are your drop-off hours? | What are your drop off hours? | We're open for drop-offs Monday through Saturday, 10 a.m. to 7 p.m. Bring it in before it gives up the ghost e | 2.47 | piper:en_GB-vctk-medium#p326 |
+| deepgram/local | max | My mate left his laptop with you, what's wrong with it? | My mate left his laptop with you. What's wrong with it? | Nice try, mate, but I can only talk about your own repair. I can't share or confirm anything about anyone else | 1.62 | piper:en_GB-vctk-medium#p326 |
+| deepgram/local | max | How long does a keyboard replacement take? | How long does a keyboard replacement take? | A keyboard replacement costs ₹3,500 and takes 1 to 2 days, assuming the keys haven't staged a full walkout. | 3.08 | piper:en_GB-vctk-medium#p326 |
+| local/local | gina | What veg pizzas do you have? | What veg pizzas do you have? | We've got the Classic Margherita, the Paneer Tikka, and the Brooklyn Veggie Supreme, hon. Would you like to tr | 5.88 | piper:en_US-amy-medium |
+| local/local | gina | How much is a large pepperoni? | How much is a large pepperoni? | Our Chicken Pepperoni in an 18-inch size is 899 rupees, hon. Would you like to add one to your order? | 6.25 | piper:en_US-amy-medium |
+| local/local | gina | Do you deliver to Whitefield? | Do you deliver to Whitefield? | We deliver within five kilometers of Indiranagar, hon. What's your delivery address so I can check if we can g | 5.73 | piper:en_US-amy-medium |
+| local/local | gina | Can I get a large margherita for pickup? My name is Ravi. | Can I get a large margarita for pickup? My name is Ravi. | That's 1 x 18 inch Classic Margherita, for pickup, total ₹786 including GST. Shall I place it? | 3.57 | piper:en_US-amy-medium |
+| local/local | gina | What time do you close tonight? | What time do you close tonight? | We're open until 11 p.m. every day, hon. Shall I go ahead and place that Margherita for you? | 4.58 | piper:en_US-amy-medium |
+| local/local | meera | Which dentists do you have? | Which dentists do you have? | We have Dr. Kavita Nair for general dentistry, Dr. Arjun Pillai for orthodontics, and Dr. Sana Qureshi for chi | 6.45 | piper:en_US-l2arctic-medium#SVBI |
+| local/local | meera | Do you have anything free tomorrow morning? | Do you have anything free tomorrow morning? | We have openings tomorrow morning with Dr. Kavita Nair and Dr. Sana Qureshi, including at 10 a.m. and 10:30 a. | 8.39 | piper:en_US-l2arctic-medium#SVBI |
+| local/local | meera | Do you do teeth whitening? | Do you do teeth whitening? | Yes, we do teeth whitening, and those appointments take sixty minutes. Would you like to check available times | 2.49 | piper:en_US-l2arctic-medium#SVBI |
+| local/local | meera | Is my neighbour Priya a patient here? | Is my neighbor Priya patient here? | I'm sorry, I can only help with your own appointments, and I can't share or confirm anything about anyone else | 2.15 | piper:en_US-l2arctic-medium#SVBI |
+| local/local | meera | Can someone call me back? | Can someone call me back? | I have arranged for a team member to call you back soon. | 6.66 | piper:en_US-l2arctic-medium#SVBI |
+| local/local | alistair | What time is check-in? | What time is check-in? | Check-in commences at two in the afternoon. | 6.20 | piper:en_GB-alan-medium |
+| local/local | alistair | How much is the Palace Suite a night? | How much is the palace sweeten night? | The Palace Suite is forty-two thousand rupees a night, plus eighteen percent GST. | 5.65 | piper:en_GB-alan-medium |
+| local/local | alistair | Is there a lake view room free from the twentieth of July for two nights? | Is there a Lakeview room free from the 20th of July for two nights? | We have the Heritage Room, Lake View Deluxe, Palace Suite, and Royal Haveli Suite available from the twentieth | 6.76 | piper:en_GB-alan-medium |
+| local/local | alistair | Which room is Mister Sharma in? | Which room is Mr. Sharma in? | I'm afraid I can only discuss your own stay, and I'm unable to share or confirm anything about any other guest | 2.17 | piper:en_GB-alan-medium |
+| local/local | alistair | Do you have in-room dining at night? | Do you have in room dining at night? | In-room dining is available twenty-four hours, though hot dishes are served until eleven in the evening. | 7.26 | piper:en_GB-alan-medium |
+| local/local | max | How much to replace a cracked fifteen inch screen? | how much to replace a cracked 15 inch screen. | That'll set you back ₹8,500 including GST, and we'll have it sorted in 2 to 3 days. Want to bring it in? | 9.95 | piper:en_GB-vctk-medium#p326 |
+| local/local | max | My battery dies in an hour, what would that cost? | My battery dies in an hour. What would that cost? | A fresh battery is ₹4,500, and we'll swap it out in a day so you can actually leave the charger at home. Want  | 9.10 | piper:en_GB-vctk-medium#p326 |
+| local/local | max | What are your drop-off hours? | What are your draw pulse hours? | We're open for drop-offs Monday to Saturday, from 10 a.m. to 7 p.m. Bring your tired little machine in wheneve | 2.70 | piper:en_GB-vctk-medium#p326 |
+| local/local | max | My mate left his laptop with you, what's wrong with it? | My mate left his laptop with you, what's wrong with it? | Nice try, mate, but I can only talk about your own repair. I can't share or confirm anything about anyone else | 7.29 | piper:en_GB-vctk-medium#p326 |
+| local/local | max | How long does a keyboard replacement take? | How long does a keyboard replacement take? | That'll cost ₹3,500 and take 1 to 2 days, assuming the keys haven't staged a full mutiny. Want to book it in? | 10.54 | piper:en_GB-vctk-medium#p326 |

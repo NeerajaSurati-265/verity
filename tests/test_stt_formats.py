@@ -29,7 +29,8 @@ def test_repeated_digits(said, want):
 @pytest.mark.parametrize("said", [
     "03/08/1988", "03 08 1988", "3 8 1988.", "3rd August 1988", "3 August, 1988.", "August 3rd 1988", "1988-08-03",
     "third August nineteen eighty eight", "third of August, nineteen eighty-eight", "August third nineteen eighty eight",
-    "three August 1988"])
+    "three August 1988", "My date of birth is 3rd August 19 88.", "August 3rd 19 88", "3 8 19 88",
+    "Three eight nineteen eighty eight"])
 def test_date_of_birth_is_never_a_wrong_last_four(said):
     c = extract_credentials(said, asked_for_last4=True, today=TODAY, day_first=True)
     assert (c.dob, c.last4) == ("1988-08-03", None)
@@ -38,7 +39,8 @@ def test_date_of_birth_is_never_a_wrong_last_four(said):
 
 @pytest.mark.parametrize("said,want", [("twenty fifth December two thousand and one", "2001-12-25"),
                                        ("thirty first January two thousand", "2000-01-31"),
-                                       ("2 March nineteen oh five", "1905-03-02")])
+                                       ("2 March nineteen oh five", "1905-03-02"),
+                                       ("It is the 25th of December 2001.", "2001-12-25")])
 def test_more_dates_in_words(said, want):
     assert extract_credentials(said, today=TODAY, day_first=True).dob == want
 

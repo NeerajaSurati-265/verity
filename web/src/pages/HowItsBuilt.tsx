@@ -25,6 +25,15 @@ export function HowItsBuilt() {
         <H id="diagram">One call, end to end</H>
         <Diagram />
 
+        <H id="stack">What it runs on</H>
+        <ul className="mt-3 grid gap-2 max-w-[68ch] list-disc pl-5">
+          <li><b>Listening:</b> Deepgram Nova-3 set to Indian English, streamed while you talk, or Whisper on our own server. If Deepgram fails,
+            Whisper takes over in the middle of the call. Deepgram is told not to train on the audio, and we store none.</li>
+          <li><b>Thinking:</b> Google Gemini Flash-Lite with tool calling, or a local model through Ollama.</li>
+          <li><b>Speaking:</b> Piper on our own server, or Gemini voices.</li>
+          <li><b>Everything else:</b> Python and FastAPI, Postgres, and this site in React.</li>
+        </ul>
+
         <H id="leaks">How it prevents leaks</H>
         <ol className="mt-4 grid gap-4 max-w-[68ch]">
           {[
@@ -101,6 +110,7 @@ export function HowItsBuilt() {
 }
 
 const COMBO: Record<string, string> = {
+  "deepgram/local": "Deepgram listening, local voice", "deepgram/gemini": "Deepgram listening, Gemini voice",
   "local/local": "Speech handled on the server", "local/gemini": "Gemini voice", "gemini/local": "Gemini listening",
 };
 
@@ -155,7 +165,7 @@ function Diagram() {
           {box(10, 178, 130, "Caller", "voice or typing", false)}
           {box(366, 6, 150, "Language model", "Gemini or Ollama", false)}
           {box(740, 306, 130, "The business", "its own system", false)}
-          {box(200, 110, 130, "Speech to text", "Whisper or Gemini")}
+          {box(200, 110, 130, "Speech to text", "Deepgram, Whisper")}
           {box(366, 110, 150, "Engine", "verify, scope, refuse")}
           {box(366, 206, 150, "Output guard", "every sentence")}
           {box(200, 206, 130, "Text to speech", "Piper or Gemini")}

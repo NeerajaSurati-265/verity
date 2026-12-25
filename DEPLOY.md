@@ -8,7 +8,7 @@ before relying on a number**. Facts rechecked on the providers' own pages: 24 De
 - One container (`Dockerfile`): FastAPI + the built web site. It needs **long-lived WebSockets** (a call
   lasts up to 5 minutes, `DEMO_MAX_CALL_SECONDS`).
 - Postgres 16.
-- Memory: with the local speech models (faster-whisper `base.en` + Piper) plan on **about 1.5 to 2 GB**. On a
+- Memory: with the local speech models (faster-whisper `small.en` + Piper; `WHISPER_MODEL=base.en` needs less) plan on **about 1.5 to 2 GB**. On a
   512 MB instance, set `VOICE_STT=gemini VOICE_TTS=gemini` so speech also uses the Gemini key and its
   free-tier quota (`GEMINI_DAILY_CAP` keeps the demo inside it; visitors can bring their own key).
 - Secrets only as environment variables: `SSN_PEPPER`, `GEMINI_API_KEY`, `WEBHOOK_SECRET`, `POSTGRES_*`.

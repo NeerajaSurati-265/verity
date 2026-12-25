@@ -44,7 +44,7 @@ chat:
 
 # Voice latency of the v2 streaming path (real Gemini calls, free tier): writes docs/v2/latency.md
 bench-voice:
-	PYTHONPATH= $(PY) -m scripts.bench_voice
+	PYTHONPATH= $(PY) -m scripts.bench_voice --keep
 
 # One spoken line per character, to compare by ear: voice-samples/index.html (KINDS=gemini,local,library ONLY=max,gina)
 voice-samples:

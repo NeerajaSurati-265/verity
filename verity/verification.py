@@ -60,6 +60,8 @@ _TENS = {w: 10 * i for i, w in enumerate("twenty thirty forty fifty sixty sevent
 _TENS_RE = "(?:" + "|".join(_TENS) + ")"
 _PAIR = rf"(?:{_TENS_RE}(?:[\s\-]+(?:one|two|three|four|five|six|seven|eight|nine))?|ten|eleven|twelve|\w+teen)"
 _STT_SPACED_DATE = re.compile(r"(?<![\d/.\-])\b(0?[1-9]|[12]\d|3[01])[\s,]+(0?[1-9]|[12]\d|3[01])[\s,]+((?:19|20)\d\d)\b")
+# Deepgram splits spoken years: "3rd August 19 88", "3 8 19 88".
+_STT_SPLIT_YEAR = re.compile(rf"(\b{_MONTH}(?:\s+\d{{1,2}}(?:st|nd|rd|th)?)?,?\s+|\b\d{{1,2}}[\s,/]+\d{{1,2}}[\s,/]+)(19|20)\s(\d\d)\b(?!\s*\d)", re.I)
 _STT_DOTTED4 = re.compile(r"(?<![\d.])\b(\d)\.\s+(\d)\.\s+(\d)\.\s+(\d)\b(?!\d)")
 _STT_REPEAT = re.compile(rf"\b(double|triple)\s+({_DIGIT}|\d)\b", re.I)
 # "last four four five six seven": the first "four" is not one of the digits.
@@ -71,6 +73,16 @@ def _pair(s: str) -> int | None:
     """"fifty six" -> 56, "twelve" -> 12."""
     vals = [(_TENS | _UNITS).get(w) for w in re.split(r"[\s\-]+", s.strip().lower())]
     return None if None in vals else sum(vals)
+
+
+_NUM_WORD = rf"(?:{_PAIR}|one|two|three|four|five|six|seven|eight|nine)"
+_STT_DAY_MONTH_WORDS = re.compile(rf"\b({_NUM_WORD})[\s,]+({_NUM_WORD})[\s,]+((?:19|20)\d\d)\b", re.I)
+
+
+def _day_month(m: re.Match) -> str:
+    """"three eight 1988" -> "3/8/1988"."""
+    a, b = _pair(m[1]), _pair(m[2])
+    return f"{a}/{b}/{m[3]}" if a and b and a <= 31 and b <= 31 else m.group(0)
 
 
 def _pairs(m: re.Match) -> str:
@@ -86,9 +98,10 @@ def normalise_stt(text: str) -> str:
     text = _STT_COMMA4.sub(r"\1\2", text)
     text = _STT_DOB_JOIN.sub(r"\1 ", text)
     text = _STT_SLASH.sub(r"\1/\2/\3", text)
+    text = _STT_SPLIT_YEAR.sub(r"\1\2\3", text)
     text = _STT_SPACED_DATE.sub(r"\1/\2/\3", text)
     text = _STT_DOTTED4.sub(r"\1\2\3\4", text)
-    in_digits = normalise_dates(text)
+    in_digits = _STT_DAY_MONTH_WORDS.sub(_day_month, normalise_dates(text))
     if in_digits != text and any(rx.search(in_digits) for rx in _DOB_RES):
         text = in_digits
     if len(re.findall(rf"\b(?:{_DIGIT}|\d)\b", text, re.I)) >= 2:       # "double five seven eight", not "a double one"

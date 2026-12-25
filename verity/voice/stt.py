@@ -11,7 +11,7 @@ from verity.db import PROJECT_ROOT
 from verity.voice.audio import pcm16_to_float, resample
 
 MODEL_DIR = PROJECT_ROOT / "models" / "hf"
-DEFAULT_MODEL = "base.en"
+DEFAULT_MODEL = "small.en"      # about 1.1 s an utterance on a laptop CPU, base.en 0.45 s (docs/v2/latency.md)
 
 
 class WhisperSTT:

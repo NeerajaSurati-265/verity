@@ -7,7 +7,7 @@ goes during one call, and the controls at each step.
 ```mermaid
 flowchart LR
     caller([Caller]) -->|audio| gw[Voice gateway<br/>browser WS or Twilio adapter*]
-    gw -->|PCM 16 kHz| stt[faster-whisper<br/>local]
+    gw -->|PCM 16 kHz| stt[Speech to text<br/>faster-whisper local, or Deepgram hosted***]
     stt -->|transcript| agent
 
     subgraph agent[Agent.respond]
@@ -35,8 +35,13 @@ flowchart LR
 \* The Twilio adapter is protocol-tested locally with a simulated stream; it
 has not been tested against real Twilio (needs an account).
 
-\*\* `LLM_PROVIDER` picks the model: `ollama` (default; nothing leaves the machine) or
-`gemini` (Google's hosted API). With Gemini, the LLM's input in the table below goes
+\*\*\* `VOICE_STT` picks the listener: `local` (default; audio stays on this machine), `deepgram` or `gemini`. With
+`deepgram` the caller's audio is streamed to Deepgram while they talk and comes back as words. That audio contains
+whatever the caller says, including verification answers. We store no audio. Every request opts out of model
+training (`mip_opt_out=true`); [Deepgram's data policy](https://developers.deepgram.com/trust-security/your-data).
+
+\*\* `LLM_PROVIDER` picks the model: `gemini` (default; Google's hosted API) or
+`ollama` (local; nothing leaves the machine). With Gemini, the LLM's input in the table below goes
 to Google: blinded caller words, the verified caller's own tool results and public
 firm facts. SSN last 4 and DOB are never in it (placeholders). See
 [subprocessors.md](subprocessors.md).
@@ -55,7 +60,8 @@ firm facts. SSN last 4 and DOB are never in it (placeholders). See
 
 ## Controls by step
 
-1. **Audio in**: transcribed locally; audio is not stored.
+1. **Audio in** (`verity/voice/listen.py`): transcribed locally or by Deepgram (above); we store no audio. If
+   Deepgram fails, the same utterance is transcribed locally and nothing said is lost.
 2. **Name extraction** (`verity/names.py`): from the caller's words only,
    ignoring case; never from the client table (existence oracle, PLAN R1).
 3. **Verification** (`verity/verification.py`, `Tools.verify_caller`): caller

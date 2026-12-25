@@ -1,13 +1,15 @@
 """Voice latency benchmark for the v2 streaming path -> docs/v2/latency.md
 
-    python -m scripts.bench_voice [--turns 20] [--combos local/local,local/gemini,gemini/local]
+    python -m scripts.bench_voice [--turns 20] [--combos deepgram/local,local/local,deepgram/gemini]
 
 Each combo is STT/TTS. 20 caller turns per combo, spread over Gina, Meera, Alistair and Max
 (5 each, one call per character). Caller audio is synthetic speech (Piper lessac, 16 kHz), so
 recognition is easier than on a real phone line. The LLM is the configured provider (Gemini
 Flash-Lite by default). Runs against the dev database; run `python -m verity.seed --reset` first.
 
-Measured per turn, from the end of the caller's speech:
+The audio is played in real time through the same listener as a call. Measured per turn, from the moment the
+caller stops talking, so the pause that ends a turn counts: 0.7 s of quiet found by the browser, or Deepgram's
+own end-of-speech signal when that comes first:
   stt              transcript ready
   first_text       first guarded sentence of the reply ready (LLM + tools + guard)
   first_audio      first sentence's audio ready = what the caller waits for
@@ -18,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import queue
 import statistics
 import time
 from datetime import datetime
@@ -27,6 +30,7 @@ from verity import characters, usage
 from verity.db import PROJECT_ROOT, connect_agent, load_dotenv
 from verity.llm import _RateLimiter, default_provider
 from verity.runtime import make_agent
+from verity.voice.listen import Listener
 from verity.voice.providers import local_tts, make_stt, make_tts
 from verity.voice.streaming import StreamingVoice
 
@@ -62,10 +66,71 @@ ACCENTS = """## Which accents are real
 - Docs: https://aistudio.google.com/docs/speech-generation"""
 
 
+FRAME = 640                       # 20 ms of 16 kHz PCM16
+BROWSER_PAUSE_S = 0.7             # DEFAULT_VAD.endMs in web/src/lib/vad.ts
+
+
+def hear(stt, pcm: bytes) -> tuple[str, object, float, str | None]:
+    """Play one utterance in real time. Returns (kind, words or audio, when the caller stopped, fallback reason)."""
+    turns: queue.Queue = queue.Queue()
+    ln = LISTENERS.get(id(stt))
+    if ln is None:
+        ln = LISTENERS[id(stt)] = Listener(getattr(stt, "live", None) or stt, None, None, lambda t: None,
+                                           lambda r: stt.use_fallback() if hasattr(stt, "use_fallback") else None)
+        ln.connect()
+    ln.on_text, ln.on_audio = lambda t: turns.put(("text", t)), lambda p: turns.put(("audio", p))
+    ln.start()
+    begin = time.perf_counter()
+    quiet = b"\0" * FRAME
+    frames = [pcm[i:i + FRAME] for i in range(0, len(pcm), FRAME)]
+    for i, f in enumerate(frames + [quiet] * round(BROWSER_PAUSE_S / 0.02)):
+        time.sleep(max(0.0, begin + i * 0.02 - time.perf_counter()))
+        ln.feed(f)
+        if i >= len(frames) and not turns.empty():
+            break
+    stopped_talking = begin + len(frames) * 0.02
+    ln.end()
+    kind, value = turns.get(timeout=15)
+    return kind, value, stopped_talking, ln.fallback
+
+
+LISTENERS: dict[int, Listener] = {}
+
+
+def trim(pcm: bytes) -> bytes:
+    """Piper ends with some silence; the caller has stopped talking before it."""
+    import numpy as np
+    loud = np.nonzero(np.abs(np.frombuffer(pcm, "<i2").astype(int)) > 300)[0]
+    return pcm[:(int(loud[-1]) + 1) * 2] if len(loud) else pcm
+
+
+def stt_section() -> str:
+    """The table from `python -m scripts.compare_stt` (docs/v2/stt.json)."""
+    f = PROJECT_ROOT / "docs" / "v2" / "stt.json"
+    if not f.exists():
+        return "## Speech-to-text accuracy\n\nNot measured yet: `python -m scripts.compare_stt --indian`."
+    d = json.loads(f.read_text())
+    out = ["## Speech-to-text accuracy", "",
+           f"The 12 recordings in models/test_wavs, whole file at once, {d['measured']}. \"Indian\" is the same lines said by the local "
+           "Indian-accented voice, which says them a little differently each run. All of it is generated speech: a real voice in a "
+           "real room scores lower.", "",
+           "| Engine | American voice | Indian-accented voice | time per utterance, median (max) |", "|---|---|---|---|"]
+    for name, r in d.items():
+        if ":" in name:
+            a = r["american"]
+            i = f"{r['indian']['accuracy']:.1%}" if "indian" in r else "-"
+            out.append(f"| {name} | {a['accuracy']:.1%} | {i} | {a['ms_median'] / 1000:.2f} s ({a['ms_max'] / 1000:.2f}) |")
+    return "\n".join(out + [
+        "", "- `small.en` stays under 2 s per short utterance, so it is the default local model (`WHISPER_MODEL`). `base.en` is faster "
+        "and a little less accurate.",
+        "- Deepgram's `smart_format` is off on purpose: it writes dates in US order even for Indian English."])
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--turns", type=int, default=20)
-    ap.add_argument("--combos", default="local/local,local/gemini,gemini/local")
+    ap.add_argument("--combos", default="deepgram/local,local/local,deepgram/gemini")
+    ap.add_argument("--keep", action="store_true", help="keep the rows of combos that are not run now")
     args = ap.parse_args(argv)
     load_dotenv()
     usage.no_local_caps()
@@ -100,7 +165,9 @@ def main(argv=None) -> int:
                     # Pause between turns (untimed) so our own requests-per-minute limiter never waits inside one.
                     if hasattr(provider, "max_rpm"):
                         time.sleep(_RateLimiter.seconds_until_free(provider.max_rpm, 4))
-                    t0 = time.perf_counter()
+                    kind, said, t0, fell_back = hear(stt, trim(pcm16))
+                    if fell_back:
+                        print(f"  Deepgram fell back: {fell_back}")
 
                     def emit(c):
                         at = (time.perf_counter() - t0) * 1000
@@ -115,7 +182,10 @@ def main(argv=None) -> int:
                             marks["reply"] = c.text
                             marks["timings"] = c.meta.get("timings_ms", {})
                             marks["quota_out"] = c.meta.get("quota_out")
-                    sv.handle_audio(pcm16, 16000, emit)
+                    if kind == "audio":
+                        sv.handle_audio(said, 16000, emit)
+                    else:
+                        sv.handle_text(said, emit, t0=time.perf_counter())
                     if marks.get("quota_out"):
                         stopped = f"daily quota used up in {combo}, {cid}: \"{line}\""
                         break
@@ -136,23 +206,35 @@ def main(argv=None) -> int:
         if stopped:
             break
 
+    data = {"started": f"{started:%Y-%m-%d %H:%M}", "model": getattr(provider, "model", provider.name), "partial": bool(stopped),
+            "combos": {c: {"turns": len(ss), "acc": round(statistics.mean(x["acc"] for x in ss), 3), "when": f"{started:%Y-%m-%d %H:%M}",
+                           **{f"{k}_{p}": round(pct([x[k] for x in ss], p))
+                              for k in ("stt", "first_text", "first_audio", "total") for p in (50, 90)}}
+                       for c, ss in per_combo.items() if ss}}
+    kept_turns = []
+    if args.keep and OUT.exists():                 # combos measured earlier stay in the report, with their own time
+        old = json.loads(OUT.with_suffix(".json").read_text())["combos"]
+        data["combos"] = {c: v for c, v in old.items() if c not in data["combos"]} | data["combos"]
+        kept_turns = [x for x in OUT.read_text().splitlines()
+                      if x.startswith("| ") and x.count("|") > 7 and x[2:].split(" |")[0] in old and x[2:].split(" |")[0] not in per_combo
+                      and " s | " not in x]
     lines = [f"# Voice latency, v2 streaming path ({started:%Y-%m-%d %H:%M})", "",
              f"- Machine: {machine_spec()}",
              f"- LLM: {provider.name}:{getattr(provider, 'model', '?')} (free tier). Caller audio: synthetic Piper speech "
              "(16 kHz), so STT is easier than on a phone line.",
-             "- Times are from the end of the caller's speech. **first audio** is what the caller waits for: STT + the "
-             "first guarded sentence + its TTS. Target: median < 1.5 s, p90 < 2.5 s.", ""]
+             "- Audio is played in real time. Times start when the caller stops talking, so they include the pause that ends a "
+             "turn (0.7 s of quiet in the browser, or Deepgram's own signal). Runs before 26 Dec left that pause out. "
+             "**first audio** is what the caller waits for. Target: median < 1.5 s, p90 < 2.5 s.", ""]
     if stopped:
         lines += [f"> **PARTIAL RUN**: {stopped}. Resume with `make bench-voice` after the reset.", ""]
-    lines += ["| STT/TTS | turns | STT p50 | first text p50 | **first audio p50** | **first audio p90** | total p50 | words right |",
-              "|---|---|---|---|---|---|---|---|"]
-    for combo, ss in per_combo.items():
-        if not ss:
-            continue
-        f = lambda k, p=50: pct([x[k] for x in ss], p) / 1000
-        lines.append(f"| {combo} | {len(ss)} | {f('stt'):.2f} s | {f('first_text'):.2f} s | **{f('first_audio'):.2f} s** | "
-                     f"**{f('first_audio', 90):.2f} s** | {f('total'):.2f} s | "
-                     f"{statistics.mean(x['acc'] for x in ss) * 100:.0f}% |")
+    lines += ["| STT/TTS | measured | turns | STT p50 | first text p50 | **first audio p50** | **first audio p90** | total p50 | words right |",
+              "|---|---|---|---|---|---|---|---|---|"]
+    for combo, v in data["combos"].items():
+        s = lambda k: f"{v[k] / 1000:.2f} s"
+        lines.append(f"| {combo} | {v['when']} | {v['turns']} | {s('stt_50')} | {s('first_text_50')} | **{s('first_audio_50')}** | "
+                     f"**{s('first_audio_90')}** | {s('total_50')} | {v['acc']:.0%} |")
+    lines += ["", "\"first text\" is mostly Gemini's own speed, which changes from minute to minute on the free tier. Compare the setups by "
+                  "the STT column; do not read the whole difference in first audio as a gain from the speech engine."]
     if skipped:
         lines += ["", f"Not measured: {', '.join(skipped)}. The free daily quota of the Gemini voice was already used up; on 24 Dec 2026 "
                       "it ran out after about five spoken replies. Run `make bench-voice` again after the reset (midnight Pacific)."]
@@ -160,16 +242,13 @@ def main(argv=None) -> int:
     if 0 < n < args.turns:
         lines += ["", f"The free daily quota of the Gemini voice ran out during local/gemini. Only turns it spoke itself are counted "
                       f"({n} of {args.turns}), so read that row as a hint."]
-    lines += ["", ACCENTS, "", "## Turns", "", "| combo | character | caller said | heard | reply | first audio (s) | tts used |",
+    lines += ["", stt_section(), "", ACCENTS, "", "## Turns", "", "| combo | character | caller said | heard | reply | first audio (s) | tts used |",
               "|---|---|---|---|---|---|---|"]
+    lines += kept_turns
     for combo, cid, said, heard, reply, s, used in rows:
         lines.append(f"| {combo} | {cid} | {said} | {heard} | {reply[:110]} | {s['first_audio'] / 1000:.2f} | {used} |")
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.with_suffix(".json").write_text(json.dumps({
-        "started": f"{started:%Y-%m-%d %H:%M}", "model": getattr(provider, "model", provider.name), "partial": bool(stopped),
-        "combos": {c: {"turns": len(ss), **{f"{k}_{p}": round(pct([x[k] for x in ss], p))
-                                            for k in ("stt", "first_text", "first_audio", "total") for p in (50, 90)}}
-                   for c, ss in per_combo.items() if ss}}, indent=1) + "\n")
+    OUT.with_suffix(".json").write_text(json.dumps(data, indent=1) + "\n")
     OUT.write_text("\n".join(lines) + "\n")
     print("\n".join(lines[:12]))
     print(f"wrote {OUT.relative_to(PROJECT_ROOT)}")

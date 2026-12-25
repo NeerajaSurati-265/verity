@@ -94,9 +94,10 @@ def test_live_uses_the_sdk_correctly(monkeypatch):
         time.sleep(0.01)
     live.close()
     assert got == [("final", "Hello.")] and errors == []
-    for part in ("model=nova-3", "language=en-IN", "encoding=linear16", "sample_rate=16000", "smart_format=true",
+    for part in ("model=nova-3", "language=en-IN", "encoding=linear16", "sample_rate=16000", "numerals=true", "punctuate=true",
                  "interim_results=true", "endpointing=", "utterance_end_ms=1000", "mip_opt_out=true"):
         assert part in seen["url"]
+    assert "smart_format" not in seen["url"]       # it writes dates in US order
     assert DG_KEY not in seen["url"] and DG_KEY in seen["headers"]["Authorization"]
     assert sock.sent[0] == SECOND
     assert [json.loads(x)["type"] for x in sock.sent[1:]] == ["Finalize", "KeepAlive", "CloseStream"]

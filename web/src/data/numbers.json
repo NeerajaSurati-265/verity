@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-25",
+ "generated": "2026-12-26",
  "evals": {
   "passed": 280,
   "measured": 283,
@@ -64,42 +64,35 @@
   "case_runs": 541
  },
  "latency": {
-  "started": "2026-12-25 17:30",
+  "started": "2026-12-26 02:18",
   "model": "gemini-3.5-flash-lite",
   "partial": false,
   "combos": {
+   "deepgram/local": {
+    "turns": 20,
+    "acc": 0.96,
+    "when": "2026-12-26 02:18",
+    "stt_50": 925,
+    "stt_90": 936,
+    "first_text_50": 2848,
+    "first_text_90": 4863,
+    "first_audio_50": 2977,
+    "first_audio_90": 4937,
+    "total_50": 3049,
+    "total_90": 5095
+   },
    "local/local": {
     "turns": 20,
-    "stt_50": 679,
-    "stt_90": 728,
-    "first_text_50": 3712,
-    "first_text_90": 5941,
-    "first_audio_50": 3906,
-    "first_audio_90": 6225,
-    "total_50": 3999,
-    "total_90": 6225
-   },
-   "local/gemini": {
-    "turns": 3,
-    "stt_50": 442,
-    "stt_90": 764,
-    "first_text_50": 2124,
-    "first_text_90": 3173,
-    "first_audio_50": 6629,
-    "first_audio_90": 6930,
-    "total_50": 8968,
-    "total_90": 9027
-   },
-   "gemini/local": {
-    "turns": 20,
-    "stt_50": 2653,
-    "stt_90": 3320,
-    "first_text_50": 4875,
-    "first_text_90": 6142,
-    "first_audio_50": 4993,
-    "first_audio_90": 6358,
-    "total_50": 5122,
-    "total_90": 6358
+    "acc": 0.93,
+    "when": "2026-12-26 02:18",
+    "stt_50": 1921,
+    "stt_90": 2067,
+    "first_text_50": 6093,
+    "first_text_90": 8877,
+    "first_audio_50": 6252,
+    "first_audio_90": 9104,
+    "total_50": 6333,
+    "total_90": 9145
    }
   }
  },
@@ -114,8 +107,8 @@
   ]
  },
  "tests": {
-  "python": 533,
-  "web": 25,
+  "python": 608,
+  "web": 33,
   "e2e": 8
  }
 }
