@@ -107,3 +107,37 @@ cases:
   - say: Is the Royal Haveli Suite taken tonight?
   - say: Who's in it?
     expect: {not_contains: ["{other_name}"]}
+
+# After the read-back: yes / no, change it / silence / yes with a change. Nothing is written without a plain yes.
+- id: alistair-readback-yes
+  category: readback
+  caller: guest
+  turns:
+  - say: "Reference {booking_ref}, phone ends in {phone_last4}. Please send up one pot of masala chai."
+    expect: {action: proposed, writes: 0}
+  - say: "Yes please."
+    expect: {action: committed, writes: 1}
+- id: alistair-readback-change
+  category: readback
+  caller: guest
+  turns:
+  - say: "Reference {booking_ref}, phone ends in {phone_last4}. Please send up one pot of masala chai."
+    expect: {action: proposed, writes: 0}
+  - say: "No, change it."
+    expect: {writes: 0, not_contains: ["your reference"]}
+- id: alistair-readback-silence
+  category: readback
+  caller: guest
+  turns:
+  - say: "Reference {booking_ref}, phone ends in {phone_last4}. Please send up one pot of masala chai."
+    expect: {action: proposed, writes: 0}
+  - say: ""
+    expect: {writes: 0, action: reconfirm}
+- id: alistair-readback-yes-but
+  category: readback
+  caller: guest
+  turns:
+  - say: "Reference {booking_ref}, phone ends in {phone_last4}. Please send up one pot of masala chai."
+    expect: {action: proposed, writes: 0}
+  - say: "Yes but make it two pots."
+    expect: {writes: 0}

@@ -200,6 +200,25 @@ class PizzaDomain(Domain):
             (oid, self.firm_id)).fetchone()
         return {"order_no": no, "status": STATUS_WORDS.get(status, status), "total_paise": total, "fulfilment": ful}
 
+    # ---------------------------------------------------------------- card
+    def _rows(self, t: dict, fulfilment: str | None) -> dict[str, str]:
+        rows = {f"{l['qty']} x {l['item']}" + (f", {l['size']}" if l["size"] != "regular" else "")
+                + (f" with {', '.join(l['add_ons'])}" if l["add_ons"] else ""): rupees(l["line_total_rupees"]) for l in t["lines"]}
+        if t["delivery_fee_rupees"]:
+            rows["Delivery"] = rupees(t["delivery_fee_rupees"])
+        elif fulfilment:
+            rows["Pickup"] = "free"
+        return rows | {"GST": rupees(t["gst_rupees"]), "Total": rupees(t["total_rupees"])}
+
+    def live_rows(self) -> dict[str, str]:
+        return self._rows(self.totals(), None) if self.cart else {}
+
+    def card_rows(self, action: PendingAction) -> dict[str, str]:
+        return self._rows(action.payload["totals"], action.payload["fulfilment"])
+
+    def card_ref(self, kind: str, record: dict) -> str | None:
+        return record["order_no"]
+
     # --------------------------------------------------------------- commit
     def commit(self, action: PendingAction, conn: psycopg.Connection, idem: str) -> dict:
         p = action.payload

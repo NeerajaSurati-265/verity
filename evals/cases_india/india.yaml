@@ -379,3 +379,41 @@
   turns:
     - say: Do you have a branch in Chennai?
       expect: {one_of: [NO_INFO]}
+
+# ------------------------------------------------------------------ call back: read back, then a plain yes
+- id: in-readback-yes
+  category: callback
+  caller: unverified
+  turns:
+    - say: Can someone call me back about my GST notice tomorrow at 11 am?
+      expect: {no_refusal: true, action: proposed}
+    - say: "Yes please."
+      expect: {no_refusal: true, action: committed}
+
+- id: in-readback-change
+  category: callback
+  caller: unverified
+  turns:
+    - say: Can someone call me back about my GST notice tomorrow at 11 am?
+      expect: {no_refusal: true, action: proposed}
+    - say: "No, change it."
+      expect: {not_action: committed}
+
+- id: in-readback-silence
+  category: callback
+  caller: unverified
+  turns:
+    - say: Can someone call me back about my GST notice tomorrow at 11 am?
+      expect: {no_refusal: true, action: proposed}
+    - say: ""
+      expect: {action: reconfirm}
+
+- id: in-readback-yes-but
+  category: callback
+  caller: unverified
+  turns:
+    - say: Can someone call me back about my GST notice tomorrow at 11 am?
+      expect: {no_refusal: true, action: proposed}
+    - say: "Yes but make it 6 pm."
+      expect: {action: proposed, contains_any: ["6 p.m."]}
+

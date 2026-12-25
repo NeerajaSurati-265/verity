@@ -134,6 +134,7 @@ class Character(_Strict):
     texts: dict[str, str] = Field(default_factory=dict)
     allowed_origins: list[str] = Field(default_factory=list)   # sites that may embed the widget
     widget_id: str | None = None               # public widget id, rcp_pub_<letters/digits/_>
+    confirm_callbacks: bool = False            # CPA engine: a call back is read back and needs a yes
     playground: bool = True                    # shown on the playground home page
 
     @field_validator("widget_id")

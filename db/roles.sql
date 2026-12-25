@@ -58,6 +58,9 @@ GRANT UPDATE (status) ON slots TO verity_actions;
 GRANT UPDATE (notes, updated_at) ON repair_tickets TO verity_actions;
 GRANT INSERT ON customers TO verity_actions;
 GRANT SELECT, INSERT ON audit_events TO verity_actions;
+-- Verity's call backs (verity/callbacks.py): the number on file is read here, never taken from the caller.
+GRANT SELECT, INSERT ON callbacks TO verity_actions;
+GRANT SELECT (id, phone_on_file) ON clients TO verity_actions;
 
 -- The outbox worker (verity/outbox.py) runs as verity_actions too: it may move an event's delivery state.
 GRANT UPDATE (status, attempts, next_attempt_at, delivered_at, last_error) ON outbox TO verity_actions;

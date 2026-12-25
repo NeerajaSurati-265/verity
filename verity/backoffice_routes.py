@@ -2,7 +2,8 @@
 
 GET  /api/backoffice/{slug}             board for one business (staff screen data)
 POST /api/backoffice/{slug}/move        {"kind", "id", "to"}: staff status move (checked transitions)
-WS   /ws/backoffice/{slug}              pushes the board whenever it changes (server checks every second)
+WS   /ws/backoffice/{slug}              pushes the board whenever it changes (server checks every second);
+                                        ?call=<call id>: only the records that call wrote (the caller's own copy)
 POST /sample-receiver/{slug}            stands in for the business's own system: verifies the signature,
                                         stores each idempotency key once (redelivery is counted, not re-applied)
 GET  /api/sample-receiver/{slug}        what the sample receiver got (the "kitchen" view)
@@ -30,8 +31,10 @@ def _check(slug: str) -> None:
         raise HTTPException(404, "unknown business")
 
 
-def _board(slug: str) -> dict:
+def _board(slug: str, call_id: str | None = None) -> dict:
     with connect_staff(autocommit=True) as conn:
+        if call_id is not None:
+            return backoffice.call_board(conn, slug, call_id)
         return backoffice.board(conn, slug)
 
 
@@ -68,7 +71,7 @@ async def ws_board(ws: WebSocket, slug: str):
     last = None
     try:
         while True:
-            board = await run_in_threadpool(_board, slug)
+            board = await run_in_threadpool(_board, slug, ws.query_params.get("call"))
             text = json.dumps(board, default=str, sort_keys=True)
             if text != last:
                 await ws.send_text(text)

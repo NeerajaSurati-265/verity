@@ -95,6 +95,7 @@ class DomainGuard:
         self.call = Allowances()           # grows with this call's tool results
         self.own_name_tokens: frozenset[str] = frozenset()
         self.takes_addresses = False       # set by the engine for domains that deliver
+        self.not_people = lambda text: []  # set by the engine: "a Dell laptop" is a thing, not a person
         self.own_phone: str | None = None
         self._customer_names: list[str] | None = None
 
@@ -170,6 +171,9 @@ class DomainGuard:
             for span in street_spans(text):
                 if span.lower() in caller_low:
                     text = text.replace(span, " , ")
+        for span in self.not_people(text):      # only what the caller said themselves; the customer list still sees it all
+            if span.lower() in caller_low:
+                text = text.replace(span, " , ")
         text = _CODE_RE.sub(" ", text)          # "FX-92730" is a code (checked below), not a name
         low = text.lower()
         exempt = set(self.own_name_tokens) | self.public_names | self.call.names
@@ -235,6 +239,10 @@ class DomainGuard:
             if len(run) in (4, 5) and run not in known and not (len(run) == 4 and 1900 <= int(run) <= 2100):
                 return "digits"
         return self._dates(normalise_dates(text))     # dates in words are checked too
+
+    def passes(self, text: str) -> bool:
+        """The same rules for text on the screen: a line that fails is left out, not counted as a blocked reply."""
+        return (self._names(text) or self._rules(text)) is None
 
     def check(self, text: str, kind: str = "reply") -> GuardResult:
         text = text or ""

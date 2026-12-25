@@ -26,6 +26,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from verity.classifier import self_names
+from verity.cards import CardState
 from verity.session import CallSession, NowFn
 from verity.verification import DIGIT_WORDS, extract_credentials
 
@@ -128,6 +129,7 @@ class Domain:
     KIND = ""
     FACTORS: list[str] = []          # verification factors, all required together
     VERIFY_TOOLS: set[str] = set()   # tools that need a verified caller
+    TOOL_NAMES: frozenset[str] = frozenset()     # filled in from tool_schemas()
     TAKES_ADDRESSES = False          # callers give a delivery address ("4 Sample Road" is then not a person)
 
     def __init__(self, conn: psycopg.Connection, firm_id: int, session: CallSession, now_fn: NowFn, tz):
@@ -140,6 +142,8 @@ class Domain:
         self.failed_attempts = 0
         self.general_only = False
         self.pending: PendingAction | None = None
+        self.card = CardState()
+        self.TOOL_NAMES = frozenset(t["function"]["name"] for t in self.tool_schemas())
 
     # ---------------------------------------------------------------- facts
     def public_facts(self) -> str:
@@ -218,6 +222,7 @@ class Domain:
     def propose(self, kind: str, payload: dict, read_back: str) -> dict:
         """Hold an action until the caller says yes. Returns what the LLM sees."""
         self.pending = PendingAction(kind, payload, read_back)
+        self.card.proposed(kind, self.card_rows(self.pending))
         self.audit("action_proposed", kind, {"kind": kind}, "awaiting_confirmation")
         return {"needs_confirmation": True, "read_back": read_back,
                 "instruction": "Read this back to the caller exactly and ask them to say yes to confirm. "
@@ -226,6 +231,28 @@ class Domain:
     def commit(self, action: PendingAction, conn: psycopg.Connection, idem: str) -> dict:
         """Write the record + outbox event inside `conn`'s open transaction. Subclasses implement."""
         raise NotImplementedError
+
+    def not_people(self, text: str) -> list[str]:
+        """Stretches of the caller's words that look like names but are things (a laptop's brand). Decided from
+        the words alone, never from customer data."""
+        return []
+
+    # ---------------------------------------------------------------- card
+    def card_rows(self, action: PendingAction) -> dict[str, str]:
+        """The proposed action as label -> value, from its validated payload."""
+        return {}
+
+    def card_ref(self, kind: str, record: dict) -> str | None:
+        """The reference the caller gets, from the committed record."""
+        return None
+
+    def live_rows(self) -> dict[str, str]:
+        """Rows that are always computed fresh (a cart)."""
+        return {}
+
+    def draft_from(self, name: str, args: dict, out: dict) -> None:
+        """Add what a tool call has settled so far to the draft card. `args` come from the model: use only
+        values that `out` or the domain has checked."""
 
     def confirmation_text(self, action: PendingAction, record: dict) -> str:
         raise NotImplementedError

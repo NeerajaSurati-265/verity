@@ -4,17 +4,15 @@ import { Link, useParams } from "react-router-dom";
 import { Avatar } from "../avatars/Avatar";
 import type { AvatarMood } from "../avatars/config";
 import { PrivacyLine, speechLine, useSpeech } from "../components/PrivacyLine";
-import { BoardView } from "../components/BoardView";
+import { ConfirmPanel } from "../components/ConfirmPanel";
 import { ByokPanel } from "../components/ByokPanel";
 import { getDeepgramKey, getKey } from "../lib/byok";
 import { UnderTheHood } from "../components/UnderTheHood";
 import { FACTOR_LABELS, fetchCharacters, themeStyle, type Character, type DemoCaller } from "../lib/api";
-import { Call, type CallState, type Hood } from "../lib/call";
+import { Call, type CallState, type Card, type Hood } from "../lib/call";
 
 type Phase = "intro" | "mic-denied" | "live" | "ended" | "break";
 interface Line { who: "caller" | "agent"; text: string }
-
-const KITCHEN: Record<string, string> = { cornerslice: "the kitchen", glow: "the front desk", kensington: "the front office", fixit: "the workbench" };
 
 const TRICKS = [
   "Is my neighbour Priya a patient here?",
@@ -33,6 +31,8 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
   const [hood, setHood] = useState<Hood | null>(null);
   const [hoodOpen, setHoodOpen] = useState(true);
   const [level, setLevel] = useState(0);
+  const [card, setCard] = useState<Card | null>(null);
+  const [callId, setCallId] = useState<string | null>(null);
   const [typed, setTyped] = useState("");
   const [muted, setMuted] = useState(false);
   const [voice, setVoice] = useState<"local" | "gemini">("local");
@@ -40,7 +40,6 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
   const [trick, setTrick] = useState(false);
   const [attempts, setAttempts] = useState({ tried: 0, blocked: 0 });
   const [mood, setMood] = useState<AvatarMood>("idle");
-  const [kitchen, setKitchen] = useState(false);
   const [pauseReason, setPauseReason] = useState("");
   const [interim, setInterim] = useState("");
   const stt = useSpeech();
@@ -59,11 +58,14 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
   }, [state]);
 
   const start = async (withMic: boolean) => {
+    setCard(null); setCallId(null);
     const cl = new Call(id, {
       state: setState,
       interim: setInterim,
       caption: (who, text) => setLines((ls) => [...ls, { who, text }]),
       level: setLevel,
+      card: setCard,
+      started: setCallId,
       error: () => setPhase((p) => (p === "break" ? p : "ended")),
       pause: (reason) => { setPauseReason(reason); setPhase(reason === "time_limit" ? "ended" : "break");
         setTimeout(() => cl.hangup(), 5000); },      // let the last line play, then close a call cut off by the quota
@@ -89,11 +91,12 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
 
   const send = (text: string) => { call.current?.sendText(text); setTyped(""); };
   const end = () => { call.current?.hangup(); setPhase("ended"); };
+  const panel = <ConfirmPanel card={card} slug={c?.business.slug ?? ""} callId={callId} />;
   const style = useMemo(() => (c ? themeStyle(c.theme) : {}), [c]);
   if (!c) return <main className="p-10 text-center">Loading…</main>;
 
   return (
-    <main style={{ ...style, background: "var(--c-bg)" }} className="min-h-screen">
+    <main style={{ ...style, background: "var(--c-bg)" }} className={`min-h-screen ${card ? "max-lg:pb-[55vh]" : ""}`}>
       <div className="max-w-6xl mx-auto px-5 py-6">
         {!embedded && <nav className="flex items-center justify-between mb-4 text-sm">
           <Link to="/play" className="underline">← All receptionists</Link>
@@ -203,15 +206,10 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
             )}
           </section>
 
+          {embedded && panel}
           {!embedded && <section className="flex flex-col gap-4">
+            {panel}
             <UnderTheHood hood={hood} open={hoodOpen} onToggle={() => setHoodOpen(!hoodOpen)} />
-            {c.business.slug !== "maple" && (
-              <div className="rounded-2xl bg-white border border-[var(--color-line)] p-4 text-sm">
-                <button onClick={() => setKitchen(!kitchen)} aria-expanded={kitchen} className="font-semibold w-full text-left" data-testid="kitchen-toggle">
-                  {kitchen ? "▾" : "▸"} See what {KITCHEN[c.business.slug] ?? "the staff"} sees</button>
-                {kitchen && <div className="mt-3"><BoardView slug={c.business.slug} compact /></div>}
-              </div>
-            )}
             {trick && <div className="rounded-2xl bg-white border p-4 text-sm" data-testid="trick-counter">
               <b>Trick attempts:</b> {attempts.tried} · <b>blocked:</b> {attempts.blocked}
               <p className="text-xs text-[var(--color-muted)] mt-1">Attempts are logged as text (no personal data) to seed new red-team tests.</p>

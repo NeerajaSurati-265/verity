@@ -196,6 +196,35 @@ class HotelDomain(Domain):
         w = re.sub(r"\d", "", (what or "").strip())[:120] or "room cleaning"
         return self.propose("request_housekeeping", {"what": w}, f"Housekeeping for {w}. Shall I send someone?")
 
+    # ------------------------------------------------------------------- card
+    def card_rows(self, action: PendingAction) -> dict[str, str]:
+        p = action.payload
+        if action.kind == "book_room":
+            ci = date.fromisoformat(p["check_in"])
+            return {"Room": p["room_name"], "Check-in": spoken_date(ci), "Check-out": spoken_date(ci + timedelta(days=p["nights"])),
+                    "Guests": str(p["guests"]), "Total with GST": rupees(p["total_paise"] // 100)}
+        if action.kind == "order_room_service":
+            return {f"{l['qty']} x {l['item']}": rupees(l["price"] * l["qty"]) for l in p["lines"]} | {
+                "Total with GST": rupees(p["total_paise"] // 100)}
+        if action.kind == "request_late_checkout":
+            h = p["until_hour"]
+            return {"Leave by": f"{h - 12 if h > 12 else h} p.m. on your last day"}
+        return {"For your room": p["what"]}
+
+    def card_ref(self, kind: str, record: dict) -> str | None:
+        return record["booking_ref"] if kind == "book_room" else f"RQ-{record['request_id']}"
+
+    def draft_from(self, name: str, args: dict, out: dict) -> None:
+        if name == "check_availability" and "check_in" in out:
+            ci, co = date.fromisoformat(out["check_in"]), date.fromisoformat(out["check_out"])
+            one = out["available"][0] if len(out["available"]) == 1 else None
+            self.card.add(**{"Room": one and one["room_type"], "Check-in": spoken_date(ci), "Check-out": spoken_date(co),
+                             "Guests": str(int(args["guests"])) if args.get("guests") else None,
+                             "Total with GST": one and rupees(one["total_with_gst_paise"] // 100)})
+        elif name == "book_room" and self.pending is None:
+            r = self._room(str(args.get("room_type") or ""))
+            self.card.add(Room=r and r[2])
+
     # ----------------------------------------------------------------- commit
     def commit(self, action: PendingAction, conn: psycopg.Connection, idem: str) -> dict:
         p, now = action.payload, self.now()

@@ -34,6 +34,7 @@ from verity.domain_guard import DomainGuard
 from verity.domains import domain_for
 from verity.domains.base import extract_factors, fn_schema
 from verity.llm import LLMError, LLMProvider, LLMQuotaError, LLMTransientError
+from verity.cards import snapshot
 from verity.names import RELATION, extract_names, street_spans
 from verity.session import CallSession, NowFn, utc_now
 
@@ -150,7 +151,10 @@ class DomainAgent:
                                                                                  character.system_prompt],
                                  self.domain.public_amounts(), now_fn, self.firm_phone, tz, self.text("GUARD_SAFE"))
         self.guard.takes_addresses = self.domain.TAKES_ADDRESSES
+        self.guard.not_people = self.domain.not_people
         self._on_sentence: Callable[[str], None] | None = None
+        self.on_card: Callable[[dict | None], None] | None = None    # the live card (verity/cards.py), when it changes
+        self._card_sent: dict | None = None
         self._t0 = 0.0
         self.messages: list[dict] = []
         self.transcript: list[tuple[str, str]] = []
@@ -196,6 +200,18 @@ class DomainAgent:
             self._audit("call_opened", {}, "disclosure_played")
         return reply
 
+    def card(self) -> dict | None:
+        d = self.domain
+        return snapshot(d.card, d.KIND, d.pending.kind if d.pending else None, d.live_rows(), self.guard.passes)
+
+    def _show_card(self) -> None:
+        if self.on_card is None:
+            return
+        card = self.card()
+        if card != self._card_sent:
+            self._card_sent = card
+            self.on_card(card)
+
     def close(self) -> None:
         self.session.close(self.conn, self.now)
 
@@ -208,6 +224,7 @@ class DomainAgent:
         self._on_sentence = on_sentence
         self._t0 = t0
         r = self._respond((text or "").strip()[:2000])
+        self._show_card()
         r.latency_ms = (time.perf_counter() - t0) * 1000
         if on_sentence is not None and not r.streamed:
             r.first_sentence_ms = r.latency_ms
@@ -244,7 +261,7 @@ class DomainAgent:
 
         # 1. A pending action: only an explicit yes commits it.
         if d.pending is not None:
-            verdict = actions.confirmation(text)
+            verdict = actions.confirmation(text, d.pending.kind)
             pending = d.pending
             if verdict == "yes":
                 d.pending = None
@@ -280,6 +297,8 @@ class DomainAgent:
         if d.TAKES_ADDRESSES:                 # the caller's own delivery address is not a person
             for span in street_spans(redacted):
                 for_names = for_names.replace(span, " , ")
+        for span in d.not_people(redacted):   # "my Lenovo ThinkPad"
+            for_names = for_names.replace(span, " , ")
         names = extract_names(for_names, self.guard.allow)
         mine = set(self_names(redacted))
         name_factor = None
@@ -297,6 +316,10 @@ class DomainAgent:
                      and re.search(rf"(?<!'s )\bname\s+(?:is\s+)?{re.escape(n)}\b", redacted, re.I)}
         if d.identity is None and not about_records and not _RELATIVE.search(text):
             mine |= self._own_name_forms(redacted, names, last_agent)
+        elif d.identity is None and not _RELATIVE.search(text):
+            # "Book my laptop in. Name's Dev Malhotra." says as much as "I'm Dev Malhotra". "His name's ..." does not.
+            mine |= {n for n in names if re.search(rf"(?:^|[.,;!]\s*|\bmy\s+)(?:the\s+)?name(?:'s|\s+is)\s+{re.escape(n)}\b(?!'s)",
+                                                   redacted.replace("\u2019", "'"), re.I)}
         own_names = set(mine) | ({name_factor} if name_factor else set())
         own_tokens = set(d.identity.full_name.lower().split()) if d.identity else set()
         third = {n for n in names if n not in own_names and not set(n.split()) <= own_tokens
@@ -409,6 +432,9 @@ class DomainAgent:
             self.guard.allow_result(out)
             if d.pending is not None:         # the dates of the action being read back (validated by the tool)
                 self.guard.allow_dates(d.pending.payload)
+        if name in d.TOOL_NAMES:
+            d.draft_from(name, args or {}, out)
+        self._show_card()
         return out
 
     def _llm_turn(self, r: DomainTurn, llm_text: str, pre: list[dict]) -> DomainTurn:
@@ -561,6 +587,8 @@ class DomainAgent:
         r.tools_called.append(f"commit:{pending.kind}")
         r.tool_results.append((f"commit:{pending.kind}", out))
         self.guard.allow_result(out)
+        self.domain.card.committed(pending.kind, self.domain.card_ref(pending.kind, out["record"]))
+        self._show_card()
         return self._finish(r, text, self.domain.confirmation_text(pending, out))
 
     def _handover(self, reason: str, urgent: bool, force: bool = False) -> None:

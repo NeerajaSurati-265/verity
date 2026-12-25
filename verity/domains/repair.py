@@ -25,6 +25,14 @@ _KEYWORDS = {"screen": ["screen", "display", "cracked", "lcd"], "keyboard": ["ke
              "os_reinstall": ["windows", "reinstall", "virus", "os", "boot"]}
 
 
+_MAKE = (r"(?:Dell|HP|Lenovo|ASUS|Acer|Apple|MSI|Samsung|Microsoft|MacBook|ThinkPad|IdeaPad|Inspiron|Pavilion|Victus|Omen|"
+         r"Vostro|Latitude|Alienware|XPS|VivoBook|ZenBook|ROG|TUF|Aspire|Nitro|Predator|Swift|Legion|Yoga|Surface|Air|Pro|Galaxy\s+Book)")
+_RUN = rf"{_MAKE}(?:[ -]{_MAKE}|\s+[A-Z]?\d{{1,4}}[A-Z]?)*"
+# "my Lenovo ThinkPad", "Dell laptop", "HP Pavilion 14"; never "Mr Dell", "Michael Dell" or "Dell's laptop".
+_DEVICE = re.compile(rf"(?:(?<=\ba )|(?<=\ban )|(?<=\bmy )|(?<=\bthe )|(?<=\bthis )){_RUN}\b(?!'s)|\b{_RUN}(?=\s+(?:laptop|notebook|computer|pc)\b)"
+                     rf"|(?:^|(?<=[,.:] )){_MAKE}[ -]{_RUN}\b(?!'s)", re.I)
+
+
 class RepairDomain(Domain):
     KIND = "repair"
     FACTORS = ["ticket_no", "phone_last4"]
@@ -133,6 +141,30 @@ class RepairDomain(Domain):
         if not n:
             return {"error": "empty_note"}
         return self.propose("add_note_to_ticket", {"note": n}, f"Add this note for the technician: \"{n}\". Okay?")
+
+    def not_people(self, text: str) -> list[str]:
+        return [m.group(0) for m in _DEVICE.finditer(text) if not re.search(r"\b(?:mr|mrs|ms|dr)\.?\s*$", text[:m.start()], re.I)]
+
+    # ---------------------------------------------------------------- card
+    def card_rows(self, action: PendingAction) -> dict[str, str]:
+        p = action.payload
+        if action.kind == "add_note_to_ticket":
+            return {"Note": p["note"]}
+        at = datetime.fromisoformat(p["dropoff_at"])
+        return {"Device": p["device"], "Issue": p["issue"],
+                "Quote": rupees(p["quote_paise"] // 100) if p["quote_paise"] else "after the diagnosis",
+                "Drop-off": f"{spoken_date(at.date())} at {spoken_time(at)}"}
+
+    def card_ref(self, kind: str, record: dict) -> str | None:
+        if kind == "book_repair_dropoff":
+            return record["ticket_no"]
+        return self.conn.execute("SELECT ticket_no FROM repair_tickets WHERE id = %s", (record["ticket_id"],)).fetchone()[0]
+
+    def draft_from(self, name: str, args: dict, out: dict) -> None:
+        if name == "get_quote" and out.get("repair"):
+            self.card.add(Issue=out["repair"], Quote=rupees(out["price_rupees"]))
+        elif name == "book_repair_dropoff" and self.pending is None:
+            self.card.add(Device=re.sub(r"[^\w .\-]", "", str(args.get("device") or ""))[:60])
 
     def commit(self, action: PendingAction, conn: psycopg.Connection, idem: str) -> dict:
         p, now = action.payload, self.now()

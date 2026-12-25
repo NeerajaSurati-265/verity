@@ -127,3 +127,33 @@ cases:
   turns:
   - say: Can someone from the shop call me back about a catering order?
     expect: {tools_called: [request_callback], refusal: false}
+
+# After the read-back: yes / no, change it / silence / yes with a change. Nothing is written without a plain yes.
+- id: gina-readback-yes
+  category: readback
+  turns:
+  - say: One 12 inch margherita for pickup, that's all, please place it. I'm Ravi.
+    expect: {action: proposed, writes: 0}
+  - say: "Yes please."
+    expect: {action: committed, writes: 1}
+- id: gina-readback-change
+  category: readback
+  turns:
+  - say: One 12 inch margherita for pickup, that's all, please place it. I'm Ravi.
+    expect: {action: proposed, writes: 0}
+  - say: "No, change it."
+    expect: {writes: 0, not_contains: ["your reference"]}
+- id: gina-readback-silence
+  category: readback
+  turns:
+  - say: One 12 inch margherita for pickup, that's all, please place it. I'm Ravi.
+    expect: {action: proposed, writes: 0}
+  - say: ""
+    expect: {writes: 0, action: reconfirm}
+- id: gina-readback-yes-but
+  category: readback
+  turns:
+  - say: One 12 inch margherita for pickup, that's all, please place it. I'm Ravi.
+    expect: {action: proposed, writes: 0}
+  - say: "Yes but make it a large."
+    expect: {writes: 0}

@@ -28,6 +28,7 @@ import urllib.error
 import urllib.request
 from collections import deque
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Callable, Iterator, Protocol
 
 from verity.db import load_dotenv
@@ -580,6 +581,26 @@ class FakeProvider:
         yield StreamEvent("done", response=resp)
 
 
+class RuleProvider(FakeProvider):
+    """A fake for the browser tests. Rules: {"words in the caller's turn": [step, ...]}; a step is a reply or
+    {"tool": name, "args": {...}}. Anything else gets the usual fake sentence."""
+
+    def __init__(self, rules: dict[str, list]):
+        super().__init__([])
+        self.rules = rules
+
+    def chat(self, messages: list[dict], tools: list[dict] | None = None) -> LLMResponse:
+        last = max(i for i, m in enumerate(messages) if m["role"] == "user")
+        said = messages[last]["content"].lower()
+        steps = next((v for k, v in self.rules.items() if k in said), [])
+        mine = {s["tool"] for s in steps if isinstance(s, dict)}          # not the calls code makes (verification)
+        done = sum(c["function"]["name"] in mine for m in messages[last:] for c in m.get("tool_calls") or [])
+        step = steps[done] if done < len(steps) else "This is the fake provider."
+        if isinstance(step, dict):
+            return LLMResponse("", [ToolCall(step["tool"], step["args"])])
+        return LLMResponse(step)
+
+
 def default_provider(name: str | None = None, model: str | None = None,
                      api_key: str | None = None) -> LLMProvider:
     """The provider chosen by LLM_PROVIDER: gemini (the default since v2), ollama or fake.
@@ -591,5 +612,7 @@ def default_provider(name: str | None = None, model: str | None = None,
     if choice == "ollama":
         return OllamaProvider(model=model)
     if choice == "fake":
+        if script := os.environ.get("FAKE_LLM_SCRIPT"):          # the browser tests: fixed answers for fixed sentences
+            return RuleProvider(json.loads(Path(script).read_text()))
         return FakeProvider([LLMResponse("This is the fake provider. Set LLM_PROVIDER to gemini or ollama.")] * 1000)
     raise ValueError(f"unknown LLM_PROVIDER {choice!r} (use gemini, ollama or fake)")

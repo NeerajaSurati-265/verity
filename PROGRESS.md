@@ -22,7 +22,12 @@ Autonomous build log. A new session should read this file, CLAUDE.md and
     `.venv/bin/python -m scripts.bench_voice --combos deepgram/gemini --keep && make numbers`
 
 ### Task 2: live panel for every receptionist, Verity's Indian English voice, Meera in Hindi
-- [ ] A panel   - [ ] B Verity's voice   - [ ] C Meera's Hindi   - [ ] finish
+- [x] A Live panel for all five (`verity/cards.py`, `verity/callbacks.py`, `web/src/components/ConfirmPanel.tsx`): draft, waiting for a
+  yes, placed + reference + this call's own staff copy; bottom sheet on a phone. Verity's call backs now need a yes too (India only).
+  - 22 of 22 read-back eval cases on Gemini (yes / no, change it / silence / yes with a change, plus 2 older call-back cases), 0 leaks.
+  - Fixed on the way: "yes, cancel it" was read as a no; "I have a Dell laptop" was refused as a person called Dell; the page showed
+    other callers' rows in the staff view.
+- [ ] B Verity's voice   - [ ] C Meera's Hindi   - [ ] finish
 
 ## v2 phases (branch `v2`, started 2026-12-21; prompt: Verity v2 full build, 8 phases)
 

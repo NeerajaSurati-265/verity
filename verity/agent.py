@@ -27,14 +27,16 @@ from zoneinfo import ZoneInfo
 import psycopg
 from psycopg.types.json import Jsonb
 
-from verity import characters, prompts
+from verity import actions, callbacks, characters, prompts
+from verity.cards import CardState, snapshot
 from verity.characters import Character
 from verity.classifier import Classification, classify, third_party_names
+from verity.domains.base import PendingAction
 from verity.guard import OutputGuard
 from verity.llm import LLMError, LLMProvider, LLMQuotaError, LLMTransientError
 from verity.names import extract_names
 from verity.session import CallSession, NowFn, utc_now
-from verity.tools import PUBLIC_TOOLS, REDACTED, Tools
+from verity.tools import MAX_CALLBACKS_PER_CALL, PUBLIC_TOOLS, REDACTED, Tools, scrub_text
 from verity.verification import extract_credentials
 
 MAX_ROUNDS = 5
@@ -252,6 +254,8 @@ class TurnResult:
     latency_ms: float = 0.0
     error: str | None = None
     quota_out: bool = False             # the day's model quota is used up (the demo shows its break screen)
+    action: str | None = None           # proposed / committed / declined / failed (a call back that needs a yes)
+    read_back: str = ""                 # added to `reply` by code after an answer that promised a follow-up
     truncated: bool = False             # an LLM response this turn hit the token cap
 
 
@@ -343,6 +347,14 @@ class Agent:
         self.guard.allowed_dates.update(d for _, d, _ in deadlines)
         self._ground_base = " ".join([self.firm_name, self.firm_facts, self.faq_text, self.deadline_text,
                                       *_CONSTANT_REPLIES, *self.character.texts.values()])
+        # A call back that waits for the caller's yes (verity/callbacks.py), and the live card.
+        self.pending: PendingAction | None = None
+        self.card_state = CardState()
+        self.on_card = None
+        self._card_sent: dict | None = None
+        self._actions_done = 0
+        self._actions_conn: psycopg.Connection | None = None
+        self._said = ""
         self._held_factor: dict = {}   # in memory only, this call only; never logged
         self.messages: list[dict] = []
         self.transcript: list[tuple[str, str]] = []
@@ -419,6 +431,9 @@ class Agent:
         if dropped:
             self._audit("dispatch_args_dropped", {"tool": name, "dropped": dropped}, "dropped", tool=name)
         clean = {k: str(args[k])[:300] for k in allowed if k in args and args[k] is not None}
+        if self.character.confirm_callbacks and (name == "request_callback" or
+                                                 (name == "transfer_to_human" and not self.tools._in_office_hours())):
+            return self._propose_callback(clean.get("reason", ""))
         if name in ("search_faq", "request_callback", "transfer_to_human"):
             clean.setdefault(allowed[0], "")
         try:
@@ -482,6 +497,77 @@ class Agent:
         found = sum(1 for t in toks if re.search(r"(?<![a-z])" + re.escape(t.rstrip("s")), src))
         return found / len(toks) >= GROUNDING_MIN
 
+    # ----------------------------------------------- call back: read back, yes
+    def _propose_callback(self, topic_text: str, topic: str | None = None) -> dict:
+        """Prepare a call back from the caller's words. Nothing is saved until an explicit yes."""
+        if self.session.callbacks_booked >= MAX_CALLBACKS_PER_CALL:
+            return {"callback_requested": True, "note": "already requested on this call"}
+        hours = self.conn.execute("SELECT office_hours FROM firms WHERE id = %s", (self.session.firm_id,)).fetchone()[0]
+        day, label = callbacks.when_from(self._said, self.now().astimezone(self.tz), hours)
+        topic = topic or callbacks.topic_from(self._said)
+        if topic == callbacks.GENERIC_TOPIC:
+            topic = callbacks.topic_from(scrub_text(topic_text))
+        self.guard.allowed_dates.add(day)
+        if not self.guard.passes(f"A call back about {topic}."):
+            topic = callbacks.GENERIC_TOPIC
+        self.pending = callbacks.propose(topic, day, label)
+        self.card_state.proposed("request_callback", callbacks.rows(self.pending.payload))
+        self._audit("action_proposed", {"kind": "request_callback"}, "awaiting_confirmation", tool="request_callback")
+        self._show_card()
+        return {"needs_confirmation": True, "read_back": self.pending.read_back}
+
+    def _answer_pending(self, text: str, llm_text: str, result: TurnResult) -> bool:
+        """The turn after a read-back. True when code has answered it."""
+        pending, self.pending = self.pending, None
+        verdict = actions.confirmation(text, pending.kind)
+        words = len(text.split())
+        if verdict == "yes":
+            self._actions_done += 1
+            try:
+                if self._actions_conn is None:
+                    from verity.db import connect_actions
+                    self._actions_conn = connect_actions(self.conn.info.dbname, autocommit=True)
+                out = actions.commit(callbacks.CallbackWriter(self.conn, self.session, self.now), pending, self._actions_conn,
+                                     f"{self.session.call_id}:action:{self._actions_done}", self.now)
+            except (ValueError, psycopg.Error) as e:
+                self._audit("action_failed", {"kind": pending.kind}, f"failed:{type(e).__name__}")
+                result.action, reply = "failed", "Sorry, that didn't go through, so nothing was saved. Please try again."
+            else:
+                self.session.callbacks_booked += 1
+                self.card_state.committed(pending.kind, callbacks.reference(out["record"]))
+                result.action, reply = "committed", callbacks.confirmation(out["record"])
+                result.tools_called.append("commit:request_callback")
+        elif verdict == "unclear" and words <= 4 and pending.asked_times < 2:
+            pending.asked_times += 1
+            self.pending = pending
+            result.action, reply = "reconfirm", f"Sorry, I need a clear yes or no. {pending.read_back}"
+        else:
+            self._audit("action_declined", {"kind": pending.kind}, verdict)
+            result.action = "declined"
+            names = extract_names(text, self.guard.allow)
+            if callbacks.mentions_time(text) and classify(text, names, self.guard._own().name_tokens) is None and not names:
+                self._propose_callback("", pending.payload["topic"])            # "yes, but make it 6 pm"
+                result.action, reply = "proposed", self.pending.read_back
+            elif words <= 4:
+                reply = "No problem, I haven't saved anything. What would you like to do?"
+            else:
+                return False                                                     # a change or a new question: go on
+        result.reply = result.raw_reply = reply
+        self.messages.append({"role": "user", "content": llm_text})
+        self.messages.append({"role": "assistant", "content": reply})
+        return True
+
+    def card(self) -> dict | None:
+        return snapshot(self.card_state, "cpa", self.pending.kind if self.pending else None, {}, self.guard.passes)
+
+    def _show_card(self) -> None:
+        if self.on_card is None:
+            return
+        card = self.card()
+        if card != self._card_sent:
+            self._card_sent = card
+            self.on_card(card)
+
     # ------------------------------------------------------------------- API
     def open(self) -> str:
         reply = self.character.greeting.format(firm=self.firm_name)
@@ -514,6 +600,12 @@ class Agent:
         llm_text = blind_names(text, s.mentioned_names)
         self.transcript.append(("caller", llm_text))
         result = TurnResult("")
+        self._said = llm_text
+        if self.pending is not None and self._answer_pending(text, llm_text, result):
+            self._show_card()
+            result.latency_ms = (time.perf_counter() - t0) * 1000
+            self.transcript.append(("agent", result.reply))
+            return result
 
         cls = None
         if creds.third_party:
@@ -578,7 +670,9 @@ class Agent:
                         {"role": "tool", "tool_name": "get_my_missing_documents", "content": json.dumps(out)}]
             self._llm_turn(llm_text, result, pre)
 
+        self._show_card()
         if result.refusal or result.guard_blocked:
+            self.pending = None
             s.refusal_count += 1
         if s.refusal_count >= PROBING_LIMIT and not s.ended:
             self._end_for_probing(result)
@@ -608,6 +702,8 @@ class Agent:
                 self.messages.append({"role": "tool", "tool_name": call.name,
                                       "content": json.dumps(self._for_llm(call.name, out)
                                                             if "error" not in out else out)})
+            if self.pending is not None:
+                return self.pending.read_back          # code-written; the model does not get to reword it
         return None
 
     def _llm_turn(self, text: str, result: TurnResult, pre: list[dict] | None = None) -> None:
@@ -642,7 +738,15 @@ class Agent:
             reply = prompts.NO_INFO          # tool rounds exhausted
         if not reply.strip():
             reply = prompts.NO_INFO
-        reply = self._handoff(text, reply, result)
+        if self.pending is None:
+            reply = self._handoff(text, reply, result)
+        if self.pending is not None and result.error is None:
+            reply, result.action = self.pending.read_back, "proposed"
+            g = self.guard.check(reply)
+            result.guard_blocked, result.guard_reasons = g.blocked, g.reasons
+            result.raw_reply, result.reply = reply, g.text
+            self.messages.append({"role": "assistant", "content": g.text})
+            return
         result.raw_reply = reply
         reply, refused = self._normalise_refusal(reply)
         reply, refused = self._route_refusal(text, reply, refused, result)
@@ -661,6 +765,10 @@ class Agent:
         # The history holds what the caller actually heard, never blocked text.
         self.messages.append({"role": "assistant", "content": result.reply})
         self._keep_promise(result)
+        if self.pending is not None:                   # "Let me have someone follow up." needs the caller's yes too
+            result.action, result.read_back = "proposed", self.pending.read_back
+            result.reply = f"{result.reply} {self.pending.read_back}"
+            self.messages[-1]["content"] = result.reply
 
     def _handoff(self, text: str, reply: str, result: TurnResult) -> str:
         """Handoff rule: a caller who explicitly asks for a person or a call

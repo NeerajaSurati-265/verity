@@ -43,8 +43,9 @@ function fmt(v: unknown): string {
   return d.toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
 }
 
-export function watchBoard(slug: string, on: (b: Board) => void): () => void {
-  const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/backoffice/${slug}`);
+/** `callId`: only the records that call wrote (the server filters), for the copy beside a conversation. */
+export function watchBoard(slug: string, on: (b: Board) => void, callId?: string): () => void {
+  const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/backoffice/${slug}${callId ? `?call=${encodeURIComponent(callId)}` : ""}`);
   ws.onmessage = (m) => on(JSON.parse(m.data));
   return () => ws.close();
 }

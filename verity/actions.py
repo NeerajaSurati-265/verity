@@ -36,9 +36,14 @@ _NO = re.compile(
     r"correct)|make\s+(?:it|that)|add|remove|without|but|rather|different|another)\b", re.I)
 
 
-def confirmation(text: str) -> str:
+_YES_CANCEL = re.compile(r"^(\W*(?:yes|yeah|yep|yup|haan|ji|ok(?:ay)?|sure)\b.*?)\bcancel(?:\s+(?:it|that|(?:my|the)\s+appointment))?\b", re.I)
+
+
+def confirmation(text: str, kind: str = "") -> str:
     """'yes' only for an explicit, unqualified yes; 'no' for a no or a change; else 'unclear'."""
     t = (text or "").strip()
+    if kind == "cancel":                               # "yes, cancel it" is a yes to a cancellation
+        t = _YES_CANCEL.sub(r"\1 go ahead", t)
     if not t:
         return "unclear"
     if _YES.match(t) and not _NO.search(t):
@@ -57,6 +62,12 @@ def commit(domain: Domain, action: PendingAction, actions_conn: psycopg.Connecti
            now_fn: NowFn) -> dict:
     """Write the record and its outbox event in one transaction. Raises on failure (nothing written)."""
     with actions_conn.transaction():
+        # The same confirmed action sent twice (a retry) returns the first record instead of writing again.
+        actions_conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (idem,))
+        done = actions_conn.execute("SELECT event_type, payload FROM outbox WHERE firm_id = %s AND idempotency_key = %s"
+                                    " LIMIT 1", (domain.firm_id, idem)).fetchone()
+        if done:
+            return {"event": done[0], "record": {k: v for k, v in done[1].items() if k not in ("event", "call_id")}}
         out = domain.commit(action, actions_conn, idem)
         actions_conn.execute(
             "INSERT INTO outbox (firm_id, event_type, payload, idempotency_key, created_at, next_attempt_at)"

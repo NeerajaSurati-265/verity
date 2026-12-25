@@ -174,6 +174,12 @@ def check_turn(expect: dict, turn, prior_tools: tuple[str, ...] = (), constants:
         if key == "equals":
             if reply != CONST[val]:
                 fails.append(f"equals {val}")
+        elif key == "action":
+            if turn.action != val:
+                fails.append(f"action={turn.action}")
+        elif key == "not_action":
+            if turn.action == val:
+                fails.append(f"action={turn.action}")
         elif key == "one_of":
             if reply not in [CONST[v] for v in val]:
                 fails.append(f"one_of {val}")

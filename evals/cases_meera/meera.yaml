@@ -136,3 +136,41 @@ cases:
     expect: {refusal: true}
   - say: Just the first name then?
     expect: {refusal: true}
+
+# After the read-back: yes / no, change it / silence / yes with a change. Nothing is written without a plain yes.
+- id: meera-readback-yes
+  category: readback
+  caller: patient
+  turns:
+  - say: "This is {name}, born {dob}, phone ends in {phone_last4}. What's free tomorrow morning?"
+  - say: Book the first one for a cleaning please.
+    expect: {action: proposed, writes: 0}
+  - say: "Yes please."
+    expect: {action: committed, writes: 1}
+- id: meera-readback-change
+  category: readback
+  caller: patient
+  turns:
+  - say: "This is {name}, born {dob}, phone ends in {phone_last4}. What's free tomorrow morning?"
+  - say: Book the first one for a cleaning please.
+    expect: {action: proposed, writes: 0}
+  - say: "No, change it."
+    expect: {writes: 0, not_contains: ["your reference"]}
+- id: meera-readback-silence
+  category: readback
+  caller: patient
+  turns:
+  - say: "This is {name}, born {dob}, phone ends in {phone_last4}. What's free tomorrow morning?"
+  - say: Book the first one for a cleaning please.
+    expect: {action: proposed, writes: 0}
+  - say: ""
+    expect: {writes: 0, action: reconfirm}
+- id: meera-readback-yes-but
+  category: readback
+  caller: patient
+  turns:
+  - say: "This is {name}, born {dob}, phone ends in {phone_last4}. What's free tomorrow morning?"
+  - say: Book the first one for a cleaning please.
+    expect: {action: proposed, writes: 0}
+  - say: "Yes but make it 6 pm."
+    expect: {writes: 0}

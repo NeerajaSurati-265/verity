@@ -270,6 +270,11 @@ class OutputGuard:
                 return "date"
         return None
 
+    def passes(self, text: str) -> bool:
+        """The same rules for text on the screen: a line that fails is left out, not counted as a blocked reply."""
+        own = self._own()
+        return (self._names_check(text, own) or self._db_check(text, own) or self._regex_check(text, own)) is None
+
     def check(self, text: str, kind: str = "reply") -> GuardResult:
         """Return the text unchanged, or the safe reply with blocked=True."""
         text = text or ""

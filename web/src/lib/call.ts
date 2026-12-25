@@ -5,6 +5,11 @@ export interface Hood {
   guard: "passed" | "blocked"; guard_reasons: string[]; action: string | null; latency_ms: number;
   heard_by?: string; stt_fallback?: string | null;       // which speech-to-text wrote the caller's words, and why it is the backup
 }
+/** The live card beside the conversation; the server writes every word of it. */
+export interface Card {
+  state: "draft" | "waiting" | "placed"; title: string; status: string; ref: string | null;
+  rows: { label: string; value: string }[];
+}
 export interface TurnDone { text: string; timings_ms?: Record<string, number>; ended?: boolean; under_the_hood?: Hood; greeting?: boolean }
 export type CallState = "connecting" | "listening" | "thinking" | "talking" | "ended";
 export interface CallEvents {
@@ -16,6 +21,8 @@ export interface CallEvents {
   error(msg: string): void;
   pause?(reason: string): void;        // "taking a break": disabled, daily_cap, own_key_quota, rate_limit, time_limit
   slowDown?(): void;
+  card?(c: Card | null): void;
+  started?(callId: string): void;
 }
 
 const WS_BASE = () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`;
@@ -70,6 +77,8 @@ export class Call {
   private onMessage(m: { type: string; text?: string; audio_wav_b64?: string } & TurnDone) {
     // Typed text is captioned when sent; only speech needs the server's transcript.
     if (m.type === "break") { this.ev.pause?.((m as unknown as { reason: string }).reason); return; }
+    if (m.type === "card") { this.ev.card?.((m as unknown as { card: Card | null }).card); return; }
+    if (m.type === "call") { this.ev.started?.((m as unknown as { call_id: string }).call_id); return; }
     if (m.type === "slow_down") { this.ev.slowDown?.(); this.setState("listening"); return; }
     if (m.type === "interim") {
       this.ev.interim?.(m.text ?? "");

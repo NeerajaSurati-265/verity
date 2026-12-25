@@ -31,7 +31,7 @@ DEFAULT_ACK = "One moment."
 
 @dataclass
 class Chunk:
-    kind: str                     # "transcript" | "sentence" | "ack" | "done"
+    kind: str                     # "transcript" | "sentence" | "ack" | "card" | "done"
     text: str = ""
     pcm: bytes = b""
     rate: int = 0
@@ -46,6 +46,7 @@ class StreamingVoice:
         self._ack_pcm: tuple[bytes, int] | None = None
         self._cancel = threading.Event()
         self.domain = hasattr(agent, "domain")
+        agent.on_card = None
         self.stt_fallback: str | None = None      # why the local backup writes the words, if it does
 
     def cancel(self) -> None:
@@ -104,6 +105,7 @@ class StreamingVoice:
             tts_ms.append((time.perf_counter() - a) * 1000)
             emit(Chunk("sentence", sentence, pcm, rate, (time.perf_counter() - t0) * 1000))
 
+        self.agent.on_card = lambda card: emit(Chunk("card", meta={"card": card}, at_ms=(time.perf_counter() - t0) * 1000))
         if self.domain:
             turn = self.agent.respond(text, on_sentence=speak)
             timings["first_sentence_text"] = turn.first_sentence_ms or turn.latency_ms

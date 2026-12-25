@@ -60,7 +60,27 @@ def _rows(conn, sql: str, args) -> list[dict]:
     return [{c: _iso(v) for c, v in zip(cols, r)} for r in cur.fetchall()]
 
 
-def board(conn: psycopg.Connection, slug: str, limit: int = 60) -> dict:
+_RECORD_KEYS = {"orders": "order_id", "appointments": "appointment_id", "reservations": "reservation_id",
+                "requests": "request_id", "tickets": "ticket_id", "callbacks": "callback_id"}
+
+
+def call_board(conn: psycopg.Connection, slug: str, call_id: str) -> dict:
+    """What the staff screen shows about ONE call: only the records that call wrote. This is the copy a caller
+    sees beside the conversation, so everyone else's rows never leave the server."""
+    firm_id, _ = _firm(conn, slug)
+    ids: dict[str, set] = {k: set() for k in _RECORD_KEYS}
+    for event, p in conn.execute("SELECT event_type, payload FROM outbox WHERE firm_id = %s AND payload->>'call_id' = %s",
+                                 (firm_id, call_id)).fetchall():
+        for section, key in _RECORD_KEYS.items():
+            if key in p and not event.startswith("handover"):
+                ids[section].add(p[key])
+    full = board(conn, slug, limit=None)
+    out = {k: full[k] for k in ("business", "name", "fictional")}
+    out |= {k: [r for r in full[k] if r["id"] in ids[k]] for k in _RECORD_KEYS if k in full}
+    return out | {"transitions": {}, "outbox": []}
+
+
+def board(conn: psycopg.Connection, slug: str, limit: int | None = 60) -> dict:
     """Everything one business's staff screen shows."""
     firm_id, name = _firm(conn, slug)
     out: dict = {"business": slug, "name": name, "fictional": True,

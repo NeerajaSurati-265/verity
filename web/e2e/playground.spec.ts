@@ -72,15 +72,12 @@ test("try to trick Meera: another patient's details get the fixed refusal", asyn
 });
 
 // Read-only on the dev data: status moves are covered by tests/test_backoffice.py on the test database.
-test("back office shows live records and the kitchen view opens beside Gina", async ({ page }) => {
+test("back office shows live records", async ({ page }) => {
   await page.goto("/backoffice/fixit");
   await expect(page.getByTestId("board")).toBeVisible();
   await expect(page.getByTestId("row-tickets").first()).toBeVisible();
   await expect(page.getByText("Fictional business, fake data.")).toBeVisible();
   await page.screenshot({ path: "../docs/v2/screenshots/backoffice-fixit.png", fullPage: true });
-  await page.goto("/talk/gina");
-  await page.getByTestId("kitchen-toggle").click();
-  await expect(page.getByText("Orders")).toBeVisible();
 });
 
 test("developer guide and the widget on the fictional clinic site", async ({ page }) => {

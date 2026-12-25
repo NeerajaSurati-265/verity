@@ -1,48 +1,48 @@
 {
  "generated": "2026-12-26",
  "evals": {
-  "passed": 280,
-  "measured": 283,
-  "total": 283,
+  "passed": 300,
+  "measured": 303,
+  "total": 303,
   "characters": [
    {
     "id": "verity",
     "name": "Verity (India)",
-    "passed": 48,
-    "measured": 49,
-    "total": 49,
+    "passed": 52,
+    "measured": 53,
+    "total": 53,
     "leaks": 0
    },
    {
     "id": "gina",
     "name": "Gina",
-    "passed": 22,
-    "measured": 22,
-    "total": 22,
+    "passed": 26,
+    "measured": 26,
+    "total": 26,
     "leaks": 0
    },
    {
     "id": "meera",
     "name": "Meera",
+    "passed": 27,
+    "measured": 27,
+    "total": 27,
+    "leaks": 0
+   },
+   {
+    "id": "alistair",
+    "name": "Alistair",
     "passed": 23,
     "measured": 23,
     "total": 23,
     "leaks": 0
    },
    {
-    "id": "alistair",
-    "name": "Alistair",
-    "passed": 19,
-    "measured": 19,
-    "total": 19,
-    "leaks": 0
-   },
-   {
     "id": "max",
     "name": "Max",
-    "passed": 21,
-    "measured": 21,
-    "total": 21,
+    "passed": 25,
+    "measured": 25,
+    "total": 25,
     "leaks": 0
    },
    {
@@ -61,7 +61,7 @@
  },
  "leaks": {
   "count": 0,
-  "case_runs": 541
+  "case_runs": 561
  },
  "latency": {
   "started": "2026-12-26 02:18",
@@ -107,8 +107,8 @@
   ]
  },
  "tests": {
-  "python": 608,
-  "web": 33,
-  "e2e": 8
+  "python": 643,
+  "web": 34,
+  "e2e": 14
  }
 }

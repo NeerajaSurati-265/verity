@@ -3,17 +3,18 @@ import { useEffect, useState } from "react";
 import { SECTIONS, describe, moveRecord, watchBoard, type Board } from "../lib/board";
 
 /** Live staff board for one business. `compact` is the "see what the kitchen sees" side panel. */
-export function BoardView({ slug, compact = false }: { slug: string; compact?: boolean }) {
+export function BoardView({ slug, compact = false, callId }: { slug: string; compact?: boolean; callId?: string }) {
   const [b, setB] = useState<Board | null>(null);
   const [onlyCalls, setOnlyCalls] = useState(compact);
-  useEffect(() => watchBoard(slug, setB), [slug]);
+  useEffect(() => watchBoard(slug, setB, callId), [slug, callId]);
   if (!b) return <p className="text-sm text-[var(--color-muted)]">Connecting to the back office…</p>;
 
+  const sections = SECTIONS.filter((s) => Array.isArray(b[s.key]) && (!callId || (b[s.key] as unknown[]).length > 0));
   return (
     <div className="flex flex-col gap-4" data-testid="board">
       {!compact && <label className="text-xs flex gap-2 items-center"><input type="checkbox" checked={onlyCalls}
         onChange={(e) => setOnlyCalls(e.target.checked)} />Only records made on a call (hide seed data)</label>}
-      {SECTIONS.filter((s) => Array.isArray(b[s.key])).map((s) => {
+      {sections.map((s) => {
         const rows = (b[s.key] as Board["orders"])!.filter((r) => !onlyCalls || r.from_call !== false);
         return (
           <section key={s.key} className="rounded-2xl bg-white border border-[var(--color-line)] p-4">

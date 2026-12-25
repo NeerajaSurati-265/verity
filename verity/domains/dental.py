@@ -196,6 +196,31 @@ class DentalDomain(Domain):
         return self.propose("cancel", {"appointment_id": a[0], "slot_id": a[5], "treatment": a[3],
                                        "when": old.isoformat()}, rb)
 
+    # ---------------------------------------------------------------- card
+    def card_rows(self, action: PendingAction) -> dict[str, str]:
+        p = action.payload
+        when = datetime.fromisoformat(p["when"])
+        rows = {"Treatment": p["treatment"].capitalize(), "Date": spoken_date(when.date()), "Time": spoken_time(when)}
+        return rows | ({"Dentist": p["dentist"]} if p.get("dentist") else {})
+
+    def card_ref(self, kind: str, record: dict) -> str | None:
+        return f"GD-{record['appointment_id']}"
+
+    def draft_from(self, name: str, args: dict, out: dict) -> None:
+        if name == "find_slots" and out.get("slots"):
+            slots = out["slots"]
+            days, people = {s["starts_at"][:10] for s in slots}, {s["dentist"] for s in slots}
+            part = (args.get("part_of_day") or "").lower()
+            self.card.add(Date=spoken_date(date.fromisoformat(days.pop())) if len(days) == 1 else None,
+                          Time=part if part in _PART else None,
+                          Dentist=people.pop() if args.get("dentist") and len(people) == 1 else None)
+        elif name == "book" and self.pending is None:
+            s = self._slot(str(args.get("slot") or ""))
+            tr = self._treatment(str(args.get("treatment") or ""))
+            local = s[1].astimezone(self.tz) if s else None
+            self.card.add(Treatment=tr.capitalize() if tr else None, Date=spoken_date(local.date()) if s else None,
+                          Time=spoken_time(local) if s else None, Dentist=s[2] if s else None)
+
     def commit(self, action: PendingAction, conn: psycopg.Connection, idem: str) -> dict:
         p, cid, now = action.payload, self.identity.customer_id, self.now()
         if action.kind in ("book", "reschedule"):
