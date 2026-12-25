@@ -24,13 +24,16 @@ import time
 import wave
 from typing import Callable
 
-from verity import usage
+from verity import hindi, usage
 from verity.voice.audio import pcm16_to_float, resample
 
 log = logging.getLogger("verity.voice")
 
 GEMINI_TTS_MODEL = "gemini-3.8-flash-lite-tts"
 GEMINI_STT_MODEL = "gemini-3.5-flash-lite"
+STT_PROMPT_HINDI = ("Transcribe this phone caller's speech exactly, as plain text. The caller speaks English, Hindi or a mix. Write Hindi "
+                    "words in Devanagari and English words in English; never translate. Write numbers as digits. Output only the "
+                    "transcript, nothing else. If there is no speech, output nothing.")
 STT_PROMPT = ("Transcribe this phone caller's speech exactly, in English, as plain text. "
               "Write numbers as digits. Output only the transcript, nothing else. If there is no speech, output nothing.")
 
@@ -100,8 +103,9 @@ class GeminiTTS:
 
 
 class GeminiSTT:
-    def __init__(self, model: str | None = None, api_key: str | None = None, client=None):
+    def __init__(self, model: str | None = None, api_key: str | None = None, client=None, languages=("en",)):
         self.model = model or os.environ.get("GEMINI_STT_MODEL", GEMINI_STT_MODEL)
+        self.prompt = STT_PROMPT_HINDI if "hi" in languages else STT_PROMPT
         self.name = f"gemini-stt:{self.model}"
         self.shared = api_key is None
         self._c = client or _client(api_key)
@@ -116,7 +120,7 @@ class GeminiSTT:
         pcm16 = (np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes()
         r = _generate(self, "gemini_stt",
             model=self.model,
-            contents=[t.Part.from_bytes(data=_wav_bytes(pcm16, 16000), mime_type="audio/wav"), STT_PROMPT],
+            contents=[t.Part.from_bytes(data=_wav_bytes(pcm16, 16000), mime_type="audio/wav"), self.prompt],
             config=t.GenerateContentConfig(temperature=0, max_output_tokens=200))
         return (r.text or "").strip(), (time.perf_counter() - t0) * 1000
 
@@ -132,6 +136,9 @@ class DeepgramSTT:
     Not `smart_format`: it rewrites every date in US order, also with en-IN ("third August 1988" became 08/03/1988,
     "three, eight, nineteen eighty eight" became 381988), so a caller with the right date of birth would fail.
     `numerals` keeps the words as said.
+
+    A character who also speaks Hindi uses language "multi": it hears English and Hindi in one call, writes Hindi in Devanagari
+    and marks the language of every utterance. Its numbers stay words in Hindi; verity/hindi.py reads them.
 
     `mip_opt_out` is always on: without it Deepgram may keep the audio to improve its models
     (https://developers.deepgram.com/trust-security/your-data)."""
@@ -173,6 +180,19 @@ class DeepgramSTT:
         return (alts[0].transcript if alts else "").strip(), (time.perf_counter() - t0) * 1000
 
 
+class ByScriptTTS:
+    """Two local voices: one for Hindi (Devanagari), one for everything else."""
+
+    def __init__(self, main, hindi_voice: Callable):
+        self.main, self._hindi_voice = main, hindi_voice
+        self.name = self.last_used = main.name
+
+    def synthesize(self, text: str):
+        tts = self._hindi_voice() if hindi.DEVANAGARI.search(text) else self.main
+        self.last_used = tts.name
+        return tts.synthesize(text)
+
+
 class FallbackTTS:
     """Try the primary TTS; on any error use the fallback (and say so in `last_used`)."""
 
@@ -189,8 +209,9 @@ class FallbackTTS:
         except Exception:
             if self._fallback is None:
                 self._fallback = self._fallback_factory()
-            self.last_used = self._fallback.name
-            return self._fallback.synthesize(text)
+            out = self._fallback.synthesize(text)
+            self.last_used = getattr(self._fallback, "last_used", self._fallback.name)
+            return out
 
 
 class FallbackSTT:
@@ -250,13 +271,18 @@ def make_tts(character, provider: str | None = None, api_key: str | None = None)
     name = provider or os.environ.get("VOICE_TTS", "local")
     pv = character.voice.providers.get("piper")
     piper = (pv.voice, pv.speaker) if pv else ("en_US-lessac-medium", "")
+    hv = character.voice.providers.get("piper_hi")
+
+    def local():
+        main = local_tts(*piper)
+        return ByScriptTTS(main, lambda: local_tts(hv.voice, hv.speaker)) if hv else main
     if name == "gemini" and "gemini" in character.voice.providers:
         try:
             gv = character.voice.providers["gemini"]
-            return FallbackTTS(GeminiTTS(gv.voice, api_key=api_key, style=gv.style), lambda: local_tts(*piper))
+            return FallbackTTS(GeminiTTS(gv.voice, api_key=api_key, style=gv.style), local)
         except RuntimeError:
             pass
-    return local_tts(*piper)
+    return local()
 
 
 def stt_provider() -> str:
@@ -266,18 +292,19 @@ def stt_provider() -> str:
     return name if key and os.environ.get(key) else "local"
 
 
-def make_stt(provider: str | None = None, api_key: str | None = None, deepgram_key: str | None = None):
+def make_stt(provider: str | None = None, api_key: str | None = None, deepgram_key: str | None = None,
+             languages: tuple[str, ...] | list[str] = ("en",)):
     """The call's speech-to-text: `provider` or VOICE_STT (local | deepgram | gemini). A visitor's own Deepgram key
     selects Deepgram for that call. No key, or any error later: local Whisper."""
     name = "deepgram" if deepgram_key else provider or os.environ.get("VOICE_STT") or "local"
     if name == "deepgram":
         try:
-            return FallbackSTT(DeepgramSTT(api_key=deepgram_key), local_stt)
+            return FallbackSTT(DeepgramSTT(api_key=deepgram_key, language="multi" if "hi" in languages else None), local_stt)
         except RuntimeError:
             log.warning("VOICE_STT=deepgram but DEEPGRAM_API_KEY is not set: using local Whisper")
     if name == "gemini":
         try:
-            return FallbackSTT(GeminiSTT(api_key=api_key), local_stt)
+            return FallbackSTT(GeminiSTT(api_key=api_key, languages=languages), local_stt)
         except RuntimeError:
             pass
     return local_stt()

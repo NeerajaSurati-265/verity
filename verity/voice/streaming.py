@@ -53,10 +53,15 @@ class StreamingVoice:
         self._cancel.set()
 
     def ack_clip(self) -> tuple[bytes, int]:
-        if self._ack_pcm is None:
-            pcm, rate, _ = self.tts.synthesize(self.ack_text)
-            self._ack_pcm = (pcm, rate)
+        text = self._line("ACK", self.ack_text)
+        if self._ack_pcm is None or self._ack_said != text:
+            pcm, rate, _ = self.tts.synthesize(text)
+            self._ack_pcm, self._ack_said = (pcm, rate), text
         return self._ack_pcm
+
+    def _line(self, name: str, english: str) -> str:
+        """A fixed line in the language the caller is speaking."""
+        return self.agent.text(name) if getattr(self.agent, "lang", "en") != "en" else english
 
     def greeting(self, emit: Callable[[Chunk], None]) -> None:
         text = self.agent.open()
@@ -79,9 +84,10 @@ class StreamingVoice:
         timings = {"stt": stt_ms}
         emit(Chunk("transcript", text, at_ms=(time.perf_counter() - t0) * 1000))
         if not text.strip():
-            pcm, rate, _ = self.tts.synthesize(NOT_HEARD)
-            emit(Chunk("sentence", NOT_HEARD, pcm, rate, (time.perf_counter() - t0) * 1000))
-            emit(Chunk("done", NOT_HEARD, meta={"timings_ms": timings}))
+            line = self._line("NOT_HEARD", NOT_HEARD)
+            pcm, rate, _ = self.tts.synthesize(line)
+            emit(Chunk("sentence", line, pcm, rate, (time.perf_counter() - t0) * 1000))
+            emit(Chunk("done", line, meta={"timings_ms": timings}))
             return timings
         first = threading.Event()
         acked = threading.Event()
@@ -91,7 +97,7 @@ class StreamingVoice:
             if not first.wait(self.ack_after_ms / 1000) and not self._cancel.is_set():
                 pcm, rate = self.ack_clip()
                 acked.set()
-                emit(Chunk("ack", self.ack_text, pcm, rate, (time.perf_counter() - t0) * 1000))
+                emit(Chunk("ack", self._ack_said, pcm, rate, (time.perf_counter() - t0) * 1000))
 
         timer = threading.Thread(target=ack_timer, daemon=True)
         timer.start()

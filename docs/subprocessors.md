@@ -27,6 +27,10 @@ no caller audio, transcript or client data leaves it.
 Model weights were downloaded once from Hugging Face (Whisper, Piper voice)
 and the Ollama registry. Downloading weights sends no client data.
 
+Hindi (Meera only): her calls use Deepgram's `multi` model, or Gemini speech, because local Whisper `small.en` hears English only. Her
+Hindi audio therefore goes to that provider under the same terms as English audio. Without an online engine she takes Hindi by
+typing only. The Gemini voice, or the local Piper Hindi voice, says the replies.
+
 ## Optional hosted LLM: Google Gemini API (`LLM_PROVIDER=gemini`)
 
 | Function | Component | Where it runs | Data it sees | Retention / use |

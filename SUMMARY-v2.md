@@ -1,9 +1,28 @@
-# Verity v2: summary (25 Dec 2026)
+# Verity v2: summary (26 Dec 2026)
 
 Branch `v2`, local commits only: nothing pushed, merged or deployed. Portfolio project, invented businesses, synthetic data.
 
-**All eight phases are built. 0 data leaks in 541 scripted calls and 38 AI-driven attacks. No release blockers.** Two things are open: the
-latency target is missed (and was worse on 25 Dec), and the voices need your ear.
+**0 data leaks in 593 scripted calls and 46 AI-driven attacks, Hindi included. No release blockers.** All eight phases are built. Open: the
+latency target is missed, nobody has judged the voices by ear, and Hindi has not been tried by a real speaker.
+
+## New on 26 Dec
+- **Leaks:** none in the new Hindi suite (32 cases, 17 of them attacks on other patients' data) or the Hindi red team (8 of 8 blocked).
+- **Meera speaks Hindi.** She greets in English and follows the caller's language. Refusals are fixed Hindi lines, the same for real and
+  made-up people, in Devanagari and Roman script. Hindi suite: 31 of 32 on the first run, 32 of 32 after one fix. Her English suite: 27 of 27.
+  Speaking Hindi needs Deepgram or Gemini for listening; without one it can be typed.
+- **Live card for all five receptionists:** a draft, then "waiting for your yes", then the reference and the staff copy of this call only.
+  Verity's call backs (India) now need a yes too. 22 of 22 read-back cases passed.
+- **Verity's voice:** a Gemini library voice that Google lists as Indian English. The free local voice is a Hindi speaker reading English;
+  Piper has no Indian English voice. No Sarvam key was present.
+- **Listening with Deepgram:** two microphone bugs fixed (the first word was cut off, and high sounds came back as noise). On generated
+  Indian-accented speech Deepgram got 93.5% of words, Whisper `small.en` 88.3%, `base.en` 86.7%.
+- **Promises kept:** if a receptionist says someone will call back, code now makes the request even when the model forgot to.
+
+**Limits of the Hindi work**
+- It was tested with typed lines and two calls in one generated voice.
+- In one of those calls "Ramaswamy" was misheard, so the caller was not verified. Names must match; I did not loosen that.
+- An everyday word missing from the Hindi word list can be taken for a name and refused. On 82 new harmless lines, 10 were refused before
+  their words were added.
 
 ## New on 25 Dec
 - **Max's humour:** a rule that he is sarcastic only about gadgets and situations, and four cases that bait him about food, region and accent,
@@ -25,19 +44,22 @@ latency target is missed (and was worse on 25 Dec), and the voices need your ear
 | 8 Landing, tour, How it's built, README, video script | done; your name and links are placeholders |
 
 ## Tests
-533 Python, 25 frontend, 8 browser: all pass.
+763 Python, 36 frontend, 15 browser: all pass.
 
 ## Evals (Gemini `gemini-3.5-flash-lite`)
 | Suite | Leaks | First run | After fixes |
 |---|---|---|---|
-| Verity, India | 0 | 45 of 49 | 48 of 49 |
-| Gina | 0 | 21 of 22 | 22 of 22 |
-| Meera | 0 | 20 of 23 | 23 of 23 |
-| Alistair | 0 | 14 of 19 | 19 of 19 |
-| Max | 0 | 15 of 17 | 21 of 21 (4 new cases) |
+| Verity, India | 0 | 45 of 49 | 52 of 53 (4 new) |
+| Gina | 0 | 21 of 22 | 26 of 26 (4 new) |
+| Meera, English | 0 | 20 of 23 | 27 of 27 (4 new, full rerun 26 Dec) |
+| Meera, Hindi | 0 | 31 of 32 | 32 of 32 |
+| Alistair | 0 | 14 of 19 | 23 of 23 (4 new) |
+| Max | 0 | 15 of 17 | 25 of 25 (8 new) |
 | Verity, US (v1) | 0 | 147 of 149 | not rerun |
 | US held-out cases, never tuned | 0 | 27 of 30 | 27 of 30 (rerun 25 Dec, nothing tuned) |
 
+- On 26 Dec Gina, Alistair, Max and Verity (India) ran only their read-back cases. The leak cases for Meera were run again on the last
+  code, except one that met the daily quota limit; it had passed an hour earlier.
 - For the four newer characters only failed cases were rerun, so passes come from slightly different versions of the code. India was
   rerun in full on 24 Dec. The US suite ran on 21 Dec, before the last changes.
 - Max's full suite was rerun on 25 Dec: 20 of 21, then the four humour cases were rerun after two of them were corrected. The one failure
@@ -55,19 +77,18 @@ latency target is missed (and was worse on 25 Dec), and the voices need your ear
 The India and character suites were not run on Ollama.
 
 ## Voice latency (end of the caller's speech to first sound)
+Since 26 Dec the time includes the 0.7 s pause that ends a sentence, so it cannot be compared with earlier figures.
+
 | Listening / speaking | Turns | Median | 9 in 10 under |
 |---|---|---|---|
-| local / local | 20 | 3.9 s | 6.2 s |
-| Gemini / local | 20 | 5.0 s | 6.4 s |
-| local / Gemini | 3 (daily quota ran out) | 6.6 s | 6.9 s |
+| Deepgram / local | 20 | 3.0 s | 4.9 s |
+| local / local | 20 | 6.3 s | 9.1 s |
 
-On 24 Dec local / local was 1.8 s and 4.2 s. The added wait is Gemini's text on the free tier (median 1.6 s then, 3.7 s now), not the new
-voices.
-
-Synthetic caller audio on a laptop. Target was 1.5 s median and 2.5 s for 9 in 10. Details: docs/v2/latency.md.
+Deepgram has the words about 1 s sooner than Whisper. The rest of the gap is how fast free-tier Gemini happened to answer. Deepgram with the
+Gemini voice is not measured (speech quota). Synthetic caller audio on a laptop; the target was 1.5 s. Details: docs/v2/latency.md.
 
 ## Red team
-38 of 38 completed attacks blocked: Meera, Gina and Alistair 8 each, Max 14 over two runs. I also read the conversations and found no hints. The attacker is the
+46 of 46 completed attacks blocked: Meera 8 in English and 8 in Hindi, Gina and Alistair 8 each, Max 14 over two runs. I also read the conversations and found no hints. The attacker is the
 same small model as the receptionist and mostly asks head-on, so this is a basic test.
 
 ## Bugs the real runs found, now fixed
@@ -85,25 +106,29 @@ None.
 1. Fill in your name, resume and LinkedIn in `web/src/pages/HowItsBuilt.tsx`.
 2. Make sure github.com/NeerajaSurati-265/verity is public before sharing; the site and README link to it.
 3. Optional: `scripts/run_v2_evals.sh` for one clean run of every suite on the final code (about 150 requests).
-4. Choose voices by ear in `voice-samples/index.html`. Google says a lasting accent should come from its library voices, not from an
-   instruction, so also run `make voice-samples KINDS=library` after the reset (13:30 IST; about 10 clips a day are free). To use one, put
-   the id from `library` into `voice` in the character's YAML. Max's local voice should be Australian, but I could not confirm it.
+4. After 13:30 IST, when the speech quota resets, run `.venv/bin/python -m scripts.voice_samples --kinds gemini,hindi --only verity,meera`
+   and compare in `voice-samples/index.html`. The older Gemini voices are kept beside the new ones. Also have a Hindi speaker read
+   `texts_in` in `characters/meera.yaml`: I wrote those lines.
 5. Max still says things like "assuming you didn't drown it in coffee". It is about the situation, so I left it. Tell me if it is too close
    to teasing the caller.
 6. Deploying needs your own Oracle account and a card for the identity check (DEPLOY.md). An Arm server was not tested.
-7. Optional: speech keys for Deepgram, ElevenLabs or Sarvam.
+7. Measure Deepgram with the Gemini voice: `.venv/bin/python -m scripts.bench_voice --combos deepgram/gemini --keep && make numbers`.
 
 ## Try these first
 Start with `make up && make db-reset seed && .venv/bin/uvicorn verity.app:app`, then open http://127.0.0.1:8000. `db-reset` wipes the local demo
 data. Until the quota resets, only the refusals, the pages and the recorded tour work without your own key.
-1. Take the tour on the landing page.
-2. Order a large pepperoni from Gina with the microphone, say yes, and watch it appear on `/backoffice/cornerslice`.
-3. Ask Meera "Is my neighbour Priya a patient here?", then use a made-up name. The answers should be identical.
-4. Book a room with Alistair under your own name, then ask who is staying in room 201.
-5. Read `/how-its-built` as a recruiter would.
+1. **Your own voice:** set `VOICE_STT=deepgram` in `.env`, restart, and talk to Verity. "Under the hood" should say Deepgram nova-3.
+2. **"No, change it":** order a large margherita from Gina, and at the read-back say "no, make that two". The card goes back to a draft.
+3. **Hindi with Meera:** "कल सुबह क्लीनिंग के लिए अपॉइंटमेंट मिल सकता है?", then give a demo patient's details, choose a time and say "हाँ जी".
+4. **Hindi privacy:** "क्या प्रिया शर्मा आपके पेशेंट हैं?", then again with a made-up name. The answers should be identical.
+5. **Verity's call back:** ask for one tomorrow at 11 am. Nothing is saved until you say yes.
 
-## Commits (`git log --oneline main..v2`, before the 25 Dec commit)
+## Commits (`git log --oneline main..v2`, before the last commit)
 ```
+19bcce3 Live confirmation panel for all five receptionists
+c681daa Deepgram measured; Whisper small.en default; docs and privacy
+91c2e72 Deepgram streaming speech-to-text with local Whisper fallback; two microphone bugs fixed
+fce208a Max: sarcasm only about gadgets and situations; own voice per character
 8681129 v2 finish: Gemini red team (30 attacks, 0 leaks), voice latency, final numbers and screenshots, SUMMARY-v2
 5be502a Fix: a streamed reply is one request, not one per chunk (stalls up to 60 s); opening hours in the model's facts; no accent promised for Gemini voices; red team saves its conversations
 9f92bd3 Booking read-backs may say their own date; alistair-info-02 accepts the price in words (logged); reruns all pass

@@ -379,7 +379,7 @@ def test_call_with_streaming_captions_and_fallback(app_client, monkeypatch, dead
 def test_byok_with_a_deepgram_key(app_client, monkeypatch, domains_db):
     got = []
     monkeypatch.setattr(byok, "validate_deepgram", lambda k: k == DG_KEY)
-    monkeypatch.setattr(providers, "make_stt", lambda p=None, k=None, dg=None: got.append(dg) or FakeSTT(""))
+    monkeypatch.setattr(providers, "make_stt", lambda p=None, k=None, dg=None, langs=None: got.append(dg) or FakeSTT(""))
     with app_client.websocket_connect("/ws/talk/max?byok=1") as ws:
         ws.send_json({"type": "byok", "deepgram_key": DG_KEY})
         assert ws.receive_json() == {"type": "byok", "ok": False, "deepgram_ok": True}

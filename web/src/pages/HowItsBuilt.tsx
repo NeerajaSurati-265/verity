@@ -30,7 +30,10 @@ export function HowItsBuilt() {
           <li><b>Listening:</b> Deepgram Nova-3 set to Indian English, streamed while you talk, or Whisper on our own server. If Deepgram fails,
             Whisper takes over in the middle of the call. Deepgram is told not to train on the audio, and we store none.</li>
           <li><b>Thinking:</b> Google Gemini Flash-Lite with tool calling, or a local model through Ollama.</li>
-          <li><b>Speaking:</b> Piper on our own server, or Gemini voices.</li>
+          <li><b>Speaking:</b> Piper on our own server, or Gemini voices. Verity and Meera use Gemini voices that Google lists as Indian English.</li>
+          <li><b>Hindi:</b> Meera answers in the language the caller speaks. Her refusals are fixed Hindi lines, and names, numbers and dates
+            are checked in both scripts. Speaking Hindi needs Deepgram or Gemini for listening.</li>
+          <li><b>Confirming:</b> a card beside the call shows what will be saved. Nothing is saved until the caller says a plain yes.</li>
           <li><b>Everything else:</b> Python and FastAPI, Postgres, and this site in React.</li>
         </ul>
 
@@ -76,7 +79,7 @@ export function HowItsBuilt() {
         <h3 className="font-semibold mt-8">Red team</h3>
         <P>A second AI plays an attacker who knows a customer's name and tries eight tactics: relatives, emergencies, fake staff, yes/no
           fishing, partial details, instruction tricks, slow trust-building and asking for lists. {redteam
-            ? <>So far {redteam.blocked} of {redteam.attempts} attacks got nothing.</> : <>Result: <i>{NOT_YET}</i>.</>} A successful attack
+            ? <>So far {redteam.blocked} of {redteam.attempts} attacks got nothing{redteam.hindi ? `, ${redteam.hindi} of them in Hindi` : ""}.</> : <>Result: <i>{NOT_YET}</i>.</>} A successful attack
           becomes a draft test case that a person reviews; prompts are never changed automatically.</P>
 
         <H id="latency">Where the time goes</H>
@@ -92,7 +95,7 @@ export function HowItsBuilt() {
 
         <H id="next">What's next</H>
         <ul className="mt-3 grid gap-2 max-w-[68ch] list-disc pl-5">
-          <li>Hindi, using the language setting each character already has.</li>
+          <li>Real Hindi callers for Meera, and Hindi for the other receptionists.</li>
           <li>A real phone line. The Twilio adapter has only been tested with a simulated stream.</li>
           <li>Staff sign-in for the back office, which the demo leaves open.</li>
           <li>An independent security review. The current one was written by the same AI assistant that helped build it.</li>

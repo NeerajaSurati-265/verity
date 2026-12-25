@@ -6,8 +6,8 @@ import re
 
 # A sentence ends at . ! ? followed by space, unless the dot is part of an abbreviation,
 # a decimal number or a reference code. "a.m." / "p.m." / "Dr." / "Mr." / "No." do not end sentences.
-_ABBR = re.compile(r"(?:\b(?:dr|mr|mrs|ms|st|no|vs|approx|incl)|\b[ap]\.m|\b[a-z])\.$", re.I)
-_END = re.compile(r"[.!?]+[\"')\]]*\s+")
+_ABBR = re.compile(r"(?:\b(?:dr|mr|mrs|ms|st|no|vs|approx|incl)|\b[ap]\.m|\b[a-z]|डॉ|श्री)\.$", re.I)
+_END = re.compile(r"[.!?।]+[\"')\]]*\s+")
 
 
 class SentenceSplitter:

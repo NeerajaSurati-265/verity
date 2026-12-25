@@ -212,7 +212,8 @@ def test_every_character_has_its_own_voices_and_an_accent_instruction():
     chars = [c for c in characters.load_all().values() if c.playground]
     assert len(chars) == 5
     for c in chars:
-        assert accent[c.voice.accent] in c.voice.providers["gemini"].style
+        gv = c.voice.providers["gemini"]         # a library voice has the accent itself; a prebuilt one is asked for it
+        assert gv.voice.startswith("en-in-") if c.voice.accent == "indian_english" else accent[c.voice.accent] in gv.style
         assert c.voice.providers["piper"].accent == c.voice.accent
     for provider in ("gemini", "piper"):
         assert len({(c.voice.providers[provider].voice, c.voice.providers[provider].speaker) for c in chars}) == 5

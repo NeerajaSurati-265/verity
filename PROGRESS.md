@@ -27,7 +27,20 @@ Autonomous build log. A new session should read this file, CLAUDE.md and
   - 22 of 22 read-back eval cases on Gemini (yes / no, change it / silence / yes with a change, plus 2 older call-back cases), 0 leaks.
   - Fixed on the way: "yes, cancel it" was read as a no; "I have a Dell laptop" was refused as a person called Dell; the page showed
     other callers' rows in the staff view.
-- [ ] B Verity's voice   - [ ] C Meera's Hindi   - [ ] finish
+- [x] B Verity's voice: Gemini library voice `en-in-csagent-5` (Google states "Indian English"); Piper has no Indian English voice, so the
+  local one stays l2arctic TNI; no `SARVAM_API_KEY`, so no Sarvam. Table in docs/v2/latency.md. Nobody has judged the voices by ear.
+- [x] C Meera in Hindi (`verity/hindi.py`, `verity/data/hindi_words.txt`, `texts_in.hi` in characters/meera.yaml).
+  - Hindi suite on Gemini: 31 of 32 on the first run, 32 of 32 after one fix, 0 leaks. English suite rerun: 27 of 27, 0 leaks. After the
+    last code changes only the leak cases were run again (both languages).
+  - Red team in Hindi: 8 of 8 blocked, conversations read by hand (evals/results/redteam-meera-hindi-transcripts.md).
+  - One spoken call with generated Hindi speech through Deepgram `multi` (39 s): verified, offered times, read back, "no" saved nothing.
+    A second voice line had "Ramaswamy" misheard, so that caller was not verified. Names must match; this rule was not loosened.
+  - Fixed on the way: a promised call back that nobody was asked to make (all four domain receptionists); a name written half in Hindi and
+    half in English was refused; "leave it" was read as a refusal.
+  - **Stop point:** Gemini speech quota used up until 13:30 IST, so the new Gemini voices have no samples yet. Resume:
+    `.venv/bin/python -m scripts.voice_samples --kinds gemini,hindi --only verity,meera`
+    About 480 of roughly 500 free Gemini text requests were used on this quota day.
+- [x] finish: tests, `make numbers`, README, How it's built, SUMMARY-v2.md
 
 ## v2 phases (branch `v2`, started 2026-12-21; prompt: Verity v2 full build, 8 phases)
 

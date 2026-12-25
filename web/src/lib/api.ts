@@ -6,7 +6,7 @@ export interface DemoCaller {
 export interface Character {
   id: string; name: string; tagline: string; personality: string;
   business: { name: string; slug: string; kind: string; city: string; fictional_note: string };
-  theme: Theme; avatar: string; try_saying: string[];
+  theme: Theme; avatar: string; try_saying: string[]; languages?: string[];
   voice: { gender: string; accent: string; local_accent?: string; alternatives: { label: string; gender: string; accent: string }[] };
   verification: { factors: string[] }; handover: string[]; demo_callers: DemoCaller[]; widget_id: string | null;
 }

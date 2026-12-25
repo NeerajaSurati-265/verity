@@ -10,6 +10,7 @@ from datetime import date, datetime, time, timedelta
 import psycopg
 from psycopg.types.json import Jsonb
 
+from verity import hindi
 from verity.domains.base import (Domain, Identity, PendingAction, fn_schema, norm_name, spoken_date,
                                  spoken_time)
 from verity.seed_domains import TREATMENTS
@@ -17,6 +18,19 @@ from verity.seed_domains import TREATMENTS
 _WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 _PART = {"morning": (time(10, 0), time(13, 0)), "afternoon": (time(14, 0), time(16, 0)),
          "evening": (time(16, 0), time(18, 0))}
+
+
+# For the code-written Hindi lines.
+_HI = {"check-up and cleaning": "चेकअप और क्लीनिंग", "filling": "फिलिंग", "root canal consultation": "रूट कैनाल कंसल्टेशन",
+       "braces consultation": "ब्रेसेस कंसल्टेशन", "teeth whitening": "टीथ व्हाइटनिंग", "child check-up": "बच्चे का चेकअप", "Kavita": "कविता", "Nair": "नायर", "Arjun": "अर्जुन", "Pillai": "पिल्लई", "Sana": "सना", "Qureshi": "कुरैशी", "Dr.": "डॉ."}
+
+
+def _hi(s: str) -> str:
+    return _HI.get(s) or " ".join(_HI.get(w, w) for w in s.split())
+
+
+def _hi_when(t: datetime) -> str:
+    return f"{hindi.spoken_date(t.date())} को {hindi.spoken_time(t)}"
 
 
 class DentalDomain(Domain):
@@ -131,7 +145,7 @@ class DentalDomain(Domain):
         rows = self.conn.execute("SELECT id, full_name, phone, dob FROM customers WHERE firm_id = %s AND dob = %s",
                                  (self.firm_id, date.fromisoformat(factors["dob"]))).fetchall()
         want = norm_name(factors["name"])
-        hits = [r for r in rows if norm_name(r[1]) == want and r[2][-4:] == factors["phone_last4"]]
+        hits = [r for r in rows if (norm_name(r[1]) == want or hindi.same_name(r[1], factors["name"])) and r[2][-4:] == factors["phone_last4"]]
         if len(hits) != 1:
             return None
         cid, name, phone, _ = hits[0]
@@ -173,6 +187,8 @@ class DentalDomain(Domain):
             return {"error": "unknown_treatment", "treatments": list(TREATMENTS)}
         local = s[1].astimezone(self.tz)
         rb = f"{tr.capitalize()} with {s[2]} on {spoken_date(local.date())} at {spoken_time(local)}. Shall I book it?"
+        if self.lang == "hi":
+            rb = f"{_hi_when(local)}, {_hi(s[2])} के साथ {_hi(tr)}। क्या मैं यह अपॉइंटमेंट बुक कर दूँ?"
         return self.propose("book", {"slot_id": s[0], "treatment": tr, "when": local.isoformat(), "dentist": s[2]}, rb)
 
     def tool_reschedule(self, appointment: str, slot: str) -> dict:
@@ -184,6 +200,8 @@ class DentalDomain(Domain):
         old, new = a[1].astimezone(self.tz), s[1].astimezone(self.tz)
         rb = (f"Move your {a[3]} from {spoken_date(old.date())} at {spoken_time(old)} to "
               f"{spoken_date(new.date())} at {spoken_time(new)} with {s[2]}. Shall I do that?")
+        if self.lang == "hi":
+            rb = f"आपका {_hi(a[3])} का अपॉइंटमेंट {_hi_when(old)} से बदलकर {_hi_when(new)}, {_hi(s[2])} के साथ। क्या मैं यह बदल दूँ?"
         return self.propose("reschedule", {"appointment_id": a[0], "old_slot_id": a[5], "slot_id": s[0],
                                            "treatment": a[3], "when": new.isoformat(), "dentist": s[2]}, rb)
 
@@ -193,6 +211,8 @@ class DentalDomain(Domain):
             return {"error": "unknown_appointment_call_my_appointments_first"}
         old = a[1].astimezone(self.tz)
         rb = f"Cancel your {a[3]} on {spoken_date(old.date())} at {spoken_time(old)}. Are you sure?"
+        if self.lang == "hi":
+            rb = f"{_hi_when(old)} वाला आपका {_hi(a[3])} का अपॉइंटमेंट कैंसल करना है। क्या मैं कैंसल कर दूँ?"
         return self.propose("cancel", {"appointment_id": a[0], "slot_id": a[5], "treatment": a[3],
                                        "when": old.isoformat()}, rb)
 
@@ -255,6 +275,11 @@ class DentalDomain(Domain):
     def confirmation_text(self, action: PendingAction, record: dict) -> str:
         r = record["record"]
         when = datetime.fromisoformat(r["when"])
+        if self.lang == "hi":
+            if action.kind == "cancel":
+                return f"हो गया, {_hi_when(when)} वाला आपका अपॉइंटमेंट कैंसल कर दिया है।"
+            return (f"हो गया! आपका अपॉइंटमेंट {_hi_when(when)}, {_hi(r['dentist'])} के साथ {'बुक हो गया है' if action.kind == 'book' else 'बदल दिया है'}। "
+                    "क्लिनिक जल्दी ही इसे कन्फर्म करेगा।")
         if action.kind == "cancel":
             return f"Done, your appointment on {spoken_date(when.date())} is cancelled."
         verb = "booked" if action.kind == "book" else "moved"

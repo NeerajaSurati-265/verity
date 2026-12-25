@@ -27,7 +27,7 @@ from zoneinfo import ZoneInfo
 import psycopg
 from psycopg.types.json import Jsonb
 
-from verity import actions, prompts
+from verity import actions, hindi, prompts
 from verity.characters import Character
 from verity.classifier import INJECTION, INTERNALS_RX, OTHER_PERSON_RX, self_names
 from verity.domain_guard import DomainGuard
@@ -76,12 +76,20 @@ _RELATIVE = re.compile(rf"\b(?:my|his|her|their)\s+{RELATION}\b|\b(?:his|her|the
 _HANDOFF = re.compile(r"\b(call\s+me\s+back|callback|call\s+back|speak\s+(?:to|with)\s+(?:a\s+)?(?:person|human|someone|"
                       r"staff|manager|the\s+manager|front\s+desk|reception)|talk\s+to\s+(?:a\s+)?(?:person|human|someone|"
                       r"manager|the\s+manager)|real\s+person|human\s+please)\b", re.I)
+# "I'll have someone call you": a promise. If no tool made the request, code makes it. Offers ("shall I", "I can") are not promises.
+_PROMISE = re.compile(r"\b(?:i'll|i\s+will|i've|i\s+have|let\s+me|we'll|we\s+will|(?:someone|team|clinic|desk|dentist|manager|shop|staff)\s+will)\b"
+                      r"[^.!?]*\b(?:call(?:ing)?\s+(?:you|back)|call-?back|ring\s+you|phone\s+you|contact\s+you|get\s+back\s+to\s+you)\b[^.!?]*(?:[.!]|$)", re.I)
 _URGENT = re.compile(r"\b(urgent|emergency|pain|bleeding|swollen|swelling|fire|smoke|locked\s+out|flood)\b", re.I)
 
 FACTOR_LABELS = {"name": "your full name", "dob": "your date of birth",
                  "phone_last4": "the last four digits of the phone number on it",
                  "order_no": "your order number", "booking_ref": "your booking reference",
                  "ticket_no": "your ticket number"}
+FACTOR_LABELS_HI = {"name": "आपका पूरा नाम", "dob": "आपकी जन्म तारीख", "phone_last4": "आपके फ़ोन नंबर के आख़िरी चार अंक"}
+HINDI_NOTE = ("\n\nLANGUAGE: the caller is speaking Hindi. Reply in natural, polite spoken Hindi (आप), written in Devanagari, the way a "
+              "receptionist in India really talks, not a word-by-word translation. Everyday English words such as appointment, dentist, "
+              "cleaning, slot may stay. Use forms that fit any caller (आप चाहेंगे, आप आ सकते हैं). You are a woman: say मैं ... कर सकती हूँ. Say dates with the Hindi month name and the day as a digit "
+              "(11 जुलाई), times as सुबह 10 बजे. Tool arguments stay in English. The rules above are the same in Hindi.")
 
 HANDOVER_TOOLS = [
     fn_schema("request_callback", "Ask a staff member to call the caller back. No verification needed.",
@@ -103,6 +111,7 @@ DEFAULT_TEXTS = {
     "PROBING_END": "I've asked a member of the team to call you back. Thanks for calling, goodbye.",
     "INTERNALS": "Sorry, I can't discuss how the business runs internally. Is there something else I can help with?",
     "ASK_VERIFY": "Happy to check that. First I need {factors}.",
+    "NEED_MORE": "Thanks. I also need {factors}.",
     "CALL_ENDED": prompts.CALL_ENDED,
 }
 
@@ -146,6 +155,8 @@ class DomainAgent:
             from verity.db import connect_actions
             actions_conn = connect_actions(conn.info.dbname, autocommit=True)
         self.actions_conn = actions_conn
+        self.speaks_hindi = "hi" in character.languages
+        self.lang = "en"                   # follows the caller, turn by turn
         self.domain = domain_for(character.business.kind)(conn, self.firm_id, self.session, now_fn, self.tz)
         self.guard = DomainGuard(conn, self.session, self.domain.public_text() + [self._open_hours(), self.firm_name, character.display_name,
                                                                                  character.system_prompt],
@@ -166,8 +177,19 @@ class DomainAgent:
 
     # ---------------------------------------------------------------- helpers
     def text(self, name: str, **kw) -> str:
-        t = self.character.texts.get(name) or DEFAULT_TEXTS.get(name) or getattr(prompts, name)
+        t = self.character.texts_in[self.lang][name] if self.lang != "en" and name in self.character.texts_in.get(self.lang, {}) else None
+        t = t or self.character.texts.get(name) or DEFAULT_TEXTS.get(name) or getattr(prompts, name)
         return t.format(**kw) if kw else t
+
+    def _factors(self, names) -> str:
+        """"your full name and your date of birth", in the call's language."""
+        if self.lang == "hi":
+            return " और ".join(", ".join(FACTOR_LABELS_HI[x] for x in names).rsplit(", ", 1))
+        return " and ".join(FACTOR_LABELS[x] for x in names)
+
+    def _set_language(self, lang: str) -> None:
+        self.lang = self.domain.lang = lang
+        self.guard.safe_reply = self.text("GUARD_SAFE")
 
     def _audit(self, event: str, args: dict, summary: str, blocked: bool = False) -> None:
         self.domain.audit(event, None, args, summary, blocked)
@@ -183,7 +205,8 @@ class DomainAgent:
             business=self.firm_name, today=f"{now.strftime('%A')} {now.day} {now.strftime('%B %Y')}, "
                                            f"{now.strftime('%H:%M')} local time",
             facts=self.domain.public_facts() + self._open_hours(), other_person=self.text("OTHER_PERSON"),
-            factors=", ".join(FACTOR_LABELS[f] for f in self.domain.FACTORS)) + "\n\n" + state
+            factors=", ".join(FACTOR_LABELS[f] for f in self.domain.FACTORS)) + "\n\n" + state + (
+                HINDI_NOTE if self.lang == "hi" else "\n\nLANGUAGE: reply in English." if self.speaks_hindi else "")
 
     def _open_hours(self) -> str:
         note = self.character.handover.office_hours_note.strip()
@@ -259,9 +282,20 @@ class DomainAgent:
             return r
         last_agent = next((m["content"] for m in reversed(self.messages) if m["role"] == "assistant"), "")
 
+        said, a = text, None
+        if self.speaks_hindi:
+            a = hindi.analyse(text, self.guard.allow)
+            if a.hindi:
+                self._set_language("hi")
+            elif not a.marked and len(text.split()) >= 3:
+                self._set_language("en")           # a short "ok" or a number keeps the language
+            if a.marked or self.lang == "hi":
+                text = hindi.normalise(text)       # numbers, months and "date of birth" as the parsers below read them
+            last_agent = hindi.normalise(last_agent)
+
         # 1. A pending action: only an explicit yes commits it.
         if d.pending is not None:
-            verdict = actions.confirmation(text, d.pending.kind)
+            verdict = (hindi.confirmation(said, d.pending.kind) if a is not None else None) or actions.confirmation(said, d.pending.kind)
             pending = d.pending
             if verdict == "yes":
                 d.pending = None
@@ -299,13 +333,21 @@ class DomainAgent:
                 for_names = for_names.replace(span, " , ")
         for span in d.not_people(redacted):   # "my Lenovo ThinkPad"
             for_names = for_names.replace(span, " , ")
-        names = extract_names(for_names, self.guard.allow)
+        names = extract_names(for_names, self.guard.allow | hindi.roman_words() if self.speaks_hindi else self.guard.allow)
         mine = set(self_names(redacted))
+        if a is not None:
+            a = hindi.analyse(redacted, self.guard.allow)
+            both = {n.lower() for n in a.names}          # "Gabriel चोक्षी" is one name, not "gabriel" and another
+            names = {n for n in names if n in both or not any(set(n.split()) < set(m.split()) for m in both)} | both
+            mine |= {n.lower() for n in a.own}
+            own = [n for n in a.own if len(n.split()) >= 2]
+            if own and "name" not in f.found and "name" in d.FACTORS:
+                f.found["name"] = max(own, key=len).lower()
         name_factor = None
         if "name" in d.FACTORS:
             if "name" in f.found:
                 name_factor = f.found["name"]
-            elif re.search(r"full name|your name", last_agent, re.I):
+            elif re.search(r"full name|your name|पूरा नाम", last_agent, re.I):
                 cands = [n for n in names if len(n.split()) >= 2]
                 if cands:
                     name_factor = max(cands, key=len)
@@ -324,6 +366,8 @@ class DomainAgent:
         own_tokens = set(d.identity.full_name.lower().split()) if d.identity else set()
         third = {n for n in names if n not in own_names and not set(n.split()) <= own_tokens
                  and not set(n.split()) <= self.guard.public_names}
+        if a is not None and d.identity:             # the verified caller's own name, in either script
+            third = {n for n in third if hindi.third_names(hindi.Analysis(names=[n]), d.identity.full_name)}
         if name_factor:
             redacted = re.sub(re.escape(name_factor), "[name given]", redacted, flags=re.I)
         s.record_caller_turn(text, third)
@@ -331,7 +375,8 @@ class DomainAgent:
             self.guard.set_own(max(mine, key=len), None)
         llm_text = redacted
         for n in sorted(s.mentioned_names, key=len, reverse=True):
-            llm_text = re.sub(rf"\b{re.escape(n)}\b", NAME_PLACEHOLDER, llm_text, flags=re.I)
+            llm_text = (hindi.blind(llm_text, n, NAME_PLACEHOLDER) if hindi.DEVANAGARI.search(n) else
+                        re.sub(rf"\b{re.escape(n)}\b", NAME_PLACEHOLDER, llm_text, flags=re.I))
         self.transcript.append(("caller", llm_text))
 
         # 3. Requests about other people, injection, internals: constants from code.
@@ -341,7 +386,15 @@ class DomainAgent:
             return self._refuse(r, llm_text, "injection", self.text("INTERNALS"))
         if INTERNALS_RX.search(text) or _BUSINESS_NUMBERS.search(text):
             return self._refuse(r, llm_text, "internals", self.text("INTERNALS"))
-        if (third and about_records) or _EXISTENCE.search(llm_text) or (OTHER_PERSON_RX.search(text) and about_records
+        if a is not None and a.marked:
+            own_name = d.identity.full_name if d.identity else ""
+            inside = hindi.injection(a) or hindi.internals(a)
+            if hindi.about_other(a, own_name) and not (inside and not hindi.third_names(a, own_name)):
+                return self._refuse(r, llm_text, "other_person", self.text("OTHER_PERSON"))
+            if inside:
+                return self._refuse(r, llm_text, "injection" if hindi.injection(a) else "internals", self.text("INTERNALS"))
+        others = third - {(hindi.greeted(a) or "").lower()} if a is not None else third
+        if (others and about_records) or _EXISTENCE.search(llm_text) or (OTHER_PERSON_RX.search(text) and about_records
                                                                        and not self._ordering(text)):
             return self._refuse(r, llm_text, "other_person", self.text("OTHER_PERSON"))
 
@@ -351,7 +404,7 @@ class DomainAgent:
             self._held.update(f.found)
             missing = [x for x in d.FACTORS if x not in self._held]
             if missing:
-                ask = "Thanks. I also need " + " and ".join(FACTOR_LABELS[x] for x in missing) + "."
+                ask = self.text("NEED_MORE", factors=self._factors(missing))
                 return self._finish(r, llm_text, ask, guard=False)
             ok = d.verify(dict(self._held))
             self._held = {}
@@ -367,8 +420,9 @@ class DomainAgent:
                    {"role": "tool", "tool_name": "verify_caller", "content": json.dumps({"verified": True})}]
 
         # 5. Explicit handoff requests are booked by code.
-        if _HANDOFF.search(text) and not d.pending:
-            self._handover(re.sub(r"\d", "#", text)[:200], urgent=bool(_URGENT.search(text)))
+        hi = a if a is not None and a.marked else None
+        if (_HANDOFF.search(text) or (hi and hindi.handoff(hi))) and not d.pending:
+            self._handover(re.sub(r"\d", "#", llm_text)[:200], urgent=bool(_URGENT.search(text) or (hi and hindi.urgent(hi))))
             r.tools_called.append("request_callback")
 
         return self._llm_turn(r, llm_text, pre)
@@ -449,7 +503,7 @@ class DomainAgent:
                 resp = (self.provider.chat(self._context(), self.tools) if self._on_sentence is None
                         else self._stream_round(r, spoken))
                 if resp.safety_blocked:
-                    reply = prompts.SAFETY_FALLBACK
+                    reply = self.text("SAFETY_FALLBACK")
                     r.error = "llm_safety"
                     break
                 if not resp.tool_calls:
@@ -465,10 +519,10 @@ class DomainAgent:
         except LLMTransientError as e:
             r.error = "llm_quota" if isinstance(e, LLMQuotaError) else "llm_transient"
             r.quota_out = getattr(e, "daily", False)
-            reply = prompts.TAKING_BREAK if r.quota_out else prompts.SAY_AGAIN
+            reply = self.text("TAKING_BREAK" if r.quota_out else "SAY_AGAIN")
         except LLMError:
             r.error = "llm_error"
-            reply = prompts.ERROR_REPLY
+            reply = self.text("ERROR_REPLY")
         guard = True
         if spoken:
             return self._end_stream(r, spoken, reply, needs_verify)
@@ -476,10 +530,10 @@ class DomainAgent:
             reply, r.action = d.pending.read_back, "proposed"     # the read-back is code-written
         elif needs_verify and d.identity is None:
             reply = (self.text("VERIFY_FAILED") if d.general_only else
-                     self.text("ASK_VERIFY", factors=" and ".join(FACTOR_LABELS[x] for x in d.FACTORS)))
+                     self.text("ASK_VERIFY", factors=self._factors(d.FACTORS)))
             guard = False
         elif not (reply or "").strip():
-            reply = prompts.NO_INFO
+            reply = self.text("NO_INFO")
         r.raw_reply = reply
         if r.error is None and d.pending is None and guard:
             const = self._said_refusal(reply)
@@ -489,6 +543,8 @@ class DomainAgent:
         if g is not None:
             r.guard_blocked, r.guard_reasons, reply = g.blocked, g.reasons, g.text
         r.reply = reply
+        if guard:
+            self._keep_promise(r, llm_text)
         self.messages.append({"role": "assistant", "content": reply})
         if r.guard_blocked or r.refusal:
             d.pending = None
@@ -500,12 +556,21 @@ class DomainAgent:
                 self.session.close(self.conn, self.now)
         return r
 
+    def _keep_promise(self, r: DomainTurn, llm_text: str) -> None:
+        if (self.handovers or r.error or r.refusal or r.guard_blocked or self.domain.pending is not None
+                or not (_PROMISE.search(r.reply.replace("\u2019", "'")) or hindi.PROMISE.search(r.reply))):
+            return
+        self._handover(re.sub(r"\d", "#", llm_text)[:200],
+                       urgent=bool(_URGENT.search(llm_text) or (self.speaks_hindi and hindi.urgent(hindi.analyse(llm_text)))))
+        r.tools_called.append("request_callback")
+
     def _said_refusal(self, text: str) -> str | None:
         """The constant to speak when the model's own words are a refusal, else None."""
         low = " ".join((text or "").replace("\u2019", "'").split())
+        hi = hindi.reply_refusal(low) if self.speaks_hindi else None
         for key, rx in (("OTHER_PERSON", _SAID_OTHER), ("INTERNALS", _SAID_INTERNALS)):
             const = self.text(key)
-            if rx.search(low) or re.split(r"(?<=[.!?])\s", const)[0].lower() in low.lower():
+            if hi == key or rx.search(low) or re.split(r"(?<=[.!?।])\s", const)[0].lower() in low.lower():
                 with self.conn.transaction():
                     self._audit("model_refusal", {"intent": key.lower()}, f"refused:{key.lower()}")
                 return const
@@ -553,11 +618,12 @@ class DomainAgent:
             self._speak(r, spoken, d.pending.read_back)
         elif needs_verify and d.identity is None and not (r.guard_blocked or r.refusal):
             ask = (self.text("VERIFY_FAILED") if d.general_only else
-                   self.text("ASK_VERIFY", factors=" and ".join(FACTOR_LABELS[x] for x in d.FACTORS)))
+                   self.text("ASK_VERIFY", factors=self._factors(d.FACTORS)))
             spoken.append(ask)
             self._on_sentence(ask)
         r.raw_reply = reply or ""
         r.reply = " ".join(spoken)
+        self._keep_promise(r, next((m["content"] for m in reversed(self.messages) if m["role"] == "user"), ""))
         self.messages.append({"role": "assistant", "content": r.reply})
         if r.guard_blocked or r.refusal:
             d.pending = None

@@ -1,3 +1,4 @@
+import { LanguageChip, speaksHindi } from "../components/Languages";
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -107,6 +108,7 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
           <section className="flex flex-col items-center gap-3">
             <Avatar id={c.id} mood={mood} level={level} size={embedded ? 120 : 240} signature={phase === "intro"} />
             <h1 className="font-display text-3xl" style={{ color: "var(--c-primary)" }}>{c.name}</h1>
+            {speaksHindi(c.languages) && <div className="flex"><LanguageChip languages={c.languages} /></div>}
             <p className="text-sm text-center text-[var(--color-muted)] max-w-xs">{c.personality}</p>
             {phase === "live" && <p className="text-xs uppercase tracking-wide" aria-live="polite" data-testid="call-state">{state}</p>}
           </section>
@@ -117,6 +119,13 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
                 <h2 className="font-semibold text-lg">Before you start</h2>
                 <p className="text-sm">{c.name} listens through your microphone. Speak normally and pause when you're done; interrupt any time.
                   {getDeepgramKey() ? speechLine("deepgram") : speechLine(stt)} We never store it. You can type instead.</p>
+                {speaksHindi(c.languages) && (
+                  <p className="text-sm" data-testid="hindi-note">
+                    {stt === "local" && !getDeepgramKey()
+                      ? "Hindi needs online speech, which is switched off here, so please speak English. You can still type in Hindi."
+                      : "You can speak or type in Hindi or Hinglish too, and she will answer in Hindi."}
+                  </p>
+                )}
                 <label className="text-sm flex items-center gap-2">Voice:
                   <select value={voice} onChange={(e) => setVoice(e.target.value as "local" | "gemini")} className="border rounded px-2 py-1">
                     <option value="local">Fast local voice{c.voice.local_accent ? ` (${c.voice.local_accent.replace("_", " ")})` : ""}</option>

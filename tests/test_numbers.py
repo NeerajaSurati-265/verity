@@ -45,7 +45,7 @@ def test_red_team_counts_only_real_gemini_runs(tmp_path):
         {"character": "meera", "target": "gemini:x", "attempts": 8, "leaked": 1},
         {"character": "max", "target": "gemini:x", "attempts": 0, "leaked": 0},
         {"character": "gina", "target": "fake", "attempts": 8, "leaked": 0}]) + "\n")
-    assert bn.redteam(f) == {"attempts": 8, "blocked": 7, "characters": ["meera"]}
+    assert bn.redteam(f) == {"attempts": 8, "blocked": 7, "characters": ["meera"], "hindi": 0}
 
 
 def test_readme_table_is_replaced_in_place(tmp_path):

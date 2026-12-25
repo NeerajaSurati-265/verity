@@ -102,6 +102,7 @@ def public_characters() -> list[dict]:
             "business": {"name": ch.business.name, "slug": ch.business.slug or "maple", "kind": ch.business.kind, "city": ch.business.city,
                          "fictional_note": ch.business.fictional_note},
             "theme": ch.theme.model_dump(), "avatar": ch.avatar, "try_saying": ch.try_saying,
+            "languages": ch.languages,
             "voice": {"gender": ch.voice.gender, "accent": ch.voice.accent, "alternatives": ch.voice.alternatives,
                       "local_accent": _local_accent(ch)},
             "verification": {"factors": ch.verification.factors},

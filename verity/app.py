@@ -264,7 +264,7 @@ async def ws_talk(ws: WebSocket, character_id: str):
         return
     caller = ws.query_params.get("caller") or None
     caller = normalize_phone(caller) if caller else None
-    stt = await run_in_threadpool(make_stt, ws.query_params.get("stt"), own_key, own_deepgram)
+    stt = await run_in_threadpool(make_stt, ws.query_params.get("stt"), own_key, own_deepgram, ch.languages)
     tts = await run_in_threadpool(make_tts, ch, ws.query_params.get("tts"), own_key)
     del own_key, own_deepgram
     conn = connect_agent(autocommit=True)
@@ -387,7 +387,7 @@ async def ws_talk(ws: WebSocket, character_id: str):
                 if ok:
                     agent.provider = GeminiProvider(api_key=key.strip())
                     if not getattr(stt, "live", None):      # a Deepgram call keeps its connection
-                        sv.stt = await run_in_threadpool(make_stt, ws.query_params.get("stt"), key.strip())
+                        sv.stt = await run_in_threadpool(make_stt, ws.query_params.get("stt"), key.strip(), None, ch.languages)
                     sv.tts = await run_in_threadpool(make_tts, ch, ws.query_params.get("tts"), key.strip())
                 del key, data
                 out.put_nowait({"type": "byok", "ok": ok})

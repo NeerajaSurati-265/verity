@@ -29,6 +29,7 @@ from zoneinfo import ZoneInfo
 import psycopg
 from psycopg.types.json import Jsonb
 
+from verity import hindi
 from verity.guard import _DATE_PATTERNS, _MONTH_ABBR, _MONTHS, GuardResult
 from verity.numwords import normalise_dates, spoken_amounts
 from verity.names import build_allow_list, contains_word, name_spans, street_spans
@@ -165,6 +166,10 @@ class DomainGuard:
         return self._customer_names
 
     def _names(self, text: str) -> str | None:
+        hi = hindi.reply_names(text, self._session.mentioned_names, self._customer_list(),
+                               self.own_name_tokens | self.call.names | self.public_names)
+        if hi:
+            return hi
         caller_low = "\n".join(self._session.caller_turns).lower()
         full_low = _CODE_RE.sub(" ", text).lower()      # the customer list is checked on the whole text, always
         if self.takes_addresses:                # the caller's own street address may be read back word for word
@@ -209,6 +214,8 @@ class DomainGuard:
         return None
 
     def _rules(self, text: str) -> str | None:
+        if hindi.DEVANAGARI.search(text):       # Hindi digits, number words, months and rupees meet the same rules
+            text = hindi.normalise(text)
         for reason, pat in _RULES:
             if pat.search(text):
                 return reason

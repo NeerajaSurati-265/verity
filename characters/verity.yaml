@@ -57,9 +57,9 @@ voice:
   accent: indian_english
   providers:
     gemini:
-      voice: Kore
-      style: Indian English accent; warm, calm, precise
-      library: en-in-csagent-5
+      # A library voice, because Google states its accent (Indian English); a style prompt only asks for one.
+      voice: en-in-csagent-5
+      style: warm, calm, precise
     piper:
       voice: en_US-l2arctic-medium
       speaker: TNI

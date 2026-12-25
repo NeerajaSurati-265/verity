@@ -143,6 +143,7 @@ class Domain:
         self.general_only = False
         self.pending: PendingAction | None = None
         self.card = CardState()
+        self.lang = "en"                 # the language of the caller's last turn (engine)
         self.TOOL_NAMES = frozenset(t["function"]["name"] for t in self.tool_schemas())
 
     # ---------------------------------------------------------------- facts

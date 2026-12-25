@@ -57,9 +57,8 @@ test("no, change it: the card goes back to a draft and nothing is placed; on a p
   await say(page, "A large margherita please", 1);
   await say(page, "Pickup please, I'm Ravi", 1);
   await expect(panel).toHaveAttribute("data-state", "waiting");
-  const box = (await panel.boundingBox())!;
-  expect(box.x).toBe(0);
-  expect(Math.round(box.y + box.height)).toBe(844);
+  // It slides in: wait until it rests on the bottom edge.
+  await expect.poll(async () => { const b = (await panel.boundingBox())!; return [b.x, Math.round(b.y + b.height)]; }).toEqual([0, 844]);
   await say(page, "No, make that two", 1);
   await expect(panel).toHaveAttribute("data-state", "draft");
   await expect(panel).toContainText("2 x");

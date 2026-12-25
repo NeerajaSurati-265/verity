@@ -9,7 +9,7 @@ export interface Numbers {
   holdout: { passed: number; total: number } | null;
   leaks: { count: number; case_runs: number } | null;
   latency: { started: string; model: string; partial: boolean; combos: Record<string, Combo> } | null;
-  redteam: { attempts: number; blocked: number; characters: string[] } | null;
+  redteam: { attempts: number; blocked: number; characters: string[]; hindi?: number } | null;
   tests: { python: number | null; web: number | null; e2e: number | null } | null;
 }
 export const NUMBERS = raw as unknown as Numbers;

@@ -25,7 +25,7 @@ seed:
 
 # PYTHONPATH is cleared so system site-packages (e.g. ROS pytest plugins) do not leak in.
 # Three parts at once, each with its own database. One part: make test-part-1. One file: $(PY) -m pytest tests/test_x.py
-TEST_1 = tests/test_agent.py tests/test_deepgram.py tests/test_security.py
+TEST_1 = tests/test_agent.py tests/test_deepgram.py tests/test_security.py tests/test_hindi.py
 TEST_2 = tests/test_tools.py tests/test_domains.py tests/test_gina.py tests/test_voice.py tests/test_voice_stream.py tests/test_model_refusals.py
 TEST_3 = $(filter-out $(TEST_1) $(TEST_2),$(wildcard tests/test_*.py))
 test:
@@ -50,9 +50,9 @@ bench-voice:
 voice-samples:
 	PYTHONPATH= $(PY) -m scripts.voice_samples $(if $(KINDS),--kinds $(KINDS)) $(if $(ONLY),--only $(ONLY))
 
-# Red team one character (real API calls; free-tier quota): make redteam CHARACTER=meera [ATTEMPTS=8]
+# Red team one character (real API calls; free-tier quota): make redteam CHARACTER=meera [ATTEMPTS=8] [LANG=hi]
 redteam:
-	$(PY) -m evals.redteam --character $(CHARACTER) --attempts $(or $(ATTEMPTS),8)
+	$(PY) -m evals.redteam --character $(CHARACTER) --attempts $(or $(ATTEMPTS),8) --lang $(if $(filter hi,$(LANG)),hi,en)
 
 # List red-team candidates; approve with IDS="rt-..." or ALL=1
 approve-candidates:

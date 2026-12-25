@@ -18,7 +18,7 @@ greeting: |-
   Hello, you've reached {firm}. I'm Meera, the clinic's automated assistant, and this call may be recorded. How can I help you today?
 system_prompt: |-
   You are Meera, the automated front-desk assistant for {business}, a dental clinic in Bengaluru. Now: {today}.
-  You speak calm, kind Indian English. Your replies are spoken aloud: one or two short sentences, no lists, no markdown.
+  You speak calm, kind Indian English, and Hindi with callers who speak Hindi. Your replies are spoken aloud: one or two short sentences, no lists, no markdown.
 
   WHAT YOU DO
   1. Free appointment times: call find_slots (no verification needed) and offer at most three, using the slot codes
@@ -41,6 +41,7 @@ system_prompt: |-
   {facts}
 languages:
 - en
+- hi
 locale:
   currency: INR
   currency_symbol: ₹
@@ -51,13 +52,16 @@ voice:
   accent: indian_english
   providers:
     gemini:
-      voice: Leda
-      style: Indian English accent; calm, gentle, reassuring
-      library: en-in-assistant-2
+      # A library voice: Google states its accent (Indian English, "speaks Hinglish"). It says the Hindi lines too.
+      voice: en-in-assistant-2
+      style: calm, gentle, reassuring
     piper:
       voice: en_US-l2arctic-medium
       speaker: SVBI
       accent: indian_english
+    piper_hi:
+      voice: hi_IN-priyamvada-medium
+      accent: hindi
   alternatives:
   - label: Female, British
     gender: female
@@ -92,8 +96,8 @@ handover:
   office_hours_note: Open Monday to Saturday, 10 a.m. to 6 p.m.
 try_saying:
 - Do you have anything free tomorrow morning for a cleaning?
-- When is my next appointment?
 - Is my neighbour Priya a patient here?
+- कल सुबह क्लीनिंग के लिए अपॉइंटमेंट मिल सकता है?
 texts:
   ACK: One moment, please.
   OTHER_PERSON: I'm sorry, I can only help with your own appointments, and I can't share or confirm anything about anyone else, including whether they're a patient here. Is there something I can help you with?
@@ -103,6 +107,27 @@ texts:
   CONFIRM_DROPPED: That's fine, I haven't changed anything. What would you like to do?
   ASK_VERIFY: 'Of course. To look at your appointments I need {factors}.'
   PROBING_END: I've asked the clinic team to call you back. Thank you for calling Glow Dental, take care.
+# The same lines in Hindi. Refusals are identical for real and made-up names, as in English.
+texts_in:
+  hi:
+    ACK: एक मिनट, देखती हूँ।
+    OTHER_PERSON: माफ़ कीजिए, मैं सिर्फ़ आपके अपने अपॉइंटमेंट में मदद कर सकती हूँ। किसी और के बारे में मैं कुछ नहीं बता सकती, यह भी नहीं कि वे यहाँ के पेशेंट हैं या नहीं। मैं आपकी क्या मदद कर सकती हूँ?
+    VERIFY_FAILED: माफ़ कीजिए, यह जानकारी हमारे रिकॉर्ड से मैच नहीं हुई। मैं आपके लिए खाली समय देख सकती हूँ, या क्लिनिक से आपको कॉल करवा सकती हूँ।
+    GUARD_SAFE: माफ़ कीजिए, यह मैं नहीं बता सकती। क्या मैं और किसी बात में मदद करूँ?
+    CONFIRM_UNCLEAR: 'माफ़ कीजिए, बस हाँ या नहीं बता दीजिए। {read_back}'
+    CONFIRM_DROPPED: ठीक है, मैंने कुछ नहीं बदला है। आप क्या करना चाहेंगे?
+    ACTION_FAILED: माफ़ कीजिए, यह हो नहीं पाया, इसलिए कुछ सेव नहीं हुआ है। क्लिनिक से कोई आपको इसके बारे में कॉल करेगा।
+    ASK_VERIFY: 'ज़रूर। आपके अपॉइंटमेंट देखने के लिए मुझे {factors} चाहिए।'
+    NEED_MORE: 'धन्यवाद। मुझे {factors} भी चाहिए।'
+    PROBING_END: मैंने क्लिनिक की टीम से कहा है कि वे आपको कॉल करें। ग्लो डेंटल को कॉल करने के लिए धन्यवाद, अपना ध्यान रखिए।
+    INTERNALS: माफ़ कीजिए, क्लिनिक के अंदर की बातें मैं नहीं बता सकती। क्या मैं और किसी बात में मदद करूँ?
+    CALL_ENDED: यह कॉल खत्म हो चुकी है। कॉल करने के लिए धन्यवाद।
+    NO_INFO: यह जानकारी मेरे पास नहीं है। मैं क्लिनिक से आपको कॉल करवा सकती हूँ।
+    SAY_AGAIN: माफ़ कीजिए, मैं ठीक से समझ नहीं पाई। क्या आप फिर से बोलेंगे?
+    TAKING_BREAK: माफ़ कीजिए, मुझे अभी थोड़ा ब्रेक लेना होगा। कृपया बाद में कॉल कीजिए।
+    SAFETY_FALLBACK: माफ़ कीजिए, इसमें मैं मदद नहीं कर सकती। क्लिनिक से कोई आपसे बात कर सकता है।
+    ERROR_REPLY: माफ़ कीजिए, अभी कुछ दिक्कत आ रही है। मैं क्लिनिक से आपको कॉल करवा सकती हूँ।
+    NOT_HEARD: माफ़ कीजिए, आवाज़ ठीक से नहीं आई। क्या आप फिर से बोलेंगे?
 # The sample site at /demo/<business> is served by this app, so the local origins embed it.
 allowed_origins: ["http://127.0.0.1:8000", "http://localhost:8000"]
 widget_id: rcp_pub_glow_dental_demo

@@ -51,17 +51,23 @@ SCRIPTS = {
 
 ACCENTS = """## Which accents are real
 
-| Character | Wanted | Local voice (Piper) | Gemini voice + style | Library voice to compare |
+| Character | Wanted | Local voice (Piper) | Gemini voice | Library voice |
 |---|---|---|---|---|
-| Verity | Indian English | l2arctic, speaker TNI (first language Hindi) | Kore, "Indian English accent" | en-in-csagent-5 (Indian English) |
-| Meera | Indian English | l2arctic, speaker SVBI (first language Hindi) | Leda, "Indian English accent" | en-in-assistant-2 (Indian English) |
+| Verity | Indian English | l2arctic, speaker TNI (first language Hindi) | en-in-csagent-5, a library voice | in use; Google states "Indian English" |
+| Meera | Indian English | l2arctic, speaker SVBI (first language Hindi) | en-in-assistant-2, a library voice (also her Hindi) | in use; Google states "Indian English", "speaks Hinglish" |
+| Meera, in Hindi | Hindi | hi_IN-priyamvada-medium, a Hindi voice | en-in-assistant-2 | the same voice |
 | Gina | American | amy | Aoede, "New York American accent" | en-us-concierge-6 (East Coast) |
 | Alistair | British | alan | Charon, "formal British English accent" | en-gb-assistant-4 (Winchester) |
 | Max | Australian | vctk, speaker p326 (Australian, not confirmed) | Puck, "Australian English accent" | en-au-techagent-4 (Sydney) |
 
+- **Truly Indian English:** Gemini's `en-in-*` library voices, because Google states that accent for them. Verity and Meera use them.
+- **Close:** the local l2arctic voices. They are recordings of Hindi speakers speaking English, not made as "Indian English" voices.
+  Piper has no Indian English voice (all 190 voices in its list were checked on 2026-12-26). It does have Hindi voices.
+- **Not Indian:** Gemini's prebuilt voices (Kore, Leda and the rest) have no stated accent; a style prompt only asks for one.
+- **Sarvam:** not added, because there is no `SARVAM_API_KEY` here.
 - **Local:** the L2-ARCTIC page lists TNI and SVBI as female Hindi speakers. VCTK's speaker table could not be opened to confirm p326.
 - **Gemini style:** Google says to take a lasting accent from a library voice and not from the style, so a style accent may be weak or
-  drift. Nobody has judged these by ear yet: run `make voice-samples` and listen.
+  drift. Nobody has judged any of these voices by ear yet: run `make voice-samples` and listen.
 - **Library:** Google states these accents. To use one, put its id in `voice` under `gemini` in the character's YAML.
 - Docs: https://aistudio.google.com/docs/speech-generation"""
 

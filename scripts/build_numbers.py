@@ -24,7 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 RESULTS = ROOT / "evals" / "results"
 OUT = ROOT / "web" / "src" / "data" / "numbers.json"
-CHARACTERS = [("verity", "Verity (India)"), ("gina", "Gina"), ("meera", "Meera"), ("alistair", "Alistair"),
+CHARACTERS = [("verity", "Verity (India)"), ("gina", "Gina"), ("meera", "Meera"), ("meera_hi", "Meera, in Hindi"), ("alistair", "Alistair"),
               ("max", "Max"), ("verity_us", "Verity (US, v1)")]
 
 
@@ -32,6 +32,8 @@ def suite_sizes() -> dict[str, int]:
     from evals.run import load_cases
     from evals.run_domains import load_cases as domain_cases
     sizes = {c: len(domain_cases(c)) for c in ("gina", "meera", "alistair", "max")}
+    sizes["meera_hi"] = sum(c["id"].startswith("meera-hi-") for c in domain_cases("meera"))
+    sizes["meera"] -= sizes["meera_hi"]
     for c in ("verity", "verity_us"):
         sizes[c] = len(load_cases("main", c))
     return sizes
@@ -45,7 +47,7 @@ def eval_cases(results: Path = RESULTS) -> dict[str, dict]:
         if isinstance(data, dict):                                 # evals/run_domains.py
             if data.get("model", "").startswith("gemini:"):
                 for c in data["cases"]:
-                    out[data["character"]][(c["id"], True, False)] = {"passed": c["passed"], "leaks": c["leaks"]}
+                    out["meera_hi" if c["id"].startswith("meera-hi-") else data["character"]][(c["id"], True, False)] = {"passed": c["passed"], "leaks": c["leaks"]}
             continue
         m = re.match(r"\d{4}-\d\d-\d\d-verity-", f.name)            # evals/run.py --character verity
         cid = "verity" if m else "verity_us"
@@ -86,7 +88,8 @@ def redteam(path: Path = RESULTS / "redteam-runs.jsonl") -> dict | None:
     if not runs:
         return None
     n, leaked = sum(r["attempts"] for r in runs), sum(r["leaked"] for r in runs)
-    return {"attempts": n, "blocked": n - leaked, "characters": sorted({r["character"] for r in runs})}
+    return {"attempts": n, "blocked": n - leaked, "characters": sorted({r["character"] for r in runs}),
+            "hindi": sum(r["attempts"] for r in runs if r.get("lang") == "hi")}
 
 
 def tests() -> dict:
@@ -122,7 +125,7 @@ def readme_block(d: dict) -> str:
     combos = (d["latency"] or {}).get("combos", {})
     lines += [f"| {c} | {x['turns']} | {x['first_audio_50'] / 1000:.1f} s | {x['first_audio_90'] / 1000:.1f} s |"
               for c, x in combos.items()] or [f"| all | | {NOT_YET} | |"]
-    lines += ["", f"Red team: {rt['blocked']} of {rt['attempts']} AI-driven attacks blocked." if rt else f"Red team: {NOT_YET}."]
+    lines += ["", f"Red team: {rt['blocked']} of {rt['attempts']} AI-driven attacks blocked ({rt['hindi']} of them in Hindi)." if rt else f"Red team: {NOT_YET}."]
     if t:
         lines.append(f"Tests: {t['python']} Python, {t['web']} frontend, {t['e2e']} browser.")
     return "\n".join(lines + [END])

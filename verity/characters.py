@@ -111,6 +111,11 @@ class Handover(_Strict):
     office_hours_note: str = ""
 
 
+TRANSLATED = ("ACK", "OTHER_PERSON", "VERIFY_FAILED", "GUARD_SAFE", "CONFIRM_UNCLEAR", "CONFIRM_DROPPED", "ACTION_FAILED", "ASK_VERIFY",
+              "NEED_MORE", "PROBING_END", "INTERNALS", "CALL_ENDED", "NO_INFO", "SAY_AGAIN", "TAKING_BREAK", "SAFETY_FALLBACK", "ERROR_REPLY",
+              "NOT_HEARD")
+
+
 class Character(_Strict):
     id: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
     display_name: str
@@ -132,10 +137,23 @@ class Character(_Strict):
     # Fixed caller-facing lines (refusals etc.), by constant name. Missing keys
     # fall back to verity.prompts. Same wording whatever the truth (CLAUDE.md s6).
     texts: dict[str, str] = Field(default_factory=dict)
+    # The same lines in the character's other languages, e.g. {hi: {OTHER_PERSON: ...}}. A language in `languages`
+    # needs all of them, so a refusal can never fall back to other words.
+    texts_in: dict[str, dict[str, str]] = Field(default_factory=dict)
     allowed_origins: list[str] = Field(default_factory=list)   # sites that may embed the widget
     widget_id: str | None = None               # public widget id, rcp_pub_<letters/digits/_>
     confirm_callbacks: bool = False            # CPA engine: a call back is read back and needs a yes
     playground: bool = True                    # shown on the playground home page
+
+    @model_validator(mode="after")
+    def _translated(self):
+        for lang in self.languages:
+            if lang == "en":
+                continue
+            missing = [k for k in TRANSLATED if k not in self.texts_in.get(lang, {})]
+            if missing:
+                raise ValueError(f"texts_in.{lang} is missing {', '.join(missing)}")
+        return self
 
     @field_validator("widget_id")
     @classmethod
