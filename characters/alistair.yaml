@@ -51,9 +51,11 @@ voice:
   providers:
     gemini:
       voice: Charon
-      style: formal, measured, dry British butler
+      style: formal British English accent; measured, dry, polite
+      library: en-gb-assistant-4
     piper:
       voice: en_GB-alan-medium
+      accent: british
   alternatives:
   - label: Male, Indian English
     gender: male

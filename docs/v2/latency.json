@@ -1,29 +1,40 @@
 {
- "started": "2026-12-24 19:01",
+ "started": "2026-12-25 17:30",
  "model": "gemini-3.5-flash-lite",
  "partial": false,
  "combos": {
   "local/local": {
    "turns": 20,
-   "stt_50": 566,
-   "stt_90": 691,
-   "first_text_50": 1635,
-   "first_text_90": 3979,
-   "first_audio_50": 1849,
-   "first_audio_90": 4156,
-   "total_50": 2187,
-   "total_90": 4191
+   "stt_50": 679,
+   "stt_90": 728,
+   "first_text_50": 3712,
+   "first_text_90": 5941,
+   "first_audio_50": 3906,
+   "first_audio_90": 6225,
+   "total_50": 3999,
+   "total_90": 6225
+  },
+  "local/gemini": {
+   "turns": 3,
+   "stt_50": 442,
+   "stt_90": 764,
+   "first_text_50": 2124,
+   "first_text_90": 3173,
+   "first_audio_50": 6629,
+   "first_audio_90": 6930,
+   "total_50": 8968,
+   "total_90": 9027
   },
   "gemini/local": {
    "turns": 20,
-   "stt_50": 2303,
-   "stt_90": 3096,
-   "first_text_50": 4216,
-   "first_text_90": 5629,
-   "first_audio_50": 4372,
-   "first_audio_90": 5806,
-   "total_50": 4497,
-   "total_90": 5984
+   "stt_50": 2653,
+   "stt_90": 3320,
+   "first_text_50": 4875,
+   "first_text_90": 6142,
+   "first_audio_50": 4993,
+   "first_audio_90": 6358,
+   "total_50": 5122,
+   "total_90": 6358
   }
  }
 }

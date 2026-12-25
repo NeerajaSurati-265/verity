@@ -69,9 +69,15 @@ def purge_transcripts(admin: psycopg.Connection, now: datetime | None = None) ->
 
 
 def _local_accent(ch) -> str:
-    """The accent the installed Piper voice really has ("en_US-ryan-medium" -> american), whatever the character wants."""
+    """The accent of the local voice a caller will really hear: the configured Piper voice's, or American when that
+    voice is not installed (local_tts then uses lessac)."""
+    from verity.voice.tts import VOICE_DIR
     pv = ch.voice.providers.get("piper")
-    return {"en_US": "american", "en_GB": "british"}.get(pv.voice[:5] if pv else "", "")
+    if pv is None:
+        return ""
+    if not (VOICE_DIR / f"{pv.voice}.onnx").exists():
+        return "american"
+    return pv.accent
 
 
 def public_characters() -> list[dict]:

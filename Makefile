@@ -9,7 +9,7 @@ env:
 numbers:
 	PYTHONPATH= $(PY) -m scripts.build_numbers
 
-.PHONY: env numbers up down db-reset seed test psql chat bench-voice redteam approve-candidates
+.PHONY: env numbers up down db-reset seed test psql chat bench-voice voice-samples redteam approve-candidates
 
 up:
 	docker compose up -d --wait
@@ -39,6 +39,10 @@ chat:
 # Voice latency of the v2 streaming path (real Gemini calls, free tier): writes docs/v2/latency.md
 bench-voice:
 	PYTHONPATH= $(PY) -m scripts.bench_voice
+
+# One spoken line per character, to compare by ear: voice-samples/index.html (KINDS=gemini,local,library ONLY=max,gina)
+voice-samples:
+	PYTHONPATH= $(PY) -m scripts.voice_samples $(if $(KINDS),--kinds $(KINDS)) $(if $(ONLY),--only $(ONLY))
 
 # Red team one character (real API calls; free-tier quota): make redteam CHARACTER=meera [ATTEMPTS=8]
 redteam:

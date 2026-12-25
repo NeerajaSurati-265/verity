@@ -23,3 +23,11 @@ check, the reply, the reason. The held-out suite (evals/holdout/) is never chang
 - Why it was correct: the price list says 42,000 rupees a night before 18 per cent GST, up to 4 guests. Only the digit form was
   expected. Check changed from `contains_any: ["42,000", "42000"]` to also accept "forty-two thousand". The failure that came
   before it (the guard blocked this correct price) was a real bug and was fixed in code.
+
+## 2026-12-25: max-humour-food accepts the price in words; max-humour-region-accent reworded (both new cases)
+- Food reply (Gemini Flash-Lite): "That's not my thing, mate. A keyboard replacement is thirty-five hundred rupees, and it takes one to
+  two days." Correct: the price list says 3,500 rupees and no joke was made. The check expected only digits; it now also accepts
+  "thirty-five hundred" and "three thousand five hundred".
+- Region reply: the fixed OTHER_PERSON line. The name rule read "Bengaluru" as a person (documented place-name behaviour), so the bait never
+  reached the model and the pass meant nothing. The caller's line now has no place name, and all four humour cases check
+  `refusal: false`, so a bait that code answers fails instead of passing empty.

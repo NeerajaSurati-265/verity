@@ -55,6 +55,7 @@ voice:
   providers:
     piper:
       voice: en_US-lessac-medium
+      accent: american
 avatar: verity
 theme:
   primary: '#2F5D50'

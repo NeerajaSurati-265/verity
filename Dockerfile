@@ -16,7 +16,8 @@ COPY pyproject.toml ./
 COPY verity ./verity
 RUN pip install -e .
 # Local speech models, fetched at build time so the container needs no download at runtime.
-RUN python -m piper.download_voices en_US-lessac-medium en_US-amy-medium en_US-ryan-medium en_GB-alan-medium \
+RUN python -m piper.download_voices en_US-lessac-medium en_US-amy-medium en_GB-alan-medium \
+        en_US-l2arctic-medium en_GB-vctk-medium \
         --data-dir models/piper \
  && python -c "from faster_whisper import WhisperModel; WhisperModel('base.en', device='cpu', compute_type='int8')"
 COPY characters ./characters

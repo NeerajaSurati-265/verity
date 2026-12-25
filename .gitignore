@@ -8,6 +8,7 @@ __pycache__/
 .cache/
 models/
 evals/results/*.json
+voice-samples/
 
 # playground build
 web/node_modules/

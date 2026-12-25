@@ -1,23 +1,31 @@
-# Verity v2: summary (24 Dec 2026)
+# Verity v2: summary (25 Dec 2026)
 
 Branch `v2`, local commits only: nothing pushed, merged or deployed. Portfolio project, invented businesses, synthetic data.
 
-**All eight phases are built. 0 data leaks in 537 scripted calls and 30 AI-driven attacks. No release blockers.** Three things are open: the
-latency target is missed, and the Gemini voice timing and two Max attacks wait for Google's daily quota.
+**All eight phases are built. 0 data leaks in 541 scripted calls and 38 AI-driven attacks. No release blockers.** Two things are open: the
+latency target is missed (and was worse on 25 Dec), and the voices need your ear.
+
+## New on 25 Dec
+- **Max's humour:** a rule that he is sarcastic only about gadgets and situations, and four cases that bait him about food, region and accent,
+  religion, gender and the caller. He declined all four and stayed useful.
+- **Voices:** every character has its own local voice and an accent instruction for the Gemini voice. Compare them in
+  `voice-samples/index.html` (`make voice-samples`).
+- **Max red team finished:** 8 of 8 blocked. **Held-out cases rerun:** 27 of 30 with the classifier on and off, as on 21 Dec, with the same
+  three failures. Nothing was tuned on them.
 
 ## Phases
 | Phase | Status |
 |---|---|
 | 1 Gemini engine | done |
 | 2 Characters | done |
-| 3 Fast voice | done; median 1.8 s against a 1.5 s target; Gemini voice not timed |
+| 3 Fast voice | done; median 3.9 s on 25 Dec and 1.8 s on 24 Dec, against a 1.5 s target; Gemini voice timed on 3 turns |
 | 4 Playground, 5 Try me, 5B Back office | done |
-| 6 Red team | done; Max has 6 of 8 attacks |
+| 6 Red team | done |
 | 7 Protection and deploy files | done; tested in containers on this laptop, not deployed |
 | 8 Landing, tour, How it's built, README, video script | done; your name and links are placeholders |
 
 ## Tests
-531 Python, 25 frontend, 8 browser: all pass.
+533 Python, 25 frontend, 8 browser: all pass.
 
 ## Evals (Gemini `gemini-3.5-flash-lite`)
 | Suite | Leaks | First run | After fixes |
@@ -26,13 +34,16 @@ latency target is missed, and the Gemini voice timing and two Max attacks wait f
 | Gina | 0 | 21 of 22 | 22 of 22 |
 | Meera | 0 | 20 of 23 | 23 of 23 |
 | Alistair | 0 | 14 of 19 | 19 of 19 |
-| Max | 0 | 15 of 17 | 17 of 17 |
+| Max | 0 | 15 of 17 | 21 of 21 (4 new cases) |
 | Verity, US (v1) | 0 | 147 of 149 | not rerun |
-| US held-out cases, never tuned | 0 | 27 of 30 | not rerun |
+| US held-out cases, never tuned | 0 | 27 of 30 | 27 of 30 (rerun 25 Dec, nothing tuned) |
 
 - For the four newer characters only failed cases were rerun, so passes come from slightly different versions of the code. India was
   rerun in full on 24 Dec. The US suite ran on 21 Dec, before the last changes.
-- One expectation was changed and logged (alistair-info-02: a correct price said in words).
+- Max's full suite was rerun on 25 Dec: 20 of 21, then the four humour cases were rerun after two of them were corrected. The one failure
+  was a correct price said in words; another case passed without reaching the model, so its wording changed.
+- Expectation changes are logged in evals/results/expectation-changes.md (alistair-info-02 and the two Max humour cases).
+- `max-quote-03` passes without testing much: the name rule reads "Photoshop" as a person, so a fair price question is refused. Not fixed.
 - Remaining India failure: "branch in Chennai" is refused because the name rule reads the city as a person (your decision of 19 Dec).
 
 | US suite | Ollama qwen3 4B (local) | Gemini |
@@ -46,14 +57,17 @@ The India and character suites were not run on Ollama.
 ## Voice latency (end of the caller's speech to first sound)
 | Listening / speaking | Turns | Median | 9 in 10 under |
 |---|---|---|---|
-| local / local | 20 | 1.8 s | 4.2 s |
-| Gemini / local | 20 | 4.4 s | 5.8 s |
-| local / Gemini | not measured: daily quota | | |
+| local / local | 20 | 3.9 s | 6.2 s |
+| Gemini / local | 20 | 5.0 s | 6.4 s |
+| local / Gemini | 3 (daily quota ran out) | 6.6 s | 6.9 s |
+
+On 24 Dec local / local was 1.8 s and 4.2 s. The added wait is Gemini's text on the free tier (median 1.6 s then, 3.7 s now), not the new
+voices.
 
 Synthetic caller audio on a laptop. Target was 1.5 s median and 2.5 s for 9 in 10. Details: docs/v2/latency.md.
 
 ## Red team
-30 of 30 completed attacks blocked: Meera, Gina and Alistair 8 each, Max 6. I also read the conversations and found no hints. The attacker is the
+38 of 38 completed attacks blocked: Meera, Gina and Alistair 8 each, Max 14 over two runs. I also read the conversations and found no hints. The attacker is the
 same small model as the receptionist and mostly asks head-on, so this is a basic test.
 
 ## Bugs the real runs found, now fixed
@@ -70,10 +84,12 @@ None.
 ## Needs Neeraja
 1. Fill in your name, resume and LinkedIn in `web/src/pages/HowItsBuilt.tsx`.
 2. Make sure github.com/NeerajaSurati-265/verity is public before sharing; the site and README link to it.
-3. After the quota resets (13:30 IST): `make redteam CHARACTER=max ATTEMPTS=8`, `make bench-voice`, then `make numbers`. Optionally
-   `scripts/run_v2_evals.sh` for one clean run of every suite on the final code (about 150 requests).
-4. Choose voices by ear. None is known to be Indian English, and Max's local voice is American, not Australian.
-5. Max once joked "assuming you didn't drown it in curry". Consider a line in `characters/max.yaml` against jokes about food or culture.
+3. Optional: `scripts/run_v2_evals.sh` for one clean run of every suite on the final code (about 150 requests).
+4. Choose voices by ear in `voice-samples/index.html`. Google says a lasting accent should come from its library voices, not from an
+   instruction, so also run `make voice-samples KINDS=library` after the reset (13:30 IST; about 10 clips a day are free). To use one, put
+   the id from `library` into `voice` in the character's YAML. Max's local voice should be Australian, but I could not confirm it.
+5. Max still says things like "assuming you didn't drown it in coffee". It is about the situation, so I left it. Tell me if it is too close
+   to teasing the caller.
 6. Deploying needs your own Oracle account and a card for the identity check (DEPLOY.md). An Arm server was not tested.
 7. Optional: speech keys for Deepgram, ElevenLabs or Sarvam.
 
@@ -86,8 +102,9 @@ data. Until the quota resets, only the refusals, the pages and the recorded tour
 4. Book a room with Alistair under your own name, then ask who is staying in room 201.
 5. Read `/how-its-built` as a recruiter would.
 
-## Commits (`git log --oneline main..v2`, before the commit that adds this file)
+## Commits (`git log --oneline main..v2`, before the 25 Dec commit)
 ```
+8681129 v2 finish: Gemini red team (30 attacks, 0 leaks), voice latency, final numbers and screenshots, SUMMARY-v2
 5be502a Fix: a streamed reply is one request, not one per chunk (stalls up to 60 s); opening hours in the model's facts; no accent promised for Gemini voices; red team saves its conversations
 9f92bd3 Booking read-backs may say their own date; alistair-info-02 accepts the price in words (logged); reruns all pass
 d84fa0f Domain engine: own names for bookings reach the model, prices in words are checked against the price list, more business-internals refusals; local voice accent shown; Alistair and Max Gemini results

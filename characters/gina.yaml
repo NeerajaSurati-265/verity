@@ -51,9 +51,11 @@ voice:
   providers:
     gemini:
       voice: Aoede
-      style: bright, quick, friendly New York pizzeria voice
+      style: New York American accent; bright, quick, friendly
+      library: en-us-concierge-6
     piper:
       voice: en_US-amy-medium
+      accent: american
   alternatives:
   - label: Female, Indian English
     gender: female

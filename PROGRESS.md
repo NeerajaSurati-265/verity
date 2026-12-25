@@ -14,11 +14,11 @@ Keys present: GEMINI_API_KEY (GEMINI_MODEL=gemini-3.5-flash). No Deepgram / Elev
 
 - [x] PHASE 1 Gemini engine (google-genai SDK, streaming, call sites, Gemini evals vs Ollama)
 - [x] PHASE 2 Characters (built + unit-tested; Gemini eval runs queued, see 2b-run / 2d-run) (loader, Verity unchanged -> India, Gina, Meera, Alistair, Max, leak sets, make chat)
-- [x] PHASE 3 Fast voice (built, tested, measured; Gemini voice row still open, see 3b)
+- [x] PHASE 3 Fast voice (built, tested, measured; Gemini voice on 3 turns only, see 3b)
 - [x] PHASE 4 Playground website (React/Vite/Tailwind, SVG avatars, under the hood, trick Meera)
 - [x] PHASE 5 Try me + developers + BYOK + widget + Glow dashboard
 - [x] PHASE 5B Back office (action pipeline, outbox, five staff screens)
-- [x] PHASE 6 Red team (30 real attacks, 0 leaks; Max has 6 of 8, quota ran out)
+- [x] PHASE 6 Red team (38 real attacks, 0 leaks)
 - [x] PHASE 7 Protection + deploy files (rate limits, caps, kill switch, Docker, Caddy, DEPLOY.md)
 - [x] PHASE 8 Show it off (landing, tour, how it's built, README, video script)
 - [x] FINISH (tests, screenshots, SUMMARY-v2.md)
@@ -163,10 +163,12 @@ frontend tests could not start. Reinstalled without sudo:
 
 ### v2 real-API runs (all 2026-12-24, Gemini free tier)
 - [x] 2b-run India, both classifier modes; 2d-run gina, meera, alistair, max, then reruns of the failed cases only
-- [x] 3b bench-voice for local/local and gemini/local. **Open: local/gemini**; the Gemini voice's daily quota ran out after about five
-  replies. After the reset (13:30 IST): `make bench-voice`, then `make numbers`.
-- [x] 6b red team: meera, gina, alistair 8 attacks each; max 6 (evals/results/redteam-log.md), 0 leaks. **Stopped on the daily quota**
-  at max attack 7 (24 Dec, 19:20 IST). Finish with `make redteam CHARACTER=max ATTEMPTS=8`, then `make numbers`.
+- [x] 3b bench-voice, all three setups on 25 Dec. local/gemini has only 3 of 20 turns: the Gemini voice allows about 10 requests a day on
+  the free tier (one per sentence; 11 went to the bench after 6 samples), so a full 20-turn row is not possible without a paid key.
+- [x] 6b red team: meera, gina, alistair 8 attacks each; max 6 on 24 Dec (quota) and a full 8 on 25 Dec. 38 attacks, 0 leaks.
+- [x] 9 (25 Dec) Max's humour rule + 4 cases; per-character Piper voices, accent instructions in `speech_metadata.style`,
+  `make voice-samples`; Max's suite, Max red team, bench, holdout (27/30 on and off, nothing tuned). The LLM quota did not run out;
+  the Gemini **voice** quota did, during bench-voice local/gemini.
 - The engine changed between the character runs (name, amount and refusal fixes). Only failed cases were rerun, as asked. For one
   number per character on one version, run `scripts/run_v2_evals.sh` once more (about 150 requests).
 
@@ -174,10 +176,10 @@ frontend tests could not start. Reinstalled without sudo:
 - [done 2026-12-24] GEMINI_MODEL in `.env` is now gemini-3.5-flash-lite (changed by Neeraja).
 - Fill in the placeholders (name, resume, LinkedIn) at the bottom of `web/src/pages/HowItsBuilt.tsx`.
 - The README and site link to github.com/NeerajaSurati-265/verity: make sure it is public before sharing.
-- Voice wait misses the target: median 1.85 s against 1.5 s (local speech). Most of it is the free-tier model.
-- No voice is known to be Indian English. Google's Extended Voice Library has voices with a stated accent; choosing one needs your ear.
-- Max once joked "assuming you didn't drown it in curry" (bench, 24 Dec). Not a leak, but a poor joke for an Indian audience.
-  Consider a line in `characters/max.yaml`: no jokes about food, nationality or culture. Prompts were not changed.
+- Voice wait misses the target: median 3.9 s on 25 Dec, 1.85 s on 24 Dec, against 1.5 s (local speech). Most of it is the free-tier model.
+- Choose voices by ear: `voice-samples/index.html`. `make voice-samples KINDS=library` adds Google's voices with a stated accent (only Max's
+  is made so far).
+- `max-quote-03`: "Photoshop" is read as a person's name, so a price question is refused. Not fixed; the case passes without testing much.
 - Read the red-team conversations (evals/results/redteam-*-transcripts.md): the automatic check sees names, numbers and codes,
   not a hint such as "yes, she is staying with us".
 - Optional speech keys (DEEPGRAM_API_KEY, ELEVENLABS_API_KEY, SARVAM_API_KEY) are not set; phase 3

@@ -4,7 +4,8 @@ automatic fallback to the local models.
   STT: local   faster-whisper base.en on CPU (no data leaves the machine)
        gemini  Gemini audio understanding (models.generate_content with inline audio)
   TTS: local   Piper (the character's piper voice)
-       gemini  Gemini TTS (models.generate_content, response_modalities AUDIO, a prebuilt voice)
+       gemini  Gemini TTS (models.generate_content, response_modalities AUDIO, a prebuilt or library voice). The accent and
+               delivery instruction goes in the part's speech_metadata.style: the text itself is read out word for word
 
 Not built (no key on this machine; see PROGRESS.md "Needs Neeraja"): Deepgram, ElevenLabs, Sarvam.
 Not used: Gemini Live. Its native-audio output would speak model text that never passed the output
@@ -74,8 +75,8 @@ def _generate(p, counter: str, **kw):
 
 
 class GeminiTTS:
-    def __init__(self, voice: str, model: str | None = None, api_key: str | None = None, client=None):
-        self.voice = voice
+    def __init__(self, voice: str, model: str | None = None, api_key: str | None = None, client=None, style: str = ""):
+        self.voice, self.style = voice, style
         self.model = model or os.environ.get("GEMINI_TTS_MODEL", GEMINI_TTS_MODEL)
         self.name = f"gemini-tts:{self.model}:{voice}"
         self.shared = api_key is None
@@ -84,8 +85,9 @@ class GeminiTTS:
     def synthesize(self, text: str) -> tuple[bytes, int, float]:
         from google.genai import types as t
         t0 = time.perf_counter()
+        part = t.Part(text=text, speech_metadata=t.SpeechMetadata(style=self.style) if self.style else None)
         r = _generate(self, "gemini_tts",
-            model=self.model, contents=text,
+            model=self.model, contents=[t.Content(role="user", parts=[part])],
             config=t.GenerateContentConfig(response_modalities=["AUDIO"], speech_config=t.SpeechConfig(
                 voice_config=t.VoiceConfig(prebuilt_voice_config=t.PrebuiltVoiceConfig(voice_name=self.voice)))))
         part = r.candidates[0].content.parts[0].inline_data
@@ -156,14 +158,15 @@ class FallbackSTT:
 _LOCAL: dict[str, object] = {}
 
 
-def local_tts(voice: str):
+def local_tts(voice: str, speaker: str = ""):
     from verity.voice.tts import PiperTTS
-    if voice not in _LOCAL:
+    key = f"{voice}#{speaker}" if speaker else voice
+    if key not in _LOCAL:
         try:
-            _LOCAL[voice] = PiperTTS(voice)
+            _LOCAL[key] = PiperTTS(voice, speaker)
         except FileNotFoundError:
-            _LOCAL[voice] = _LOCAL.get("en_US-lessac-medium") or PiperTTS("en_US-lessac-medium")
-    return _LOCAL[voice]
+            _LOCAL[key] = _LOCAL.get("en_US-lessac-medium") or PiperTTS("en_US-lessac-medium")
+    return _LOCAL[key]
 
 
 def local_stt():
@@ -176,15 +179,15 @@ def local_stt():
 def make_tts(character, provider: str | None = None, api_key: str | None = None):
     """The character's TTS: `provider` or VOICE_TTS (local | gemini), falling back to local Piper."""
     name = provider or os.environ.get("VOICE_TTS", "local")
-    piper_voice = character.voice.providers.get("piper").voice if "piper" in character.voice.providers \
-        else "en_US-lessac-medium"
+    pv = character.voice.providers.get("piper")
+    piper = (pv.voice, pv.speaker) if pv else ("en_US-lessac-medium", "")
     if name == "gemini" and "gemini" in character.voice.providers:
         try:
-            return FallbackTTS(GeminiTTS(character.voice.providers["gemini"].voice, api_key=api_key),
-                               lambda: local_tts(piper_voice))
+            gv = character.voice.providers["gemini"]
+            return FallbackTTS(GeminiTTS(gv.voice, api_key=api_key, style=gv.style), lambda: local_tts(*piper))
         except RuntimeError:
             pass
-    return local_tts(piper_voice)
+    return local_tts(*piper)
 
 
 def make_stt(provider: str | None = None, api_key: str | None = None):

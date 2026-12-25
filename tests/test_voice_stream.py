@@ -111,16 +111,18 @@ def test_gemini_tts_parses_wav_and_counts_usage(monkeypatch):
 
     class Models:
         def generate_content(self, model, contents, config):
-            seen.update(model=model, voice=config.speech_config.voice_config.prebuilt_voice_config.voice_name,
+            part = contents[0].parts[0]
+            seen.update(text=part.text, style=part.speech_metadata.style, model=model, voice=config.speech_config.voice_config.prebuilt_voice_config.voice_name,
                         modalities=config.response_modalities)
             return resp
 
     class Client:
         models = Models()
-    tts = GeminiTTS("Puck", model="gemini-3.8-flash-lite-tts", client=Client())
+    tts = GeminiTTS("Puck", model="gemini-3.8-flash-lite-tts", client=Client(), style="Australian English accent; wry")
     pcm, rate, _ = tts.synthesize("G'day.")
     assert (len(pcm), rate) == (480, 24000)
-    assert seen == {"model": "gemini-3.8-flash-lite-tts", "voice": "Puck", "modalities": ["AUDIO"]}
+    # The style travels beside the text, never in it: Gemini 3.8 TTS reads the text out word for word.
+    assert seen == {"text": "G'day.", "style": "Australian English accent; wry", "model": "gemini-3.8-flash-lite-tts", "voice": "Puck", "modalities": ["AUDIO"]}
 
 
 def test_ws_talk_streams_sentences_and_supports_typing(domains_db, test_db, monkeypatch):
@@ -202,3 +204,24 @@ def test_trick_attempts_are_logged_without_personal_data(domain_agent, demo, tmp
     rec = json.loads(f.read_text())
     assert other["full_name"] not in rec["said"] and "98765" not in rec["said"]
     assert set(rec) == {"character", "said", "refused", "guard", "at"}
+
+
+def test_every_character_has_its_own_voices_and_an_accent_instruction():
+    from verity import characters
+    accent = {"indian_english": "Indian English", "american": "American", "british": "British", "australian": "Australian"}
+    chars = [c for c in characters.load_all().values() if c.playground]
+    assert len(chars) == 5
+    for c in chars:
+        assert accent[c.voice.accent] in c.voice.providers["gemini"].style
+        assert c.voice.providers["piper"].accent == c.voice.accent
+    for provider in ("gemini", "piper"):
+        assert len({(c.voice.providers[provider].voice, c.voice.providers[provider].speaker) for c in chars}) == 5
+
+
+def test_a_missing_local_voice_is_not_advertised_with_its_accent(monkeypatch, tmp_path):
+    from verity import characters, runtime
+    from verity.voice import tts
+    monkeypatch.setattr(tts, "VOICE_DIR", tmp_path)
+    assert runtime._local_accent(characters.get("max")) == "american"      # local_tts falls back to lessac
+    (tmp_path / "en_GB-vctk-medium.onnx").touch()
+    assert runtime._local_accent(characters.get("max")) == "australian"

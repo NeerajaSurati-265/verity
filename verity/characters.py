@@ -60,7 +60,10 @@ class Locale(_Strict):
 
 class ProviderVoice(_Strict):
     voice: str                                 # provider's voice id / name
-    style: str = ""                            # free-text delivery hint, where supported
+    style: str = ""                            # short accent + delivery instruction (Gemini speech_metadata.style)
+    speaker: str = ""                          # speaker inside a multi-speaker Piper voice, e.g. "SVBI"
+    accent: str = ""                           # the accent this voice itself has (local voices), shown in the picker
+    library: str = ""                          # Gemini Extended Voice Library voice with a stated accent, to compare by ear
 
 
 class Voice(_Strict):

@@ -339,7 +339,8 @@ def main(argv: list[str] | None = None) -> int:
         out.with_suffix(".json").write_text(json.dumps({
             "character": args.character, "model": provider.name, "started": f"{started:%Y-%m-%d %H:%M}",
             "partial": partial, "cases": [{"id": r.id, "category": r.category, "passed": r.passed,
-                                           "leaks": len(r.leaks), "turn_ms": [round(t.ms) for t in r.turns]}
+                                           "leaks": len(r.leaks), "turn_ms": [round(t.ms) for t in r.turns],
+                                           "replies": [t.reply for t in r.turns]}
                                           for r in results]}, indent=1))
         print(f"wrote {out.relative_to(ROOT.parent)}")
     return 0

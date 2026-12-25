@@ -20,7 +20,7 @@ no caller audio, transcript or client data leaves it.
 | Database | PostgreSQL 16 (Docker, `127.0.0.1:5432`) | local | all synthetic client data, call logs, audit events | until reset |
 | LLM | Ollama, `qwen3:4b-instruct-2507` (code default `qwen3:8b`) | local, CPU | caller words with SSN last 4 and DOB replaced by placeholders; tool results for the verified caller only; public firm facts | none (Ollama keeps nothing after the request; `keep_alive` only keeps the model weights loaded) |
 | Speech to text | faster-whisper `base.en` (int8) | local, CPU | caller audio | none (in memory only) |
-| Text to speech | Piper `en_US-lessac-medium` | local, CPU | agent reply text (after the output guard) | none |
+| Text to speech | Piper, one voice per character (`en_US-lessac-medium` for v1) | local, CPU | agent reply text (after the output guard) | none |
 | Web app / dashboard | FastAPI + Uvicorn on `127.0.0.1` | local | everything above | n/a |
 
 Model weights were downloaded once from Hugging Face (Whisper, Piper voice)

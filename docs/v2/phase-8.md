@@ -22,6 +22,6 @@ scrolling on a phone-sized screen).
 
 ## Resume bullet (numbers from `make numbers`, 24 Dec 2026)
 > Built Verity, five AI voice receptionists on one Python/FastAPI engine (Gemini, Postgres, React) that verify callers in code before
-> sharing any record: 0 data leaks in 537 scripted test calls and 30 AI-driven attacks, with a 1.8 s median voice response.
+> sharing any record: 0 data leaks in 541 scripted test calls and 38 AI-driven attacks.
 
 Portfolio project on synthetic data; say so if asked. Check the numbers again before using it.

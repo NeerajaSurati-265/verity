@@ -57,9 +57,12 @@ voice:
   providers:
     gemini:
       voice: Kore
-      style: warm, calm, precise Indian English receptionist
+      style: Indian English accent; warm, calm, precise
+      library: en-in-csagent-5
     piper:
-      voice: en_US-lessac-medium
+      voice: en_US-l2arctic-medium
+      speaker: TNI
+      accent: indian_english
   alternatives:
   - label: Male, Indian English
     gender: male

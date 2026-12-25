@@ -52,9 +52,12 @@ voice:
   providers:
     gemini:
       voice: Leda
-      style: calm, gentle, reassuring Indian English clinic receptionist
+      style: Indian English accent; calm, gentle, reassuring
+      library: en-in-assistant-2
     piper:
-      voice: en_US-lessac-medium
+      voice: en_US-l2arctic-medium
+      speaker: SVBI
+      accent: indian_english
   alternatives:
   - label: Female, British
     gender: female

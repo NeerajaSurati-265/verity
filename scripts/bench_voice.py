@@ -47,16 +47,19 @@ SCRIPTS = {
 
 ACCENTS = """## Which accents are real
 
-| Character | Wanted | Local voice (Piper) | Gemini voice |
-|---|---|---|---|
-| Verity, Meera | Indian English | **American** (lessac); Piper has no Indian English voice | Kore, Leda: no documented accent |
-| Gina | American | American (amy) | Aoede: no documented accent |
-| Alistair | British | British (alan) | Charon: no documented accent |
-| Max | Australian | **American** (ryan) | Puck: no documented accent |
+| Character | Wanted | Local voice (Piper) | Gemini voice + style | Library voice to compare |
+|---|---|---|---|---|
+| Verity | Indian English | l2arctic, speaker TNI (first language Hindi) | Kore, "Indian English accent" | en-in-csagent-5 (Indian English) |
+| Meera | Indian English | l2arctic, speaker SVBI (first language Hindi) | Leda, "Indian English accent" | en-in-assistant-2 (Indian English) |
+| Gina | American | amy | Aoede, "New York American accent" | en-us-concierge-6 (East Coast) |
+| Alistair | British | alan | Charon, "formal British English accent" | en-gb-assistant-4 (Winchester) |
+| Max | Australian | vctk, speaker p326 (Australian, not confirmed) | Puck, "Australian English accent" | en-au-techagent-4 (Sydney) |
 
-So only Gina and Alistair have a voice known to match. Google's docs give prebuilt voices a mood, not an accent, and say the style
-setting is not for changing accents; voices with a stated accent are in its Extended Voice Library, which this build does not use
-(https://aistudio.google.com/docs/speech-generation). The voice picker names the accent of the local voice only."""
+- **Local:** the L2-ARCTIC page lists TNI and SVBI as female Hindi speakers. VCTK's speaker table could not be opened to confirm p326.
+- **Gemini style:** Google says to take a lasting accent from a library voice and not from the style, so a style accent may be weak or
+  drift. Nobody has judged these by ear yet: run `make voice-samples` and listen.
+- **Library:** Google states these accents. To use one, put its id in `voice` under `gemini` in the character's YAML.
+- Docs: https://aistudio.google.com/docs/speech-generation"""
 
 
 def main(argv=None) -> int:
@@ -153,6 +156,10 @@ def main(argv=None) -> int:
     if skipped:
         lines += ["", f"Not measured: {', '.join(skipped)}. The free daily quota of the Gemini voice was already used up; on 24 Dec 2026 "
                       "it ran out after about five spoken replies. Run `make bench-voice` again after the reset (midnight Pacific)."]
+    n = len(per_combo.get("local/gemini", []))
+    if 0 < n < args.turns:
+        lines += ["", f"The free daily quota of the Gemini voice ran out during local/gemini. Only turns it spoke itself are counted "
+                      f"({n} of {args.turns}), so read that row as a hint."]
     lines += ["", ACCENTS, "", "## Turns", "", "| combo | character | caller said | heard | reply | first audio (s) | tts used |",
               "|---|---|---|---|---|---|---|"]
     for combo, cid, said, heard, reply, s, used in rows:
