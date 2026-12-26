@@ -9,6 +9,8 @@ Demo only: there is no staff login. A real deployment needs one (docs/self-host.
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import uuid
 from datetime import datetime, timezone
@@ -33,7 +35,7 @@ TRANSITIONS: dict[str, tuple[str, dict[str, set[str]]]] = {
 }
 _HAS_UPDATED = {"orders", "appointments", "guest_requests", "repair_tickets"}
 
-BUSINESSES = {"cornerslice", "glow", "kensington", "fixit", "maple"}
+BUSINESSES = {"cornerslice", "glow", "kensington", "fixit", "maple", "pankh"}
 
 
 class TransitionError(ValueError):
@@ -64,10 +66,13 @@ _RECORD_KEYS = {"orders": "order_id", "appointments": "appointment_id", "reserva
                 "requests": "request_id", "tickets": "ticket_id", "callbacks": "callback_id"}
 
 
-def call_board(conn: psycopg.Connection, slug: str, call_id: str) -> dict:
+def call_board(conn: psycopg.Connection, slug: str, call_id: str, now: datetime | None = None) -> dict:
     """What the staff screen shows about ONE call: only the records that call wrote. This is the copy a caller
     sees beside the conversation, so everyone else's rows never leave the server."""
     firm_id, _ = _firm(conn, slug)
+    if slug == "pankh":
+        b = board(conn, slug, now=now, call_id=call_id)
+        return b | {"handovers": [], "transitions": {}, "outbox": []}
     ids: dict[str, set] = {k: set() for k in _RECORD_KEYS}
     for event, p in conn.execute("SELECT event_type, payload FROM outbox WHERE firm_id = %s AND payload->>'call_id' = %s",
                                  (firm_id, call_id)).fetchall():
@@ -80,7 +85,53 @@ def call_board(conn: psycopg.Connection, slug: str, call_id: str) -> dict:
     return out | {"transitions": {}, "outbox": []}
 
 
-def board(conn: psycopg.Connection, slug: str, limit: int | None = 60) -> dict:
+_CALLS = """SELECT cc.id, c.full_name AS borrower, 'XXXXXX' || right(l.loan_no, 4) AS account, l.product, l.emi_paise, l.due_date, l.status AS loan_status, l.reminders,
+ cc.disposition, cc.callback_at, cc.started_at, cc.compliant, cc.scorecard, p.amount_paise AS promise_paise, p.promised_for, k.status AS link_status, k.amount_paise AS link_paise{own}
+ FROM collection_calls cc JOIN loans l ON l.id = cc.loan_id JOIN customers c ON c.id = l.customer_id JOIN call_logs cl ON cl.call_id = cc.call_id
+ LEFT JOIN LATERAL (SELECT amount_paise, promised_for FROM promises_to_pay WHERE call_id = cc.call_id ORDER BY id DESC LIMIT 1) p ON true
+ LEFT JOIN LATERAL (SELECT status, amount_paise, token FROM payment_links WHERE call_id = cc.call_id ORDER BY id DESC LIMIT 1) k ON true
+ WHERE cc.firm_id = %s"""
+
+
+def _collections(conn, firm_id: int, limit: int | None, now: datetime | None, call_id: str | None) -> dict:
+    """Pankh Finance: the calls and their scorecards. Only whoever holds a call's id (the visitor who had that call)
+    gets its transcript, its payment page and, until the borrower was verified, nothing about the account."""
+    from zoneinfo import ZoneInfo
+    from verity import compliance
+    if call_id is None:
+        rows = _rows(conn, _CALLS.format(own="") + " ORDER BY cc.id DESC LIMIT %s", (firm_id, limit))
+    else:
+        rows = _rows(conn, _CALLS.format(own=", cl.transcript, k.token AS link_token, (cl.verified_customer_id IS NOT NULL) AS verified") + " AND cc.call_id = %s", (firm_id, call_id))
+        for r in rows:
+            if not r["verified"]:
+                r |= {k: None for k in ("borrower", "account", "product", "emi_paise", "due_date", "loan_status", "promise_paise", "promised_for", "link_paise", "link_status",
+                                          "link_token")}
+    out = {"calls": rows}
+    if call_id is None:
+        out["compliance"] = compliance.summary(conn, firm_id, (now or datetime.now(timezone.utc)).astimezone(ZoneInfo("Asia/Kolkata")).date())
+    return out
+
+
+def compliance_csv(rows: list[dict]) -> str:
+    buf = io.StringIO()
+    if rows:
+        w = csv.DictWriter(buf, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+    return buf.getvalue()
+
+
+def reset_borrower(admin: psycopg.Connection, phone: str, now: datetime) -> None:
+    """The demo's "start again" button: the borrower on this phone can be called again. Finished calls, their outcomes and
+    their scorecards stay as they were."""
+    with admin.transaction():
+        ids = [r[0] for r in admin.execute("UPDATE loans SET status = 'due', paid_at = NULL, reminders = 'active', updated_at = %s WHERE customer_id IN"
+                                           " (SELECT c.id FROM customers c JOIN firms f ON f.id = c.firm_id WHERE f.slug = 'pankh' AND c.phone = %s) RETURNING id", (now, phone))]
+        for table in ("promises_to_pay", "payment_links"):
+            admin.execute(f"UPDATE {table} SET cleared = true WHERE loan_id = ANY(%s)", (ids,))
+
+
+def board(conn: psycopg.Connection, slug: str, limit: int | None = 60, now: datetime | None = None, call_id: str | None = None) -> dict:
     """Everything one business's staff screen shows."""
     firm_id, name = _firm(conn, slug)
     out: dict = {"business": slug, "name": name, "fictional": True,
@@ -117,6 +168,8 @@ def board(conn: psycopg.Connection, slug: str, limit: int | None = 60) -> dict:
                                        " cb.requested_at, cb.status::text AS status FROM callbacks cb"
                                        " LEFT JOIN clients c ON c.id = cb.client_id WHERE cb.firm_id = %s"
                                        " ORDER BY cb.requested_at DESC LIMIT %s", (firm_id, limit))
+    elif slug == "pankh":
+        out |= _collections(conn, firm_id, limit, now, call_id)
     if slug != "maple":
         out["handovers"] = _rows(conn, "SELECT id, reason, summary, urgency, callback_expected, verified,"
                                        " status::text AS status, created_at FROM handover_tickets WHERE firm_id = %s"

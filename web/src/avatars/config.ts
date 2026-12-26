@@ -1,9 +1,9 @@
 /** Invented characters, drawn from simple shapes (no likeness of any real person). */
 export interface AvatarLook {
-  skin: string; skinShade: string; hair: string; hairStyle: "bun" | "curls" | "braid" | "slick" | "cap";
+  skin: string; skinShade: string; hair: string; hairStyle: "bun" | "curls" | "braid" | "slick" | "cap" | "bob";
   outfit: string; outfitTrim: string; eyes: string;
-  accessory: "glasses" | "bandana" | "toothpin" | "bowtie" | "screwdriver";
-  signature: "clipboard" | "pizza" | "sparkle" | "bow" | "spin";
+  accessory: "glasses" | "bandana" | "toothpin" | "bowtie" | "screwdriver" | "headset";
+  signature: "clipboard" | "pizza" | "sparkle" | "bow" | "spin" | "ring";
   label: string;
 }
 
@@ -23,6 +23,9 @@ export const LOOKS: Record<string, AvatarLook> = {
   max: { skin: "#D8A27E", skinShade: "#C18866", hair: "#C46A2B", hairStyle: "cap", outfit: "#2D3142",
          outfitTrim: "#EF8354", eyes: "#2A2A2A", accessory: "screwdriver", signature: "spin",
          label: "Max, a laid-back repair tech in an orange cap with a screwdriver" },
+  kiran: { skin: "#C48A62", skinShade: "#AD754F", hair: "#231814", hairStyle: "bob", outfit: "#7A3E8E",
+           outfitTrim: "#E8A33D", eyes: "#231814", accessory: "headset", signature: "ring",
+           label: "Kiran, a calm caller with a short bob, a purple kurta and a headset" },
 };
 
 export type AvatarMood = "idle" | "listening" | "thinking" | "talking" | "happy" | "confused";

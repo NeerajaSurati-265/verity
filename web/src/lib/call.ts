@@ -23,6 +23,7 @@ export interface CallEvents {
   slowDown?(): void;
   card?(c: Card | null): void;
   started?(callId: string): void;
+  noCall?(reason: string, localTime: string): void;     // an outbound call that may not be placed
 }
 
 const WS_BASE = () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`;
@@ -45,13 +46,14 @@ export class Call {
   private closed = false;
   state: CallState = "connecting";
 
-  constructor(private characterId: string, private ev: CallEvents, private opts: { caller?: string; tts?: string; trick?: boolean; silent?: boolean; byokKey?: string | null; deepgramKey?: string | null } = {}) {}
+  constructor(private characterId: string, private ev: CallEvents, private opts: { caller?: string; tts?: string; trick?: boolean; silent?: boolean; byokKey?: string | null; deepgramKey?: string | null; at?: string } = {}) {}
 
   connect(): Promise<void> {
     const q = new URLSearchParams();
     if (this.opts.caller) q.set("caller", this.opts.caller);
     if (this.opts.tts) q.set("tts", this.opts.tts);
     if (this.opts.trick) q.set("trick", "1");
+    if (this.opts.at) q.set("at", this.opts.at);
     if (this.opts.byokKey || this.opts.deepgramKey) q.set("byok", "1");   // a flag only: keys go in the first message
     this.ws = new WebSocket(`${WS_BASE()}/ws/talk/${this.characterId}?${q}`);
     if (!this.opts.silent) {                              // the guided tour shows captions only
@@ -77,6 +79,7 @@ export class Call {
   private onMessage(m: { type: string; text?: string; audio_wav_b64?: string } & TurnDone) {
     // Typed text is captioned when sent; only speech needs the server's transcript.
     if (m.type === "break") { this.ev.pause?.((m as unknown as { reason: string }).reason); return; }
+    if (m.type === "no_call") { const n = m as unknown as { reason: string; local_time: string }; this.ev.noCall?.(n.reason, n.local_time); return; }
     if (m.type === "card") { this.ev.card?.((m as unknown as { card: Card | null }).card); return; }
     if (m.type === "call") { this.ev.started?.((m as unknown as { call_id: string }).call_id); return; }
     if (m.type === "slow_down") { this.ev.slowDown?.(); this.setState("listening"); return; }

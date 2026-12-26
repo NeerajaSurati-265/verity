@@ -69,6 +69,15 @@ def connect_actions(dbname: str | None = None, **kwargs) -> psycopg.Connection:
     return conn
 
 
+def connect_payments(dbname: str | None = None, **kwargs) -> psycopg.Connection:
+    """Connection for the simulated payment system (verity/payments.py): the only role that may mark a loan as paid."""
+    conn = connect(dbname, **kwargs)
+    conn.execute("SET ROLE verity_payments")
+    if not conn.autocommit:
+        conn.commit()
+    return conn
+
+
 STAFF_ROLE = "verity_staff"
 
 

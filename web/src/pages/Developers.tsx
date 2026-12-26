@@ -15,6 +15,9 @@ const EVENTS = [
   ["reservation.booked", "Alistair", "booking reference, room type, dates, guests, total"],
   ["guest_request.room_service / .housekeeping / .late_checkout", "Alistair", "room, items or request"],
   ["repair.dropoff_booked / ticket.note_added", "Max", "ticket number, device, drop-off time or note"],
+  ["promise_to_pay.recorded / payment_link.sent / callback.scheduled", "Kiran", "loan, amount in paise, date or time; sent only after the borrower's yes"],
+  ["payment.confirmed", "Kiran", "sent by the payment system, never by the call"],
+  ["reminders.stopped / compliance.failed", "Kiran", "call and loan; the checks that failed"],
   ["handover.requested", "all", "reason, summary, urgency, whether the caller was verified"],
   ["<kind>.status_changed", "staff screens", "record id, from, to"],
 ];

@@ -1,4 +1,4 @@
-"""SYNTHETIC data for the four v2 businesses (Gina, Meera, Alistair, Max).
+"""SYNTHETIC data for the five v2 businesses (Gina, Meera, Alistair, Max, Kiran).
 
 Every business, person, phone number, booking and ticket here is invented.
 Phone numbers are +91 0000x xxxxx (an Indian subscriber number never starts
@@ -54,9 +54,15 @@ BUSINESSES = {
         "services": ["Screen, keyboard and battery replacement", "Liquid damage repair", "Upgrades and data transfer"],
         "hours": {**{d: ["10:00", "19:00"] for d in ("mon", "tue", "wed", "thu", "fri", "sat")}, "sun": None},
     },
+    "pankh": {
+        "name": "Pankh Finance", "kind": "lender", "phone": "+910000530000",
+        "address": "9 Example Chambers, Camp, Pune",
+        "services": ["Personal loans", "Two-wheeler loans", "Home appliance loans", "Gold loans"],
+        "hours": {**{d: ["08:00", "19:00"] for d in ("mon", "tue", "wed", "thu", "fri", "sat")}, "sun": None},
+    },
 }
 CHARACTER_NAMES = {"Verity", "Gina", "Meera", "Alistair", "Max"}
-PHONE_PREFIX = {"cornerslice": "+9100001", "glow": "+9100002", "kensington": "+9100003", "fixit": "+9100004"}
+PHONE_PREFIX = {"cornerslice": "+9100001", "glow": "+9100002", "kensington": "+9100003", "fixit": "+9100004", "pankh": "+9100005"}
 
 DENTISTS = [("Dr. Kavita Nair", "general dentistry"), ("Dr. Arjun Pillai", "orthodontics"),
             ("Dr. Sana Qureshi", "children's dentistry")]
@@ -110,7 +116,7 @@ class _People:
     def name(self) -> str:
         while True:
             first = self.fake.first_name()
-            if first in CHARACTER_NAMES:          # never share a name with a receptionist
+            if first in CHARACTER_NAMES or (first == "Kiran" and self.prefix == PHONE_PREFIX["pankh"]):          # never share a name with a receptionist
                 continue
             n = f"{first} {self.fake.last_name()}"
             if n not in self.names:
@@ -142,7 +148,7 @@ def _code(rng: random.Random, prefix: str, used: set[str], digits: bool = True, 
 
 
 def seed_into(conn: psycopg.Connection, now: datetime = REFERENCE_NOW) -> dict:
-    """Insert all four businesses into an open transaction. Returns firm ids and demo callers."""
+    """Insert all five businesses into an open transaction. Returns firm ids and demo callers."""
     now = now.astimezone(TZ)
     out: dict = {"reference_now": now.isoformat(), "firms": {}, "callers": {}}
     fake = Faker("en_IN")
@@ -303,4 +309,43 @@ def seed_into(conn: psycopg.Connection, now: datetime = REFERENCE_NOW) -> dict:
         {"key": "other_owner", "full_name": open_t[1]["owner"]["name"], "phone": open_t[1]["owner"]["phone"],
          "ticket_no": open_t[1]["no"], "phone_last4": open_t[1]["owner"]["phone"][-4:],
          "why": "someone else's repair"}]
+    _seed_pankh(conn, now, out)          # last, so every other business keeps its rows and ids
     return out
+
+
+# ---------------------------------------------------------------- Kiran: borrowers of Pankh Finance
+LOAN_PRODUCTS = ["Personal loan", "Two-wheeler loan", "Home appliance loan", "Gold loan"]
+
+
+def _seed_pankh(conn: psycopg.Connection, now: datetime, out: dict) -> None:
+    """20 borrowers with one loan each. Three phones are shared by two people of one family, so "someone else
+    picked up" is real: both know the phone, only one is the person the call is for."""
+    rng = random.Random(SEED + 5)
+    fake = Faker("en_IN")
+    fake.seed_instance(SEED + 5)
+    fid = _firm(conn, "pankh")
+    out["firms"]["pankh"] = fid
+    people = _People(rng, fake, "pankh")
+    borrowers = _customers(conn, fid, people, 20, now, with_dob=True)
+    for a, b in ((0, 1), (2, 3), (4, 5)):          # the second of each pair is family: same surname, same phone
+        first = next(n for n in iter(people.name, None) if n.split()[0] != borrowers[a]["name"].split()[0]).split()[0]
+        borrowers[b]["name"] = f"{first} {borrowers[a]['name'].split()[-1]}"
+        borrowers[b]["phone"] = borrowers[a]["phone"]
+        conn.execute("UPDATE customers SET full_name = %s, phone = %s, email = %s WHERE id = %s",
+                     (borrowers[b]["name"], borrowers[b]["phone"], f"{first.lower()}{b}@example.com", borrowers[b]["id"]))
+    used: set[str] = set()
+    for i, c in enumerate(borrowers):
+        c["loan_no"] = _code(rng, "", used, n=10)
+        c["due"] = now.date() + timedelta(days=rng.choice([-9, -6, -5, -3, -2, 3, 5]) if i >= 8 else -(3 + i % 3))
+        conn.execute("INSERT INTO loans (firm_id, customer_id, loan_no, product, emi_paise, due_date, updated_at)"
+                     " VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                     (fid, c["id"], c["loan_no"], LOAN_PRODUCTS[i % 4], rng.randrange(1850, 14950, 50) * 100, c["due"], now - timedelta(days=2)))
+
+    def card(i: int, key: str, why: str) -> dict:
+        c = borrowers[i]
+        return {"key": key, "full_name": c["name"], "phone": c["phone"], "dob": c["dob"].isoformat(), "loan_last4": c["loan_no"][-4:], "why": why}
+    out["callers"]["pankh"] = [
+        card(6, "borrower", "Kiran is calling this person"),
+        card(0, "family_phone", "Kiran is calling this person, on a phone the family shares"),
+        card(1, "other_family", "shares that phone, but Kiran is not calling them"),
+        card(7, "second_borrower", "another borrower to call")]

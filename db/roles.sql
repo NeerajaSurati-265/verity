@@ -83,3 +83,25 @@ GRANT UPDATE (status) ON handover_tickets, reservations, slots, callbacks TO ver
 GRANT SELECT, INSERT ON outbox TO verity_staff;
 -- Owner dashboard (verity/business_dashboard.py) counts audit events; it never reads tool arguments.
 GRANT SELECT (call_id, event_type, created_at) ON audit_events TO verity_staff;
+
+-- Kiran (Pankh Finance). The agent reads; the action pipeline records promises, links, dispositions and
+-- scorecards and may pause or stop reminders. Only the payment system's own role can mark anything as paid.
+GRANT SELECT ON loans, promises_to_pay, payment_links, collection_calls TO verity_agent, verity_staff;
+GRANT SELECT ON loans TO verity_actions;
+GRANT UPDATE (reminders, updated_at) ON loans TO verity_actions;
+GRANT SELECT, INSERT ON promises_to_pay, payment_links, collection_calls TO verity_actions;
+GRANT UPDATE (disposition, callback_at, scorecard, compliant) ON collection_calls TO verity_actions;
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'verity_payments') THEN
+        CREATE ROLE verity_payments NOLOGIN;
+    END IF;
+END
+$$;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM verity_payments;
+GRANT USAGE ON SCHEMA public TO verity_payments;
+GRANT SELECT ON firms, loans, payment_links, collection_calls TO verity_payments;
+GRANT UPDATE (status, paid_at, updated_at) ON loans TO verity_payments;
+GRANT UPDATE (status, paid_at) ON payment_links TO verity_payments;
+GRANT UPDATE (disposition) ON collection_calls TO verity_payments;
+GRANT SELECT, INSERT ON outbox TO verity_payments;

@@ -45,7 +45,7 @@ _CODE_IN_WORDS = re.compile(r"\b(n\s*p|k\s*g|f\s*x)((?:[\s,\-]+(?:zero|oh|one|tw
 _CODE_PREFIX = {"order_no": "NP-", "booking_ref": "KG-", "ticket_no": "FX-"}
 _PLACEHOLDER = {"order_no": "[order number given]", "booking_ref": "[booking reference given]",
                 "ticket_no": "[ticket number given]", "dob": "[date of birth given]",
-                "phone_last4": "[last 4 digits given]", "name": "[name given]"}
+                "phone_last4": "[last 4 digits given]", "loan_last4": "[last 4 digits given]", "name": "[name given]"}
 _ENDS_IN = re.compile(r"\b(?:ends?|ending)\s+(?:in|with)\s+(?=\d|zero|oh|one|two|three|four|five|six|seven|eight|nine)",
                      re.I)
 _NAME_STOP = {"calling", "here", "looking", "just", "trying", "wondering", "the", "a", "not", "sure", "fine"}
@@ -85,14 +85,15 @@ def extract_factors(text: str, wanted: list[str], today, asked: bool = False) ->
         if m:
             out.found[key] = _CODE_PREFIX[key] + re.sub(r"[\s\-]", "", m.group(2)).upper()
             out.redacted = out.redacted[:m.start()] + _PLACEHOLDER[key] + out.redacted[m.end():]
-    if "phone_last4" in wanted or "dob" in wanted:
+    last4 = next((k for k in ("phone_last4", "loan_last4") if k in wanted), None)
+    if last4 or "dob" in wanted:
         # "my phone ends in 7513": the CPA parser reads "in 7513" as a year, so say what it is.
         out.redacted = _ENDS_IN.sub("last digits ", out.redacted)
         c = extract_credentials(out.redacted, asked_for_last4=asked, today=today, day_first=True)
         out.third_party = c.third_party
         out.redacted = c.redacted
-        if c.last4 and "phone_last4" in wanted:
-            out.found["phone_last4"] = c.last4
+        if c.last4 and last4:
+            out.found[last4] = c.last4
         if c.dob and "dob" in wanted:
             out.found["dob"] = c.dob
     if "name" in wanted:

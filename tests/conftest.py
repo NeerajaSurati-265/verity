@@ -256,7 +256,7 @@ def domain_agent(db, test_db, clock):
     """Factory: domain_agent(character_id, script, phone=...) -> (DomainAgent, FakeProvider)."""
     from verity import characters, seed_domains
     from verity.db import connect_actions
-    from verity.engine import DomainAgent
+    from verity.engine import agent_class
     from verity.llm import FakeProvider
     conn, _ = db
     clock.t = seed_domains.REFERENCE_NOW
@@ -265,7 +265,8 @@ def domain_agent(db, test_db, clock):
 
     def make(character_id, script, phone="+910000999999"):
         fake = FakeProvider(script)
-        a = DomainAgent(conn, characters.get(character_id), phone, fake, clock, actions_conn=act)
+        ch = characters.get(character_id)
+        a = agent_class(ch)(conn, ch, phone, fake, clock, actions_conn=act)
         a.open()
         opened.append(a)
         return a, fake

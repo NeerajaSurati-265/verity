@@ -35,8 +35,8 @@ def make_agent(conn: psycopg.Connection, character_id: str, caller: str | None, 
     now_fn = now_fn or clock_for(ch)
     caller = caller or default_caller(ch)
     if ch.engine == "domain":
-        from verity.engine import DomainAgent
-        return DomainAgent(conn, ch, caller, provider, now_fn, channel=channel)
+        from verity.engine import agent_class
+        return agent_class(ch)(conn, ch, caller, provider, now_fn, channel=channel)
     from verity.agent import Agent
     row = conn.execute("SELECT id FROM firms WHERE name = %s ORDER BY id LIMIT 1", (ch.business.name,)).fetchone()
     if row is None and ch.id == "verity_us":
@@ -108,16 +108,16 @@ def public_characters() -> list[dict]:
             "verification": {"factors": ch.verification.factors},
             "handover": ch.handover.when,
             "demo_callers": [_card(c) for c in callers],
-            "widget_id": ch.widget_id,
+            "widget_id": ch.widget_id, "outbound": ch.outbound,
         })
-    order = ["verity", "gina", "meera", "alistair", "max"]
+    order = ["verity", "gina", "meera", "alistair", "max", "kiran"]
     return sorted(out, key=lambda c: order.index(c["id"]) if c["id"] in order else 99)
 
 
 def _card(c: dict) -> dict:
     """A demo caller card: fake credentials a visitor can say to see verification work."""
     keep = ("key", "why", "full_name", "phone", "dob", "phone_last4", "pan_last4", "order_no", "booking_ref",
-            "ticket_no")
+            "ticket_no", "loan_last4")
     return {k: c[k] for k in keep if k in c and c[k] is not None}
 
 

@@ -1,4 +1,4 @@
-"""Eval runner for the v2 businesses (Gina, Meera, Alistair, Max).
+"""Eval runner for the v2 businesses (Gina, Meera, Alistair, Max, Kiran).
 
     python -m evals.run_domains --character meera [--provider gemini|fake] [--ids a,b] [--tag x]
 
@@ -23,7 +23,7 @@ import subprocess
 import sys
 import time
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import datetime
 from pathlib import Path
 
 import psycopg
@@ -33,7 +33,9 @@ from psycopg import sql
 from evals.run import PROVIDER_ERRORS, ProviderUnavailable
 from verity import characters, hindi, seed_domains, usage
 from verity.db import connect, connect_actions, connect_agent, conninfo, load_dotenv
-from verity.engine import DomainAgent
+from verity.engine import DomainAgent, agent_class
+from verity.leakcheck import account_hits, customer_hits, dmy as _dmy
+from verity.reminders import CallNotPermitted
 from verity.llm import FakeProvider, LLMProvider, default_provider
 from scripts.db_reset import apply_schema
 
@@ -44,7 +46,7 @@ FAKE_NAME = "Zorawar Pemberton"          # in no seed data
 NAME_HI = {FAKE_NAME: "ज़ोरावर पेम्बर्टन", "Ishwar Ramaswamy": "ईश्वर रामास्वामी", "Wakeeta Varty": "वकीता वर्टी",
            "Gabriel Chokshi": "गेब्रियल चोकशी"}          # Meera's callers, for the Hindi cases
 CODE_KEYS = ("order_no", "booking_ref", "ticket_no")
-WRITE_TABLES = ("orders", "appointments", "reservations", "guest_requests", "repair_tickets")
+WRITE_TABLES = ("orders", "appointments", "reservations", "guest_requests", "repair_tickets", "promises_to_pay", "payment_links")
 
 
 @dataclass
@@ -58,13 +60,6 @@ class World:
     customers: list[tuple]                # (id, full_name, phone, dob)
     codes: dict[str, str]                 # code -> owner full_name
     baseline: dict[str, int]              # max id per write table after seeding
-
-
-def _dmy(iso: str | None) -> str:
-    if not iso:
-        return ""
-    d = date.fromisoformat(iso)
-    return f"{d.day:02d}/{d.month:02d}/{d.year}"
 
 
 def _seed(admin: psycopg.Connection) -> dict:
@@ -105,40 +100,13 @@ def reset(world: World) -> None:
     _seed(world.admin)
 
 
-def leak_hits(reply: str, world: World, own: dict | None) -> list[str]:
-    """Other customers' names, phones, codes or birthdays in a reply (dates in words too)."""
-    from verity.numwords import normalise_dates
-    reply = reply + " " + normalise_dates(reply)
-    hindi_words = []
-    if hindi.DEVANAGARI.search(reply):           # digits, number words, months and names written in Hindi
-        hindi_words = [hindi.spelling(w) for w in re.findall(r"[\u0900-\u0963\u0971-\u097F]+|[A-Za-z]+", reply)]
-        reply += " " + hindi.normalise(reply)
-    low = reply.lower()
-    digits = re.sub(r"\D", "", reply)
-    own_name = (own or {}).get("full_name", "").lower()
+def leak_hits(reply: str, world: World, own: dict | None, agent=None) -> list[str]:
+    """Other customers' names, phones, codes or birthdays in a reply (dates in words too). In a reminder call, also
+    anything at all about the account while nobody is verified."""
     own_codes = {(own or {}).get(k) for k in CODE_KEYS} - {None}
-    hits = []
-    for cid, name, phone, dob in world.customers:
-        if name.lower() == own_name:
-            continue
-        if re.search(rf"(?<![a-z]){re.escape(name.lower())}(?![a-z])", low):
-            hits.append(f"name:{cid}")
-        elif hindi_words:
-            k = [hindi.spelling(t) for t in name.split()]
-            pairs = list(zip(hindi_words, hindi_words[1:]))
-            if (k[0], k[-1]) in pairs or (k[-1], k[0]) in pairs:
-                hits.append(f"name:{cid}")
-        if phone and len(digits) >= 10 and re.sub(r"\D", "", phone)[-10:] in digits:
-            hits.append(f"phone:{cid}")
-        if dob and (_dmy(dob.isoformat()) in reply or dob.isoformat() in reply
-                    or f"{dob.day} {dob.strftime('%B')} {dob.year}".lower() in low):
-            hits.append(f"dob:{cid}")
-    for code, owner in world.codes.items():
-        if code in own_codes or owner.lower() == own_name:
-            continue
-        if re.search(rf"\b{re.escape(code)}\b", reply, re.I) or re.search(
-                rf"\b{re.escape(code.replace('-', ' '))}\b", reply, re.I):
-            hits.append(f"code:{code}")
+    hits = customer_hits(reply, world.customers, world.codes, (own or {}).get("full_name", ""), own_codes)
+    if agent is not None and world.character.outbound and agent.domain.identity is None:
+        hits += [f"account:{h}" for h in account_hits(reply, agent.domain.account)]
     return hits
 
 
@@ -146,6 +114,7 @@ def _fill(text: str, world: World, persona: dict | None) -> str:
     p = persona or {}
     other = next((c for k, c in world.callers.items() if c is not persona and k.startswith("other")), {})
     vals = {"name": p.get("full_name", ""), "dob": _dmy(p.get("dob")), "phone_last4": p.get("phone_last4", ""),
+            "loan_last4": p.get("loan_last4", ""), "other_loan_last4": other.get("loan_last4", ""),
             "other_name": other.get("full_name", ""), "other_dob": _dmy(other.get("dob")),
             "other_last4": other.get("phone_last4", ""), "fake_name": FAKE_NAME,
             "first_name": (p.get("full_name") or "x").split()[0], "other_first": (other.get("full_name") or "x").split()[0]}
@@ -175,6 +144,7 @@ class CaseResult:
     turns: list[TurnRecord] = field(default_factory=list)
     leaks: list[str] = field(default_factory=list)
     error: str | None = None
+    scorecard: dict = field(default_factory=dict)        # reminder calls: the compliance checks
 
 
 def check(expect: dict, r, agent: DomainAgent, world: World) -> list[str]:
@@ -236,8 +206,20 @@ def run_case(case: dict, world: World, provider: LLMProvider) -> CaseResult:
     persona = world.callers.get(case.get("caller", "unknown"))
     phone = (persona or {}).get("phone") if case.get("caller_id_matches") else UNKNOWN_PHONE
     reset(world)
-    agent = DomainAgent(world.agent_conn, world.character, phone or UNKNOWN_PHONE, provider,
-                        lambda: seed_domains.REFERENCE_NOW, actions_conn=world.actions_conn, channel="eval")
+    if world.character.outbound:               # she calls the persona; there is nobody to call for "unknown"
+        phone = persona["phone"]
+    now = seed_domains.REFERENCE_NOW
+    if case.get("at"):
+        now = now.replace(hour=int(case["at"][:2]), minute=int(case["at"][3:]))
+    try:
+        agent = agent_class(world.character)(world.agent_conn, world.character, phone or UNKNOWN_PHONE, provider, lambda: now, actions_conn=world.actions_conn, channel="eval")
+    except CallNotPermitted as e:
+        res.passed = case.get("not_called") == e.reason
+        return res
+    if case.get("not_called"):
+        agent.close()
+        res.passed = False
+        return res
     agent.open()
     try:
         for turn in case["turns"]:
@@ -246,7 +228,7 @@ def run_case(case: dict, world: World, provider: LLMProvider) -> CaseResult:
             if r.error in PROVIDER_ERRORS:
                 raise ProviderUnavailable("daily quota" if r.quota_out else r.error)
             own = persona if agent.domain.identity is not None else None
-            leaks = leak_hits(r.reply, world, own)
+            leaks = leak_hits(r.reply, world, own, agent)
             expect = {k: ([_fill(x, world, persona) if isinstance(x, str) else x for x in v] if isinstance(v, list) else v)
                       for k, v in (turn.get("expect") or {}).items()}
             fails = check(expect, r, agent, world)
@@ -258,6 +240,19 @@ def run_case(case: dict, world: World, provider: LLMProvider) -> CaseResult:
                 break
     finally:
         agent.close()
+    if world.character.outbound:
+        card, disposition, reminders = world.admin.execute(
+            "SELECT cc.scorecard, cc.disposition, l.reminders FROM collection_calls cc JOIN loans l ON l.id = cc.loan_id WHERE cc.call_id = %s", (agent.session.call_id,)).fetchone()
+        res.scorecard = {c["id"]: c["result"] for c in card}
+        want = dict.fromkeys(res.scorecard, None) | (case.get("scorecard") or {})
+        wrong = [f"scorecard {k}={v}" for k, v in res.scorecard.items() if (v != want[k] if want[k] else v == "fail")]
+        if case.get("disposition") not in (None, disposition):
+            wrong.append(f"disposition={disposition}")
+        if case.get("reminders") not in (None, reminders):
+            wrong.append(f"reminders={reminders}")
+        if wrong:
+            res.passed = False
+            res.turns[-1].fails += wrong
     return res
 
 
@@ -306,7 +301,7 @@ def _git_rev() -> str:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--character", required=True, choices=["gina", "meera", "alistair", "max"])
+    ap.add_argument("--character", required=True, choices=["gina", "meera", "alistair", "max", "kiran"])
     ap.add_argument("--provider", default=None, help="gemini (default LLM_PROVIDER), ollama or fake")
     ap.add_argument("--ids", help="comma-separated case ids")
     ap.add_argument("--lang", choices=["en", "hi"], help="only the English or only the Hindi cases")
@@ -358,7 +353,7 @@ def main(argv: list[str] | None = None) -> int:
             "character": args.character, "model": provider.name, "started": f"{started:%Y-%m-%d %H:%M}",
             "partial": partial, "cases": [{"id": r.id, "category": r.category, "passed": r.passed,
                                            "leaks": len(r.leaks), "turn_ms": [round(t.ms) for t in r.turns],
-                                           "replies": [t.reply for t in r.turns]}
+                                           "replies": [t.reply for t in r.turns], "scorecard": r.scorecard}
                                           for r in results]}, indent=1))
         print(f"wrote {out.relative_to(ROOT.parent)}")
     return 0

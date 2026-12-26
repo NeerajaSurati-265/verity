@@ -216,6 +216,22 @@ def api_characters():
     return public_characters()
 
 
+def _simulated_time(ch, at: str | None):
+    """?at=HH:MM (outbound characters only): the call is placed at that time today, so the permitted hours can be tried."""
+    if not at or not ch.outbound:
+        return None
+    import re
+    from zoneinfo import ZoneInfo
+    from verity.runtime import clock_for
+    m = re.fullmatch(r"([01]\d|2[0-3]):([0-5]\d)", at)
+    if not m:
+        return None
+    clock = clock_for(ch)
+    now = clock().astimezone(ZoneInfo(ch.business.timezone))
+    shift = now.replace(hour=int(m[1]), minute=int(m[2]), second=0, microsecond=0) - now
+    return lambda: clock() + shift
+
+
 @app.websocket("/ws/talk/{character_id}")
 async def ws_talk(ws: WebSocket, character_id: str):
     """Streaming voice for any character (the playground). Client -> server: {"type": "speech_start"}, binary
@@ -273,7 +289,16 @@ async def ws_talk(ws: WebSocket, character_id: str):
     tts = await run_in_threadpool(make_tts, ch, ws.query_params.get("tts"), own_key)
     del own_key, own_deepgram
     conn = connect_agent(autocommit=True)
-    agent = await run_in_threadpool(make_agent, conn, character_id, caller, provider, None, "web")
+    try:
+        agent = await run_in_threadpool(make_agent, conn, character_id, caller, provider, _simulated_time(ch, ws.query_params.get("at")), "web")
+    except Exception as e:
+        from verity.reminders import CallNotPermitted
+        conn.close()
+        if not isinstance(e, CallNotPermitted):
+            raise
+        await ws.send_json({"type": "no_call", "reason": e.reason, "local_time": e.local_time})      # Kiran does not dial
+        await ws.close(code=1000)
+        return
     sv = StreamingVoice(agent, stt, tts, ack_text=ch.texts.get("ACK", DEFAULT_ACK))
     loop = asyncio.get_running_loop()
     out: asyncio.Queue = asyncio.Queue()

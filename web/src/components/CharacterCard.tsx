@@ -18,7 +18,7 @@ export function CharacterCard({ c }: { c: Character }) {
         <p className="text-sm text-[var(--color-muted)] flex-1">{c.tagline}</p>
         <p className="text-[11px] uppercase tracking-wide text-[var(--color-muted)]">Fictional business · fake data</p>
         <Link to={`/talk/${c.id}`} className="mt-2 text-center rounded-full px-4 py-2.5 font-semibold text-white"
-          style={{ background: "var(--c-primary)" }}>Talk to {c.name}</Link>
+          style={{ background: "var(--c-primary)" }}>{c.outbound ? `Get a call from ${c.name}` : `Talk to ${c.name}`}</Link>
       </div>
     </motion.div>
   );

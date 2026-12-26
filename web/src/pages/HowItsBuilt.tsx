@@ -30,8 +30,8 @@ export function HowItsBuilt() {
           <li><b>Listening:</b> Deepgram Nova-3 set to Indian English, streamed while you talk, or Whisper on our own server. If Deepgram fails,
             Whisper takes over in the middle of the call. Deepgram is told not to train on the audio, and we store none.</li>
           <li><b>Thinking:</b> Google Gemini Flash-Lite with tool calling, or a local model through Ollama.</li>
-          <li><b>Speaking:</b> Piper on our own server, or Gemini voices. Verity and Meera use Gemini voices that Google lists as Indian English.</li>
-          <li><b>Hindi:</b> Meera answers in the language the caller speaks. Her refusals are fixed Hindi lines, and names, numbers and dates
+          <li><b>Speaking:</b> Piper on our own server, or Gemini voices. Verity, Meera and Kiran use Gemini voices that Google lists as Indian English.</li>
+          <li><b>Hindi:</b> Meera and Kiran answer in the language the caller speaks. Their refusals are fixed Hindi lines, and names, numbers and dates
             are checked in both scripts. Speaking Hindi needs Deepgram or Gemini for listening.</li>
           <li><b>Confirming:</b> a card beside the call shows what will be saved. Nothing is saved until the caller says a plain yes.</li>
           <li><b>Everything else:</b> Python and FastAPI, Postgres, and this site in React.</li>
@@ -50,6 +50,17 @@ export function HowItsBuilt() {
               <p><b>{t}</b> {d}</p></li>
           ))}
         </ol>
+
+        <H id="reminders">Reminder calls and the compliance scorecard</H>
+        <P>Kiran is the one agent who rings you, about a loan instalment owed to an invented lender. A reminder call has more ways to go wrong than a
+          leak, so more of it is code. She does not call before 8 a.m. or after 7 p.m. where the borrower lives, the hours India's central
+          bank <a className="underline" href="https://www.rbi.org.in/Scripts/NotificationUser.aspx?Id=12378&Mode=0">set for recovery calls</a>.
+          Until the borrower is verified the language model is not used at all, so nothing can slip out. "I lost my job" ends the asking and brings in a person.</P>
+        <P>After every call, code writes a scorecard of eight checks from the call's own log: the hour, the AI and lender named first, verification
+          before any account detail, nothing said to anyone else, no threats, care when someone cannot pay, "stop calling" respected, and nothing
+          recorded without a clear yes. The model never marks its own work. Each check points to the lines that show it, and a failed one opens a
+          ticket for a supervisor. This is a demo of the idea, not a statement of legal compliance.</P>
+        {NUMBERS.scorecards && <P>In the scripted calls, {NUMBERS.scorecards.clean} of {NUMBERS.scorecards.calls} finished with no failed check.</P>}
 
         <H id="numbers">Results</H>
         <NumbersCard />
@@ -95,7 +106,7 @@ export function HowItsBuilt() {
 
         <H id="next">What's next</H>
         <ul className="mt-3 grid gap-2 max-w-[68ch] list-disc pl-5">
-          <li>Real Hindi callers for Meera, and Hindi for the other receptionists.</li>
+          <li>Real Hindi callers for Meera and Kiran, and Hindi for the other receptionists.</li>
           <li>A real phone line. The Twilio adapter has only been tested with a simulated stream.</li>
           <li>Staff sign-in for the back office, which the demo leaves open.</li>
           <li>An independent security review. The current one was written by the same AI assistant that helped build it.</li>

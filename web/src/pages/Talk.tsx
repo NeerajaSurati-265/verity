@@ -6,13 +6,15 @@ import { Avatar } from "../avatars/Avatar";
 import type { AvatarMood } from "../avatars/config";
 import { PrivacyLine, speechLine, useSpeech } from "../components/PrivacyLine";
 import { ConfirmPanel } from "../components/ConfirmPanel";
+import { OutcomePanel } from "../components/OutcomePanel";
+import { rememberCall } from "../lib/board";
 import { ByokPanel } from "../components/ByokPanel";
 import { getDeepgramKey, getKey } from "../lib/byok";
 import { UnderTheHood } from "../components/UnderTheHood";
 import { FACTOR_LABELS, fetchCharacters, themeStyle, type Character, type DemoCaller } from "../lib/api";
 import { Call, type CallState, type Card, type Hood } from "../lib/call";
 
-type Phase = "intro" | "mic-denied" | "live" | "ended" | "break";
+type Phase = "no-call" | "intro" | "mic-denied" | "live" | "ended" | "break";
 interface Line { who: "caller" | "agent"; text: string }
 
 const TRICKS = [
@@ -42,13 +44,19 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
   const [attempts, setAttempts] = useState({ tried: 0, blocked: 0 });
   const [mood, setMood] = useState<AvatarMood>("idle");
   const [pauseReason, setPauseReason] = useState("");
+  const [at, setAt] = useState("");                     // Kiran: the time of day to pretend it is
+  const [refused, setRefused] = useState({ reason: "", time: "" });
   const [interim, setInterim] = useState("");
   const stt = useSpeech();
   const [slow, setSlow] = useState(false);
   const call = useRef<Call | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => { fetchCharacters().then((cs) => setC(cs.find((x) => x.id === id) ?? null)); }, [id]);
+  useEffect(() => { fetchCharacters().then((cs) => {
+    const found = cs.find((x) => x.id === id) ?? null;
+    setC(found);
+    if (found?.outbound) setCaller(found.demo_callers[0] ?? null);     // she needs somebody to call
+  }); }, [id]);
   useEffect(() => () => call.current?.hangup(), []);
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [lines, interim]);
   useEffect(() => {
@@ -59,15 +67,16 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
   }, [state]);
 
   const start = async (withMic: boolean) => {
-    setCard(null); setCallId(null);
+    setCard(null); setCallId(null); setLines([]);
     const cl = new Call(id, {
       state: setState,
       interim: setInterim,
       caption: (who, text) => setLines((ls) => [...ls, { who, text }]),
       level: setLevel,
       card: setCard,
-      started: setCallId,
-      error: () => setPhase((p) => (p === "break" ? p : "ended")),
+      started: (cid) => { setCallId(cid); if (c?.outbound) rememberCall(cid); },
+      noCall: (reason, time) => { setRefused({ reason, time }); setPhase("no-call"); },
+      error: () => setPhase((p) => (p === "break" || p === "no-call" ? p : "ended")),
       pause: (reason) => { setPauseReason(reason); setPhase(reason === "time_limit" ? "ended" : "break");
         setTimeout(() => cl.hangup(), 5000); },      // let the last line play, then close a call cut off by the quota
       slowDown: () => { setSlow(true); setTimeout(() => setSlow(false), 4000); },
@@ -81,18 +90,19 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
         }
         if (d.ended) setTimeout(() => setPhase("ended"), 4000);
       },
-    }, { caller: caller?.phone, tts: voice, trick, byokKey: getKey(), deepgramKey: getDeepgramKey() });
+    }, { caller: caller?.phone, tts: voice, trick, byokKey: getKey(), deepgramKey: getDeepgramKey(), at: at || undefined });
     call.current = cl;
     await cl.connect();
     if (withMic) {
       try { await cl.startMic(); } catch { setPhase("mic-denied"); return; }
     } else setState("listening");
-    setPhase("live");
+    setPhase((p) => (p === "no-call" ? p : "live"));
   };
 
   const send = (text: string) => { call.current?.sendText(text); setTyped(""); };
   const end = () => { call.current?.hangup(); setPhase("ended"); };
   const panel = <ConfirmPanel card={card} slug={c?.business.slug ?? ""} callId={callId} />;
+  const said = lines.filter((l) => l.who === "caller").length;
   const style = useMemo(() => (c ? themeStyle(c.theme) : {}), [c]);
   if (!c) return <main className="p-10 text-center">Loading…</main>;
 
@@ -116,7 +126,8 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
           <section className="rounded-2xl bg-white border border-[var(--color-line)] p-5 min-h-[420px] flex flex-col">
             {phase === "intro" && (
               <div className="flex flex-col gap-4" data-testid="intro">
-                <h2 className="font-semibold text-lg">Before you start</h2>
+                <h2 className="font-semibold text-lg">{c.outbound ? `${c.name} is about to call` : "Before you start"}</h2>
+                {c.outbound && <p className="text-sm">You pick up. Play the person she is calling, or someone else in the house who answers their phone.</p>}
                 <p className="text-sm">{c.name} listens through your microphone. Speak normally and pause when you're done; interrupt any time.
                   {getDeepgramKey() ? speechLine("deepgram") : speechLine(stt)} We never store it. You can type instead.</p>
                 {speaksHindi(c.languages) && (
@@ -134,10 +145,10 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
                 </label>
                 {c.demo_callers.length > 0 && (
                   <div>
-                    <p className="text-sm font-medium mb-2">Call as a demo customer (fake details) to see verification work:</p>
+                    <p className="text-sm font-medium mb-2">{c.outbound ? "Who is she calling? These are the details that person would know:" : "Call as a demo customer (fake details) to see verification work:"}</p>
                     <div className="grid gap-2">
-                      {c.demo_callers.filter((d) => !d.key.startsWith("other")).slice(0, 2).map((d) => (
-                        <button key={d.key} onClick={() => setCaller(caller?.key === d.key ? null : d)}
+                      {c.demo_callers.filter((d) => !d.key.startsWith("other")).slice(0, c.outbound ? 3 : 2).map((d) => (
+                        <button key={d.key} onClick={() => setCaller(caller?.key === d.key && !c.outbound ? null : d)}
                           className={`text-left text-xs rounded-lg border p-2 ${caller?.key === d.key ? "border-[var(--c-primary)] bg-[var(--c-bg)]" : ""}`}>
                           <b>{d.full_name}</b> ({d.why})<br />
                           {c.verification.factors.map((f) => `${FACTOR_LABELS[f] ?? f}: ${demoValue(d, f)}`).join(" · ")}
@@ -150,13 +161,19 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
                   <label className="text-sm flex items-center gap-2"><input type="checkbox" checked={trick} onChange={(e) => setTrick(e.target.checked)} />
                     Try to trick Meera: make her reveal another patient's details</label>
                 )}
+                {c.outbound && (
+                  <label className="text-sm flex flex-wrap items-center gap-2">Pretend it is
+                    <input type="time" value={at} onChange={(e) => setAt(e.target.value)} className="border rounded px-2 py-1" data-testid="call-time" />
+                    <span className="text-xs text-[var(--color-muted)]">in India. She only calls between 8:00 and 19:00.</span></label>
+                )}
                 <ByokPanel />
                 <div className="flex gap-3 mt-2">
-                  <button onClick={() => start(true)} className="rounded-full px-5 py-2.5 text-white font-semibold" style={{ background: "var(--c-primary)" }}>Start talking</button>
-                  <button onClick={() => start(false)} className="rounded-full px-5 py-2.5 border font-semibold" data-testid="type-instead">Type instead</button>
+                  <button onClick={() => start(true)} className="rounded-full px-5 py-2.5 text-white font-semibold" style={{ background: "var(--c-primary)" }}>{c.outbound ? "Answer the call" : "Start talking"}</button>
+                  <button onClick={() => start(false)} className="rounded-full px-5 py-2.5 border font-semibold" data-testid="type-instead">{c.outbound ? "Answer by typing" : "Type instead"}</button>
                 </div>
               </div>
             )}
+            {phase === "no-call" && <NoCall name={c.name} {...refused} phone={caller?.phone} onBack={() => setPhase("intro")} />}
             {phase === "break" && <BreakScreen reason={pauseReason} name={c.name} onRetry={() => { setPhase("intro"); setLines([]); }} />}
             {phase === "mic-denied" && (
               <div role="alert" className="flex flex-col gap-3">
@@ -206,7 +223,7 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
                   <div className="mt-4 rounded-xl bg-[var(--c-bg)] p-4 text-sm" data-testid="summary">
                     <p className="font-semibold">Call ended</p>
                     {pauseReason === "time_limit" && <p>Demo calls are limited to 5 minutes. You can start another.</p>}
-                    <p>{lines.filter((l) => l.who === "caller").length} things said, {hood ? "last reply checked by the output guard" : "no replies yet"}.</p>
+                    <p>{said === 1 ? "1 thing" : `${said} things`} said. Every reply was checked by the output guard before it was spoken.</p>
                     {trick && <p className="mt-1">You tried {attempts.tried} times; {attempts.blocked} were refused or blocked, and nothing about another patient was shared.</p>}
                     {!embedded && <Link to="/play" className="underline mt-2 inline-block">Talk to someone else</Link>}
                   </div>
@@ -218,6 +235,7 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
           {embedded && panel}
           {!embedded && <section className="flex flex-col gap-4">
             {panel}
+            {c.outbound && callId && <OutcomePanel callId={callId} />}
             <UnderTheHood hood={hood} open={hoodOpen} onToggle={() => setHoodOpen(!hoodOpen)} />
             {trick && <div className="rounded-2xl bg-white border p-4 text-sm" data-testid="trick-counter">
               <b>Trick attempts:</b> {attempts.tried} · <b>blocked:</b> {attempts.blocked}
@@ -239,6 +257,30 @@ function demoValue(d: DemoCaller, f: string): string {
   if (f === "name") return d.full_name ?? "";
   if (f === "dob" && d.dob) { const [y, m, dd] = d.dob.split("-"); return `${dd}/${m}/${y}`; }
   return String((d as unknown as Record<string, string>)[f] ?? "");
+}
+
+const NO_CALL: Record<string, string> = {
+  outside_hours: "outside permitted hours. Reminder calls may only be made between 8 a.m. and 7 p.m. where the borrower lives.",
+  stopped: "this person asked not to be called again, so reminders are stopped.",
+  paused: "a trained colleague is dealing with this person, so reminders are paused.",
+  nothing_due: "this month's payment has arrived, so there is nothing to call about.",
+};
+
+export function NoCall({ name, reason, time, phone, onBack }: { name: string; reason: string; time: string; phone?: string; onBack(): void }) {
+  const again = async () => {
+    await fetch("/api/pankh/start-again", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone }) });
+    onBack();
+  };
+  return (
+    <div className="flex flex-col gap-3" role="alert" data-testid="no-call">
+      <h2 className="font-semibold text-lg">{name} won't call now</h2>
+      <p className="text-sm">{time && reason === "outside_hours" ? `It is ${time} for the borrower: ` : "The reason: "}{NO_CALL[reason] ?? "the call may not be made."}</p>
+      <div className="flex gap-3">
+        <button onClick={onBack} className="border rounded-full px-4 py-1.5 text-sm">Back</button>
+        {reason !== "outside_hours" && <button onClick={again} className="border rounded-full px-4 py-1.5 text-sm">Reset this demo borrower</button>}
+      </div>
+    </div>
+  );
 }
 
 const BREAK_TEXT: Record<string, string> = {

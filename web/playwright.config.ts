@@ -6,6 +6,7 @@ import { defineConfig } from "@playwright/test";
 export default defineConfig({
   testDir: "./e2e",
   timeout: 60_000,
+  workers: 3,                         // six browsers and the voice models together filled a 16 GB laptop
   expect: { timeout: 15_000 },        // the first calls arrive while the server is still loading its voices
   use: { baseURL: "http://127.0.0.1:8765", viewport: { width: 1360, height: 900 } },
   webServer: {

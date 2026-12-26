@@ -1,4 +1,4 @@
-"""The live card beside the conversation: what this caller is putting together, for all five receptionists.
+"""The live card beside the conversation: what this caller is putting together, for all six.
 
     draft    -> built up from checked tool data while the caller talks ("Not placed yet")
     waiting  -> the code-written read-back was spoken ("Waiting for your yes")
@@ -15,13 +15,15 @@ from dataclasses import dataclass, field
 
 Rows = dict[str, str]          # label -> value, in order
 
-NOUN = {"pizza": "Your order", "dental": "Your appointment", "hotel": "Your stay", "repair": "Your repair", "cpa": "Your request"}
+NOUN = {"pizza": "Your order", "dental": "Your appointment", "hotel": "Your stay", "repair": "Your repair", "lender": "Your account", "cpa": "Your request"}
 TITLES = {"place_order": "Your order", "book": "New appointment", "reschedule": "Move appointment", "cancel": "Cancel appointment",
           "book_room": "Room booking", "order_room_service": "Room service", "request_late_checkout": "Late checkout",
           "request_housekeeping": "Housekeeping", "book_repair_dropoff": "Repair drop-off", "add_note_to_ticket": "Note for the technician",
-          "request_callback": "Call back"}
+          "request_callback": "Call back", "send_payment_link": "Payment link", "promise_to_pay": "Promise to pay",
+          "schedule_callback": "Call back"}
 DONE = {"place_order": "Placed", "book": "Booked", "reschedule": "Moved", "cancel": "Cancelled", "book_room": "Booked",
-        "book_repair_dropoff": "Booked", "add_note_to_ticket": "Added"}          # everything else: "Requested"
+        "book_repair_dropoff": "Booked", "add_note_to_ticket": "Added", "send_payment_link": "Link sent",
+        "promise_to_pay": "Noted, not paid yet", "schedule_callback": "Scheduled"}          # everything else: "Requested"
 
 
 @dataclass

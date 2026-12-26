@@ -267,7 +267,7 @@ def build(rng: random.Random, fake: Faker) -> dict:
     return {"staff": staff, "clients": clients, "engagements": engagements, "docs": docs}
 
 
-TABLES = ["outbox", "handover_tickets", "guest_requests", "reservations", "room_types", "repair_tickets",
+TABLES = ["collection_calls", "payment_links", "promises_to_pay", "loans", "outbox", "handover_tickets", "guest_requests", "reservations", "room_types", "repair_tickets",
           "appointments", "slots", "dentists", "orders", "customers",
           "audit_events", "call_logs", "callbacks", "deadlines", "faq_entries",
           "document_requests", "engagements", "clients", "staff", "firms"]
@@ -342,7 +342,7 @@ def seed(reset: bool = False, dbname: str | None = None, demo_file=None,
         # v2: the Indian CA firm (Maple & Co.) for the `verity` character. Inserted
         # after the US firm with its own RNG, so US rows and ids are unchanged.
         india = seed_india.seed_into(conn)
-        # v2: the four playground businesses (Gina, Meera, Alistair, Max), after the CA firms.
+        # v2: the other playground businesses (Gina, Meera, Alistair, Max, Kiran), after the CA firms.
         domains = seed_domains.seed_into(conn, domains_now or seed_domains.REFERENCE_NOW)
 
         counts = {t: conn.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in reversed(TABLES)}

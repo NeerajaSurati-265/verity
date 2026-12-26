@@ -186,7 +186,7 @@ def test_public_character_api_has_no_prompts():
 
     import verity.app as app_mod
     chars = TestClient(app_mod.app).get("/api/characters").json()
-    assert [c["id"] for c in chars] == ["verity", "gina", "meera", "alistair", "max"]
+    assert [c["id"] for c in chars] == ["verity", "gina", "meera", "alistair", "max", "kiran"]
     blob = str(chars)
     assert "system_prompt" not in blob and "NEVER" not in blob
     assert all(len(c["try_saying"]) == 3 for c in chars)
@@ -210,13 +210,13 @@ def test_every_character_has_its_own_voices_and_an_accent_instruction():
     from verity import characters
     accent = {"indian_english": "Indian English", "american": "American", "british": "British", "australian": "Australian"}
     chars = [c for c in characters.load_all().values() if c.playground]
-    assert len(chars) == 5
+    assert len(chars) == 6
     for c in chars:
         gv = c.voice.providers["gemini"]         # a library voice has the accent itself; a prebuilt one is asked for it
         assert gv.voice.startswith("en-in-") if c.voice.accent == "indian_english" else accent[c.voice.accent] in gv.style
         assert c.voice.providers["piper"].accent == c.voice.accent
     for provider in ("gemini", "piper"):
-        assert len({(c.voice.providers[provider].voice, c.voice.providers[provider].speaker) for c in chars}) == 5
+        assert len({(c.voice.providers[provider].voice, c.voice.providers[provider].speaker) for c in chars}) == 6
 
 
 def test_a_missing_local_voice_is_not_advertised_with_its_accent(monkeypatch, tmp_path):

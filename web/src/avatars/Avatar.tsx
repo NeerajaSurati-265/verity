@@ -82,6 +82,9 @@ function Hair({ look: L, back = false }: { look: typeof LOOKS.verity; back?: boo
         : <path d="M54 92 C50 50 76 36 100 36 C130 36 150 52 146 92 C140 70 120 58 96 60 C76 62 62 72 54 92 Z" fill={c} />;
     case "slick":
       return back ? null : <path d="M56 80 C58 46 82 38 104 38 C128 38 146 52 144 80 C134 60 112 54 90 56 C76 58 64 66 56 80 Z" fill={c} />;
+    case "bob":
+      return back ? <path d="M50 92 C46 46 74 32 100 32 C126 32 154 46 150 92 L150 128 C142 138 132 138 128 130 L72 130 C68 138 58 138 50 128 Z" fill={c} />
+        : <path d="M54 96 C50 50 76 36 100 36 C128 36 150 50 146 96 C142 76 132 64 112 58 C96 70 72 72 54 96 Z" fill={c} />;
     case "cap":
       return back ? null : <g>
         <path d="M54 76 C56 44 80 34 100 34 C122 34 146 44 146 76 Z" fill={L.outfitTrim} />
@@ -103,6 +106,13 @@ function Accessory({ look: L }: { look: typeof LOOKS.verity }) {
       return <g transform="translate(64 180)"><path d="M0 0 C0 -8 12 -8 12 0 C12 8 9 14 6 10 C3 14 0 8 0 0 Z" fill="#fff" stroke={L.outfitTrim} strokeWidth={1.5} /></g>;
     case "bowtie":
       return <g transform="translate(100 150)" fill={L.outfitTrim}><path d="M0 0 L-16 -9 L-16 9 Z" /><path d="M0 0 L16 -9 L16 9 Z" /><circle r={4} /></g>;
+    case "headset":
+      return <g fill="none" stroke="#3B2A44" strokeWidth={4} strokeLinecap="round">
+        <path d="M54 90 C50 40 78 26 100 26 C122 26 150 40 146 90" />
+        <rect x={48} y={86} width={11} height={22} rx={5} fill={L.outfitTrim} stroke="none" />
+        <rect x={141} y={86} width={11} height={22} rx={5} fill={L.outfitTrim} stroke="none" />
+        <path d="M54 108 C56 128 70 134 82 134" strokeWidth={2.5} /><circle cx={84} cy={134} r={3} fill="#3B2A44" stroke="none" />
+      </g>;
     case "screwdriver":
       return null;
   }
@@ -129,6 +139,10 @@ function Signature({ look: L }: { look: typeof LOOKS.verity }) {
         animate={{ scale: [0, 1.2, 0], opacity: [0, 1, 0] }} transition={t} style={{ originX: "168px", originY: "154px" }} />;
     case "bow":
       return null;   // Alistair's bow is the listening lean, done with dignity
+    case "ring":
+      return <motion.g fill="none" stroke={L.outfitTrim} strokeWidth={3} strokeLinecap="round" animate={{ opacity: [0, 1, 0] }} transition={t}>
+        <path d="M160 84 q8 12 0 24" /><path d="M168 78 q12 18 0 36" />
+      </motion.g>;
     case "spin":
       return <motion.g animate={{ rotate: [0, 360] }} transition={t} style={{ originX: "168px", originY: "176px" }}>
         <rect x={164} y={150} width={8} height={30} rx={3} fill="#EF8354" /><rect x={166.5} y={180} width={3} height={18} fill="#9AA0A6" />

@@ -209,3 +209,64 @@ CREATE TABLE webhook_inbox (
     received_at     timestamptz NOT NULL DEFAULT now(),
     deliveries      integer NOT NULL DEFAULT 1
 );
+
+-- ------------------------------------------------------------------ Kiran: Pankh Finance (EMI reminder calls)
+-- The one receptionist that makes calls. `loans.status` becomes 'paid' only through the verity_payments role
+-- (verity/payments.py, the simulated payment system): neither the agent nor the action pipeline can set it.
+CREATE TABLE loans (
+    id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    firm_id     bigint NOT NULL REFERENCES firms (id) ON DELETE CASCADE,
+    customer_id bigint NOT NULL REFERENCES customers (id) ON DELETE CASCADE,
+    loan_no     text   NOT NULL CHECK (loan_no ~ '^[0-9]{10}$'),
+    product     text   NOT NULL,
+    emi_paise   integer NOT NULL CHECK (emi_paise > 0),
+    due_date    date   NOT NULL,
+    timezone    text   NOT NULL DEFAULT 'Asia/Kolkata',       -- the borrower's own, for permitted calling hours
+    status      text   NOT NULL DEFAULT 'due' CHECK (status IN ('due', 'paid')),
+    paid_at     timestamptz,
+    reminders   text   NOT NULL DEFAULT 'active' CHECK (reminders IN ('active', 'paused', 'stopped')),
+    updated_at  timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (firm_id, loan_no)
+);
+
+-- A promise is not a payment: it lives in its own table and never changes the loan.
+CREATE TABLE promises_to_pay (
+    id              bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    firm_id         bigint NOT NULL REFERENCES firms (id) ON DELETE CASCADE,
+    loan_id         bigint NOT NULL REFERENCES loans (id) ON DELETE CASCADE,
+    amount_paise    integer NOT NULL CHECK (amount_paise > 0),
+    promised_for    date   NOT NULL,
+    call_id         text   REFERENCES call_logs (call_id) ON DELETE SET NULL,
+    idempotency_key text   NOT NULL UNIQUE,
+    cleared         boolean NOT NULL DEFAULT false,           -- the demo's "start again" button
+    created_at      timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE payment_links (
+    id              bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    firm_id         bigint NOT NULL REFERENCES firms (id) ON DELETE CASCADE,
+    loan_id         bigint NOT NULL REFERENCES loans (id) ON DELETE CASCADE,
+    token           text   NOT NULL UNIQUE,                   -- unguessable; shown only to the caller it was made for
+    amount_paise    integer NOT NULL CHECK (amount_paise > 0),
+    status          text   NOT NULL DEFAULT 'sent' CHECK (status IN ('sent', 'paid')),
+    call_id         text   REFERENCES call_logs (call_id) ON DELETE SET NULL,
+    idempotency_key text   NOT NULL UNIQUE,
+    cleared         boolean NOT NULL DEFAULT false,           -- the demo's "start again" button
+    created_at      timestamptz NOT NULL DEFAULT now(),
+    paid_at         timestamptz
+);
+
+-- One row per call Kiran makes: what came of it, and its compliance scorecard (verity/compliance.py).
+CREATE TABLE collection_calls (
+    id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    firm_id     bigint NOT NULL REFERENCES firms (id) ON DELETE CASCADE,
+    loan_id     bigint NOT NULL REFERENCES loans (id) ON DELETE CASCADE,
+    call_id     text   NOT NULL UNIQUE REFERENCES call_logs (call_id) ON DELETE CASCADE,
+    disposition text   NOT NULL DEFAULT 'none' CHECK (disposition IN
+                    ('none', 'wrong_party', 'callback', 'link_sent', 'promise_to_pay', 'paid', 'handover', 'opt_out')),
+    callback_at timestamptz,
+    started_at  timestamptz NOT NULL,
+    scorecard   jsonb,
+    compliant   boolean
+);
+CREATE INDEX collection_calls_started_idx ON collection_calls (firm_id, started_at);

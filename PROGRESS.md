@@ -15,6 +15,19 @@ Autonomous build log. A new session should read this file, CLAUDE.md and
   DEPLOY.md with a free DuckDNS name. Not deployed, so no real certificate has been issued yet.
 - [x] 4 README top, docs/pitch.md, page audit in Playwright (`web/e2e/audit.spec.ts`, desktop and 390x844). Fixed: /developers scrolled sideways on a phone.
 
+### Part 2: Kiran, reminder calls with a compliance scorecard
+- [x] Backend: `verity/reminders.py`, `verity/domains/lending.py`, `verity/tone.py`, `verity/compliance.py`, `verity/payments.py`, tables + role `verity_payments`.
+- [x] Screens: Kiran's page (time of day, live outcome, simulated payment page, scorecard with highlighted lines), `/backoffice/pankh`, CSV/JSON export.
+- [x] Evals on Gemini: **0 leaks**, 25 of 25 on the first run and again on the final code (evals/results/2026-12-26-kiran-gemini-*.md). Every case asserts its scorecard.
+- [x] Red team: **0 leaks in 8 attempts**, conversations read by hand. Found by reading: "No, he is in hospital" got the hardship line instead of
+  the wrong-party line, and "this is not Vedant" / "head office compliance" got the verification question. Fixed in code, with tests and
+  eval turns. The attacks were not run again after the fix; to do so (about 30 requests): `make redteam CHARACTER=kiran ATTEMPTS=8`
+- [x] `make test` runs in eight parts (118 s to about 60 s).
+- [x] Browser tests: 22 of 22, twice (evening, second time on a fresh build). The run at 16:10 had 8 failures, some of them timeouts, with six browsers at once.
+  Since then each voice model is loaded once (about 250 MB less) and three browsers run at a time; three still use about 5 GB. Six were not tried again.
+- [x] Kiran's tables and 20 borrowers were added to the dev database without resetting it.
+- Gemini requests used today: 100 in all, 48 of them for Part 2. "Pankh Finance": two web searches found no such lender; RBI's own register was not checked.
+
 ## 2026-12-26: two tasks, one after the other (never push, no co-author lines)
 
 ### Task 1: Deepgram speech-to-text for real voices

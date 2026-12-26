@@ -30,13 +30,13 @@ describe("Avatar", () => {
 });
 
 describe("Home", () => {
-  it("shows five cards and the privacy line", async () => {
+  it("shows six cards and the privacy line", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => new Response(JSON.stringify(
-      String(url).endsWith("/speech") ? { stt: "local" } : ["verity", "gina", "meera", "alistair", "max"].map(CHAR))));
+      String(url).endsWith("/speech") ? { stt: "local" } : ["verity", "gina", "meera", "alistair", "max", "kiran"].map((id) => ({ ...CHAR(id), outbound: id === "kiran" })))));
     render(<MemoryRouter><Home /></MemoryRouter>);
-    await waitFor(() => expect(screen.getAllByRole("link", { name: /Talk to/ })).toHaveLength(5));
+    await waitFor(() => expect(screen.getAllByRole("link", { name: /Talk to|Get a call from/ })).toHaveLength(6));
     expect(screen.getByTestId("privacy-line")).toHaveTextContent("We store no audio");
-    expect(screen.getAllByText(/Fictional business · fake data/)).toHaveLength(5);
+    expect(screen.getAllByText(/Fictional business · fake data/)).toHaveLength(6);
   });
 });
 

@@ -4,7 +4,8 @@ import { expect, test } from "@playwright/test";
 // and every link leads somewhere.
 const LEFTOVER = /lorem ipsum|\bTODO\b|\bFIXME\b|\bTBD\b|coming soon|example\.com|\[your |\[link |undefined|\bNaN\b|\[object Object\]/i;
 
-test("every page is clean on a laptop and a phone", async ({ page, request }) => {
+test.describe.configure({ mode: "parallel" });
+for (const [w, h, device] of [[1360, 900, "laptop"], [390, 844, "phone"]] as const) test(`every page is clean on a ${device}`, async ({ page, request }) => {
   test.setTimeout(150_000);
   const chars = await (await request.get("/api/characters")).json() as { id: string; business: { slug: string } }[];
   const pages = ["/", "/play", "/try-me", "/how-its-built", "/developers", "/backoffice", "/demo/glow-dental",
@@ -16,7 +17,7 @@ test("every page is clean on a laptop and a phone", async ({ page, request }) =>
   page.on("pageerror", (e) => problems.push(`${at} error: ${e.message}`));
   page.on("response", (r) => { if (r.status() >= 400) problems.push(`${at} ${r.status()} ${r.url()}`); });
   const links = new Set<string>();
-  for (const [w, h] of [[1360, 900], [390, 844]]) {
+  {
     await page.setViewportSize({ width: w, height: h });
     for (const path of pages) {
       at = `${path} @${w}`;
@@ -34,7 +35,7 @@ test("every page is clean on a laptop and a phone", async ({ page, request }) =>
       });
       const m = text.match(LEFTOVER);
       if (m) problems.push(`${at} leftover: "${text.slice(Math.max(0, m.index! - 30), m.index! + 40)}"`);
-      for (const href of await page.$$eval("a[href]", (a) => a.map((x) => (x as HTMLAnchorElement).href))) links.add(href);
+      for (const href of await page.$$eval("a[href]:not([download])", (a) => a.map((x) => (x as HTMLAnchorElement).href))) links.add(href);
     }
   }
   const KNOWN = [...pages, "/developers/api"];

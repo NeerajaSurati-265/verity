@@ -23,7 +23,7 @@ from verity.db import PROJECT_ROOT, load_dotenv
 from verity.voice.providers import GeminiTTS, _wav_bytes, local_tts
 
 OUT = PROJECT_ROOT / "voice-samples"
-ORDER = ("verity", "gina", "meera", "alistair", "max")
+ORDER = ("verity", "gina", "meera", "alistair", "max", "kiran")
 KINDS = ("gemini", "before", "library", "local", "hindi", "hindi_local")      # "before": the Gemini voice used until 25 Dec
 LINES = {
     "verity": "Hello, this is Verity at Maple and Co. Your return is due on the thirty-first of July. How can I help you today?",

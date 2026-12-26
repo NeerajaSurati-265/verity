@@ -40,7 +40,7 @@ export function ConfirmPanel({ card, slug, callId }: { card: Card | null; slug: 
         </dl>
         {card.ref && <p className="mt-3">Reference <b data-testid="card-ref">{card.ref}</b></p>}
         {card.state === "waiting" && <p className="mt-3 text-xs text-[var(--color-muted)]">Nothing is saved until you say yes.</p>}
-        {card.state === "placed" && callId && (
+        {card.state === "placed" && callId && slug !== "pankh" && (
           <div className="mt-4 border-t border-[var(--color-line)] pt-3" data-testid="staff-copy">
             <p className="text-xs text-[var(--color-muted)] mb-2">{STAFF[slug] ?? "Staff screen"}, live. The staff see yours like this:</p>
             <BoardView slug={slug} compact callId={callId} />

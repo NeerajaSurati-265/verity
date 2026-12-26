@@ -5,7 +5,7 @@ import { PrivacyLine } from "../components/PrivacyLine";
 import { SiteNav } from "../components/SiteNav";
 import { TourOffer } from "../components/TourOffer";
 
-const CAST = ["verity", "gina", "meera", "alistair", "max"];
+const CAST = ["verity", "gina", "meera", "alistair", "max", "kiran"];
 
 export function Landing() {
   return (
@@ -21,12 +21,12 @@ export function Landing() {
 
         <div className="mt-10 grid gap-5 md:grid-cols-2">
           <section aria-labelledby="door-demo" className="rounded-[var(--radius-card)] bg-[#f0d48f] p-6 sm:p-8 flex flex-col">
-            <div className="grid grid-cols-5 max-w-md mb-6 [&_svg]:w-full [&_svg]:h-auto" aria-hidden>
+            <div className="grid grid-cols-6 max-w-lg mb-6 [&_svg]:w-full [&_svg]:h-auto" aria-hidden>
               {CAST.map((id) => <Avatar key={id} id={id} mood="idle" size={92} />)}
             </div>
             <h2 id="door-demo" className="font-display text-3xl">Demo</h2>
-            <p className="mt-2 mb-6 flex-1">Talk or type to five invented receptionists: a pizzeria, a dentist, a hotel, a laptop repair shop
-              and an accountant. Then try to trick one of them.</p>
+            <p className="mt-2 mb-6 flex-1">Talk or type to six invented agents: a pizzeria, a dentist, a hotel, a laptop repair shop,
+              an accountant, and a lender's reminder caller who rings you. Then try to trick one of them.</p>
             <Link to="/play" className="self-start rounded-full bg-[var(--color-ink)] text-white font-semibold px-6 py-3">Open the demo</Link>
           </section>
 

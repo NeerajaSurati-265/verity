@@ -106,7 +106,7 @@ def _domain_chat(character, provider, args) -> int:
     import json
     from pathlib import Path
 
-    from verity.engine import DomainAgent
+    from verity.engine import agent_class
     from verity.seed_domains import REFERENCE_NOW as ref
     now_fn = (lambda: datetime.now(timezone.utc)) if args.real_clock else seed_clock(ref)
     from verity.db import demo_callers_path
@@ -118,7 +118,7 @@ def _domain_chat(character, provider, args) -> int:
             print(f"[demo caller {c['key']} ({c['why']}): {creds}]")
     with connect_agent(autocommit=True) as conn:
         try:
-            agent = DomainAgent(conn, character, args.caller or "+910000999999", provider, now_fn, channel="chat")
+            agent = agent_class(character)(conn, character, args.caller or "+910000999999", provider, now_fn, channel="chat")
         except RuntimeError as e:
             print(f"{e}. Run: make seed", file=sys.stderr)
             return 2

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 import warnings
 
@@ -9,6 +10,10 @@ from verity.db import PROJECT_ROOT
 
 VOICE_DIR = PROJECT_ROOT / "models" / "piper"
 DEFAULT_VOICE = "en_US-lessac-medium"
+
+
+_loaded: dict[str, object] = {}          # one copy of each voice file, however many characters speak with it
+_load_lock = threading.Lock()
 
 
 class PiperTTS:
@@ -21,7 +26,10 @@ class PiperTTS:
             raise FileNotFoundError(
                 f"{path} missing. Run: python -m piper.download_voices {voice} --data-dir models/piper")
         self.name = f"piper:{voice}" + (f"#{speaker}" if speaker else "")
-        self.voice = PiperVoice.load(str(path))
+        with _load_lock:
+            if str(path) not in _loaded:
+                _loaded[str(path)] = PiperVoice.load(str(path))
+            self.voice = _loaded[str(path)]
         self._config = None
         if speaker:                            # one voice out of a multi-speaker model
             from piper import SynthesisConfig

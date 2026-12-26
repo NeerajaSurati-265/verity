@@ -84,8 +84,9 @@ _URGENT = re.compile(r"\b(urgent|emergency|pain|bleeding|swollen|swelling|fire|s
 FACTOR_LABELS = {"name": "your full name", "dob": "your date of birth",
                  "phone_last4": "the last four digits of the phone number on it",
                  "order_no": "your order number", "booking_ref": "your booking reference",
-                 "ticket_no": "your ticket number"}
-FACTOR_LABELS_HI = {"name": "आपका पूरा नाम", "dob": "आपकी जन्म तारीख", "phone_last4": "आपके फ़ोन नंबर के आख़िरी चार अंक"}
+                 "ticket_no": "your ticket number", "loan_last4": "the last four digits of your account number"}
+FACTOR_LABELS_HI = {"name": "आपका पूरा नाम", "dob": "आपकी जन्म तारीख", "phone_last4": "आपके फ़ोन नंबर के आख़िरी चार अंक",
+                    "loan_last4": "आपके खाता नंबर के आख़िरी चार अंक"}
 HINDI_NOTE = ("\n\nLANGUAGE: the caller is speaking Hindi. Reply in natural, polite spoken Hindi (आप), written in Devanagari, the way a "
               "receptionist in India really talks, not a word-by-word translation. Everyday English words such as appointment, dentist, "
               "cleaning, slot may stay. Use forms that fit any caller (आप चाहेंगे, आप आ सकते हैं). You are a woman: say मैं ... कर सकती हूँ. Say dates with the Hindi month name and the day as a digit "
@@ -116,6 +117,14 @@ DEFAULT_TEXTS = {
 }
 
 
+def agent_class(character: Character) -> type["DomainAgent"]:
+    """The engine a domain character runs on: calls the business makes have their own opening and rules."""
+    if character.outbound:
+        from verity.reminders import ReminderAgent
+        return ReminderAgent
+    return DomainAgent
+
+
 @dataclass
 class DomainTurn:
     reply: str
@@ -137,6 +146,8 @@ class DomainTurn:
 
 
 class DomainAgent:
+    GUARD = DomainGuard
+
     def __init__(self, conn: psycopg.Connection, character: Character, caller_number: str,
                  provider: LLMProvider, now_fn: NowFn = utc_now, actions_conn: psycopg.Connection | None = None,
                  call_id: str | None = None, channel: str = "phone"):
@@ -159,7 +170,7 @@ class DomainAgent:
         self.speaks_hindi = "hi" in character.languages
         self.lang = "en"                   # follows the caller, turn by turn
         self.domain = domain_for(character.business.kind)(conn, self.firm_id, self.session, now_fn, self.tz)
-        self.guard = DomainGuard(conn, self.session, self.domain.public_text() + [self._open_hours(), self.firm_name, character.display_name,
+        self.guard = self.GUARD(conn, self.session, self.domain.public_text() + [self._open_hours(), self.firm_name, character.display_name,
                                                                                  character.system_prompt],
                                  self.domain.public_amounts(), now_fn, self.firm_phone, tz, self.text("GUARD_SAFE"))
         self.guard.takes_addresses = self.domain.TAKES_ADDRESSES

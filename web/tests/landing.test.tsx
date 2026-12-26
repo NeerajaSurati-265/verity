@@ -9,7 +9,7 @@ import { Landing } from "../src/pages/Landing";
 vi.mock("../src/components/Tour", () => ({ Tour: ({ onClose }: { onClose(): void }) => <div data-testid="tour"><button onClick={onClose}>x</button></div> }));
 beforeEach(() => localStorage.clear());
 
-const EMPTY: Numbers = { generated: "2026-01-01", evals: null, holdout: null, leaks: null, latency: null, redteam: null, tests: null };
+const EMPTY: Numbers = { generated: "2026-01-01", evals: null, holdout: null, leaks: null, latency: null, redteam: null, scorecards: null, tests: null };
 
 describe("Landing", () => {
   it("has two doors: the demo and the business guide", () => {

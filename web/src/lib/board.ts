@@ -3,9 +3,28 @@ export interface Board {
   business: string; name: string; fictional: boolean;
   transitions: Record<string, Record<string, string[]>>;
   orders?: Row[]; appointments?: Row[]; reservations?: Row[]; requests?: Row[]; tickets?: Row[];
-  callbacks?: Row[]; handovers?: Row[];
+  callbacks?: Row[]; handovers?: Row[]; calls?: ReminderCall[]; compliance?: ComplianceSummary;
   outbox: { id: number; event_type: string; status: string; attempts: number; last_error: string | null }[];
 }
+
+export interface Check { id: string; title: string; result: "pass" | "fail" | "not_applicable"; evidence: string; turns: number[] }
+export interface ComplianceSummary { calls_today: number; compliant: number; percent: number | null; failures: { id: string; title: string; count: number }[] }
+/** One of Kiran's calls. Transcript, payment page and account details come only for the call the visitor had. */
+export interface ReminderCall {
+  id: number; borrower: string | null; account: string | null; product: string | null; emi_paise: number | null; due_date: string | null;
+  loan_status: string | null; reminders: string; disposition: string; callback_at: string | null; started_at: string; compliant: boolean | null;
+  scorecard: Check[] | null; promise_paise: number | null; promised_for: string | null; link_status: string | null; link_paise: number | null;
+  link_token?: string | null; transcript?: { who: string; text: string }[] | null;
+}
+export const DISPOSITIONS: Record<string, string> = {
+  none: "In progress", link_sent: "Payment link sent", paid: "Paid", promise_to_pay: "Promise to pay", callback: "Callback", handover: "Handover", wrong_party: "Wrong party", opt_out: "Opt out",
+};
+const OWN = "verity.pankh.calls";
+/** The ids of the calls this browser tab had with Kiran: they open those calls' transcripts, and only those. */
+export function ownCalls(): string[] {
+  try { return JSON.parse(sessionStorage.getItem(OWN) ?? "[]"); } catch { return []; }
+}
+export function rememberCall(id: string) { sessionStorage.setItem(OWN, JSON.stringify([id, ...ownCalls()].slice(0, 5))); }
 
 /** Which board lists are staff-movable, and under which kind name the server knows them. */
 export const SECTIONS: { key: keyof Board; kind: string | null; title: string }[] = [
@@ -37,7 +56,7 @@ export function describe(key: string, r: Row): string {
   return String(r.id);
 }
 
-function fmt(v: unknown): string {
+export function fmt(v: unknown): string {
   if (typeof v !== "string") return "";
   const d = new Date(v);
   return d.toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });

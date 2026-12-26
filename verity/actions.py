@@ -30,7 +30,7 @@ _YES = re.compile(
     r"go\s+ahead|do\s+it|please\s+do|that'?s\s+(?:right|correct|perfect|it)|sounds\s+good|perfect|"
     r"ok(?:ay)?|alright|absolutely|definitely|of\s+course|place\s+it|book\s+it|send\s+it(?:\s+up)?|"
     r"yes\s+please)(?:[\s,.!]+(?:please|thanks|thank\s+you|go\s+ahead|do\s+it|that'?s\s+(?:right|correct|it)|"
-    r"sure|confirm|place\s+it|book\s+it|perfect|great|yes|yeah|absolutely|ji))*)\W*$", re.I)
+    r"sure|confirm|place\s+it|book\s+it|perfect|great|(?:that'?s\s+)?fine|yes|yeah|absolutely|ji))*)\W*$", re.I)
 _NO = re.compile(
     r"\b(?:no|nope|nah|don'?t|do\s+not|cancel|stop|wait|hold\s+on|actually|change|instead|wrong|not\s+(?:right|"
     r"correct)|make\s+(?:it|that)|add|remove|without|but|rather|different|another)\b", re.I)

@@ -24,12 +24,17 @@ seed:
 	$(PY) -m verity.seed
 
 # PYTHONPATH is cleared so system site-packages (e.g. ROS pytest plugins) do not leak in.
-# Three parts at once, each with its own database. One part: make test-part-1. One file: $(PY) -m pytest tests/test_x.py
-TEST_1 = tests/test_agent.py tests/test_deepgram.py tests/test_security.py tests/test_hindi.py
-TEST_2 = tests/test_tools.py tests/test_domains.py tests/test_gina.py tests/test_voice.py tests/test_voice_stream.py tests/test_model_refusals.py
-TEST_3 = $(filter-out $(TEST_1) $(TEST_2),$(wildcard tests/test_*.py))
+# Eight parts at once, each with its own database. One part: make test-part-1. One file: $(PY) -m pytest tests/test_x.py
+TEST_1 = tests/test_deepgram.py tests/test_security.py tests/test_agent.py
+TEST_2 = tests/test_tools.py tests/test_classifier.py
+TEST_4 = tests/test_reminders.py
+TEST_5 = tests/test_compliance.py tests/test_reminder_words.py tests/test_protection.py
+TEST_6 = tests/test_hindi.py
+TEST_7 = tests/test_domains.py tests/test_gina.py tests/test_model_refusals.py tests/test_backoffice.py
+TEST_8 = tests/test_voice.py tests/test_voice_stream.py tests/test_cards.py tests/test_llm.py tests/test_evals.py
+TEST_3 = $(filter-out $(foreach n,1 2 4 5 6 7 8,$(TEST_$(n))),$(wildcard tests/test_*.py))
 test:
-	@$(MAKE) --no-print-directory -j3 --output-sync=target test-part-1 test-part-2 test-part-3
+	@$(MAKE) --no-print-directory -j8 --output-sync=target $(foreach n,1 2 3 4 5 6 7 8,test-part-$(n))
 test-part-%:
 	@POSTGRES_TEST_DB=verity_test_$* PYTHONPATH= $(PY) -m pytest -q -p no:cacheprovider $(TEST_$*)
 

@@ -30,7 +30,7 @@ CHARACTERS_DIR = Path(__file__).resolve().parent.parent / "characters"
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
-KNOWN_FACTORS = {"ssn_last4", "pan_last4", "dob", "name", "phone_last4", "order_no", "booking_ref", "ticket_no"}
+KNOWN_FACTORS = {"ssn_last4", "pan_last4", "dob", "name", "phone_last4", "order_no", "booking_ref", "ticket_no", "loan_last4"}
 
 
 class CharacterConfigError(RuntimeError):
@@ -43,7 +43,7 @@ class _Strict(BaseModel):
 
 class Business(_Strict):
     name: str
-    kind: str                                  # "ca_firm", "pizza", "dental", "hotel", "repair", "cpa_firm"
+    kind: str                                  # "ca_firm", "pizza", "dental", "hotel", "repair", "lender", "cpa_firm"
     slug: str | None = None                    # firms.slug of a v2 business (domain engine)
     city: str
     country: Literal["IN", "US"] = "IN"
@@ -143,6 +143,7 @@ class Character(_Strict):
     allowed_origins: list[str] = Field(default_factory=list)   # sites that may embed the widget
     widget_id: str | None = None               # public widget id, rcp_pub_<letters/digits/_>
     confirm_callbacks: bool = False            # CPA engine: a call back is read back and needs a yes
+    outbound: bool = False                     # this receptionist places the call (verity/reminders.py)
     playground: bool = True                    # shown on the playground home page
 
     @model_validator(mode="after")

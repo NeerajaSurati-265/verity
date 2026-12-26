@@ -4,7 +4,7 @@ import { expect, test } from "@playwright/test";
 test("Meera shows both languages and refuses in Hindi, the same for a real and a made-up patient", async ({ page }) => {
   await page.goto("/play");
   await expect(page.getByTestId("card-meera").getByTestId("languages")).toHaveText("English · हिन्दी");
-  await expect(page.getByTestId("languages")).toHaveCount(1);
+  await expect(page.getByTestId("languages")).toHaveCount(2);
   await page.getByTestId("card-meera").screenshot({ path: "../docs/v2/screenshots/hindi-card.png" });
 
   const answers: string[] = [];

@@ -36,9 +36,9 @@ test("how it's built shows the diagram and the measured numbers, and fits a phon
   }
 });
 
-test("home shows five receptionists and the privacy line", async ({ page }) => {
+test("home shows six characters and the privacy line", async ({ page }) => {
   await page.goto("/play");
-  await expect(page.getByRole("link", { name: /Talk to/ })).toHaveCount(5);
+  await expect(page.getByRole("link", { name: /Talk to|Get a call from/ })).toHaveCount(6);
   await expect(page.getByTestId("privacy-line")).toContainText("We store no audio");
   await page.screenshot({ path: "../docs/v2/screenshots/home.png", fullPage: true });
 });
