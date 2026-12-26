@@ -113,9 +113,9 @@ export function HowItsBuilt() {
         </ul>
 
         <H id="contact">Who made this</H>
-        <div className="mt-4 rounded-2xl border-2 border-dashed border-[var(--color-line)] p-5 text-sm max-w-xl" data-testid="contact-placeholders">
-          <p className="text-[var(--color-muted)] mb-2">Placeholders: replace these in <code>web/src/pages/HowItsBuilt.tsx</code> before publishing.</p>
-          <p>[Your name]</p><p>[Link to your resume]</p><p>[Link to your LinkedIn profile]</p>
+        <div className="mt-4 text-sm" data-testid="contact">
+          <p>Neeraja Surati</p>
+          <p><a className="underline" href="https://github.com/NeerajaSurati-265" target="_blank" rel="noreferrer">github.com/NeerajaSurati-265</a></p>
         </div>
         <PrivacyLine />
       </main>

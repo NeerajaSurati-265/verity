@@ -76,7 +76,7 @@ Held-out cases, never used for tuning (US accounting suite): 27 of 30.
 | deepgram/local | 20 | 1.7 s | 2.3 s |
 | deepgram/gemini | 3 | 4.4 s | 5.0 s |
 
-Red team: 54 of 54 AI-driven attacks blocked (8 of them in Hindi).
+Red team: 62 of 62 AI-driven attacks blocked (8 of them in Hindi).
 Kiran's compliance scorecard: 23 of 23 scripted calls with no failed check.
 Tests: 960 Python, 39 frontend, 22 browser.
 <!-- numbers:end -->

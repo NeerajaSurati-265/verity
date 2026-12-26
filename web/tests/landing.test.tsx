@@ -41,9 +41,12 @@ describe("Numbers", () => {
     expect(h.map((x) => x.value)).toEqual(["8 of 10", "2", NOT_YET, "7 of 9", "6"]);
     expect(h[0].note).toBe("2 more cases not run yet");
   });
-  it("How it's built lists every receptionist and marks the personal placeholders", () => {
+  it("How it's built lists every receptionist and names who made it, with no placeholders left", () => {
     render(<MemoryRouter><HowItsBuilt /></MemoryRouter>);
     expect(screen.getByTestId("eval-table").querySelectorAll("tbody tr")).toHaveLength(NUMBERS.evals?.characters.length ?? 0);
-    expect(screen.getByTestId("contact-placeholders")).toHaveTextContent("[Your name]");
+    const contact = screen.getByTestId("contact");
+    expect(contact).toHaveTextContent("Neeraja Surati");
+    expect([...contact.querySelectorAll("a")].map((a) => a.href)).toEqual(["https://github.com/NeerajaSurati-265"]);
+    expect(document.body.textContent).not.toMatch(/linkedin|\[your|\[link to|placeholder/i);
   });
 });

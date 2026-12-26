@@ -1,5 +1,5 @@
 /* Verity receptionist widget. Fictional businesses, fake data.
- * <script src="https://YOUR-VERITY-HOST/widget.js" data-receptionist="rcp_pub_..." async></script>
+ * <script src="https://<verity host>/widget.js" data-receptionist="rcp_pub_..." async></script>
  * Adds a floating button; the conversation opens in an iframe from the Verity host. The host only lets
  * sites listed in the receptionist's allowed_origins load the config or frame the conversation. */
 (function () {

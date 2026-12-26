@@ -30,7 +30,7 @@ for (const [w, h, device] of [[1360, 900, "laptop"], [390, 844, "phone"]] as con
       });
       if (wide) problems.push(`${at} scrolls sideways: ${wide}`);
       const text = await page.evaluate(() => {
-        document.querySelectorAll("[data-testid=contact-placeholders], pre").forEach((e) => e.remove());   // the owner's own links; code samples
+        document.querySelectorAll("pre").forEach((e) => e.remove());   // code samples
         return document.body.innerText;
       });
       const m = text.match(LEFTOVER);

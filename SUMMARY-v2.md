@@ -103,7 +103,7 @@ same small model as the receptionist and mostly asks head-on, so this is a basic
 None.
 
 ## Needs Neeraja
-1. Fill in your name, resume and LinkedIn in `web/src/pages/HowItsBuilt.tsx`.
+1. Done 26 Dec: your name and GitHub link are in `web/src/pages/HowItsBuilt.tsx`.
 2. Make sure github.com/NeerajaSurati-265/verity is public before sharing; the site and README link to it.
 3. Optional: `scripts/run_v2_evals.sh` for one clean run of every suite on the final code (about 150 requests).
 4. After 13:30 IST, when the speech quota resets, run `.venv/bin/python -m scripts.voice_samples --kinds gemini,hindi --only verity,meera`

@@ -37,7 +37,7 @@ export function Developers() {
 
       <H id="widget">Website widget</H>
       <p>One script tag adds a "Talk to …" button. The conversation runs in an iframe served by the Verity host.</p>
-      <Code>{`<script src="https://YOUR-VERITY-HOST/widget.js"
+      <Code>{`<script src="${window.location.origin}/widget.js"
         data-receptionist="rcp_pub_glow_dental_demo" async></script>`}</Code>
       <p className="mt-3">Only sites in the character's <code>allowed_origins</code> can load it. The config endpoint checks the
         browser's <code>Origin</code>, and the iframe page is served with <code>Content-Security-Policy: frame-ancestors</code> set

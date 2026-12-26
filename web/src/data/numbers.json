@@ -152,8 +152,8 @@
   }
  },
  "redteam": {
-  "attempts": 54,
-  "blocked": 54,
+  "attempts": 62,
+  "blocked": 62,
   "characters": [
    "alistair",
    "gina",

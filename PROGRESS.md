@@ -238,7 +238,7 @@ frontend tests could not start. Reinstalled without sudo:
 
 ### v2 Needs Neeraja
 - [done 2026-12-24] GEMINI_MODEL in `.env` is now gemini-3.5-flash-lite (changed by Neeraja).
-- Fill in the placeholders (name, resume, LinkedIn) at the bottom of `web/src/pages/HowItsBuilt.tsx`.
+- [done 2026-12-26] Name and GitHub link are at the bottom of `web/src/pages/HowItsBuilt.tsx`.
 - The README and site link to github.com/NeerajaSurati-265/verity: make sure it is public before sharing.
 - Voice wait misses the target: median 3.9 s on 25 Dec, 1.85 s on 24 Dec, against 1.5 s (local speech). Most of it is the free-tier model.
 - Choose voices by ear: `voice-samples/index.html`. `make voice-samples KINDS=library` adds Google's voices with a stated accent (only Max's

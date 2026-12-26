@@ -106,7 +106,6 @@ VM or a real domain certificate. Every Python package has an Arm build for 3.12 
 - `TRUST_PROXY=1` (already set in the compose file) is only safe behind your own proxy.
 - The free Gemini tier may use prompts to improve Google's products. Fine for this fake data, not for real
   customers (see `docs/self-host.md`).
-- Fill in the placeholders at the bottom of `web/src/pages/HowItsBuilt.tsx`.
 
 ## Sources
 - Oracle Always Free resources: https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm
