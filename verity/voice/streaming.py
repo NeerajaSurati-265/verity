@@ -22,11 +22,12 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable
 
-from verity.voice.sentences import split_all
+from verity.voice.sentences import first_clause, split_all
 
-ACK_AFTER_MS = 700
+ACK_AFTER_MS = 1500     # most replies start sooner; an earlier "one moment" would only push the answer back
 NOT_HEARD = "Sorry, I didn't catch that. Could you say it again?"
 DEFAULT_ACK = "One moment."
+_ACKS: dict[tuple[str, str], tuple[bytes, int]] = {}
 
 
 @dataclass
@@ -55,9 +56,19 @@ class StreamingVoice:
     def ack_clip(self) -> tuple[bytes, int]:
         text = self._line("ACK", self.ack_text)
         if self._ack_pcm is None or self._ack_said != text:
-            pcm, rate, _ = self.tts.synthesize(text)
-            self._ack_pcm, self._ack_said = (pcm, rate), text
+            key = (getattr(self.tts, "name", ""), text)
+            if key not in _ACKS or not key[0]:          # the same few words in every call
+                pcm, rate, _ = self.tts.synthesize(text)
+                if getattr(self.tts, "last_used", key[0]) != key[0]:
+                    self._ack_pcm, self._ack_said = (pcm, rate), text        # the backup voice said it: do not keep it
+                    return self._ack_pcm
+                _ACKS[key] = (pcm, rate)
+            self._ack_pcm, self._ack_said = _ACKS[key], text
         return self._ack_pcm
+
+    def _by_clause(self) -> bool:
+        """Only the local voices: every call to an online voice is one request of a small daily quota."""
+        return getattr(self.tts, "name", "").startswith("piper")
 
     def _line(self, name: str, english: str) -> str:
         """A fixed line in the language the caller is speaking."""
@@ -106,10 +117,14 @@ class StreamingVoice:
             first.set()
             if self._cancel.is_set():
                 return                      # barge-in: no more audio for this reply
-            a = time.perf_counter()
-            pcm, rate, _ = self.tts.synthesize(sentence)
-            tts_ms.append((time.perf_counter() - a) * 1000)
-            emit(Chunk("sentence", sentence, pcm, rate, (time.perf_counter() - t0) * 1000))
+            head, rest = first_clause(sentence) if not tts_ms and self._by_clause() else (sentence, "")
+            for part, caption in ((head, sentence), (rest, "")):        # the caption carries the whole sentence at once
+                if not part or self._cancel.is_set():
+                    continue
+                a = time.perf_counter()
+                pcm, rate, _ = self.tts.synthesize(part)
+                tts_ms.append((time.perf_counter() - a) * 1000)
+                emit(Chunk("sentence", caption, pcm, rate, (time.perf_counter() - t0) * 1000))
 
         self.agent.on_card = lambda card: emit(Chunk("card", meta={"card": card}, at_ms=(time.perf_counter() - t0) * 1000))
         if self.domain:
@@ -125,7 +140,8 @@ class StreamingVoice:
         timings.update({"agent": turn.latency_ms, "tts_first": tts_ms[0] if tts_ms else 0.0,
                         "tts_total": sum(tts_ms), "total": (time.perf_counter() - t0) * 1000})
         emit(Chunk("done", turn.reply, meta={
-            "timings_ms": {k: round(v) for k, v in timings.items()}, "ended": bool(turn.ended),
+            "timings_ms": {k: round(v) for k, v in timings.items()}, "stages_ms": {
+                k: round(v) for k, v in getattr(turn, "stages", {}).items()}, "ended": bool(turn.ended),
             "acked": acked.is_set(), "barged_in": self._cancel.is_set(),
             "quota_out": bool(getattr(turn, "quota_out", False)),
             "under_the_hood": under_the_hood(turn) | {

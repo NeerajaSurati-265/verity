@@ -401,3 +401,31 @@ def test_server_downsampling_removes_sound_above_the_new_limit():
     out = resample(speech.astype(np.float32), 48000, 16000)
     assert len(out) == 16000 and abs(rms(out) - 0.3536) < 0.02
     assert rms(resample(hiss.astype(np.float32), 48000, 16000)) < 0.01
+
+
+# ------------------------------------------------------------------ a short pause must not cut the caller off
+@pytest.mark.parametrize("text", ["My date of birth is", "third of August", "my last four are 7 5", "a large margherita and", "um",
+                                  "Yes.", "yes please", "No.", "haan ji", "हाँ जी", "मेरी"])
+def test_an_unfinished_turn_waits_for_the_longer_pause(text):
+    t = TurnAssembler()
+    assert [k for k, _ in t.feed(results(text, final=True, speech_final=True))] == ["interim"]
+    assert t.feed(NS(type="UtteranceEnd")) == [("final", text)]
+
+
+@pytest.mark.parametrize("text", ["What time do you close tonight?", "Can I get two?", "I want a large margherita.", "Yes, book it.",
+                                  "My name is Dev Malhotra.", "कल सुबह क्लीनिंग के लिए अपॉइंटमेंट मिल सकता है?"])
+def test_a_whole_sentence_is_answered_at_once(text):
+    assert TurnAssembler().feed(results(text, final=True, speech_final=True)) == [("final", text)]
+
+
+def test_yes_then_a_change_is_one_turn():
+    t = TurnAssembler()
+    t.feed(results("Yes.", final=True, speech_final=True))
+    assert t.feed(results("Actually, make that two pizzas.", final=True, speech_final=True)) == [
+        ("final", "Yes. Actually, make that two pizzas.")]
+
+
+def test_the_region_is_configurable(monkeypatch):
+    monkeypatch.setenv("DEEPGRAM_HOST", "api.us.deepgram.com")
+    env = providers.DeepgramSTT(api_key=DG_KEY)._c._client_wrapper.get_environment()
+    assert (env.base, env.production) == ("https://api.us.deepgram.com", "wss://api.us.deepgram.com")

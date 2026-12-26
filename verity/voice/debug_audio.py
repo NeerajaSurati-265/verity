@@ -8,6 +8,7 @@ import os
 import shutil
 import time
 
+from verity import production
 from verity.db import PROJECT_ROOT
 from verity.voice.audio import wav_bytes
 
@@ -16,7 +17,7 @@ KEEP = 5
 
 
 def enabled() -> bool:
-    return os.environ.get("VOICE_DEBUG_SAVE_AUDIO") == "1"
+    return os.environ.get("VOICE_DEBUG_SAVE_AUDIO") == "1" and not production.is_production()
 
 
 def on_startup() -> None:

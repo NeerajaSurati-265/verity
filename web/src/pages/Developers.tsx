@@ -9,6 +9,7 @@ const H = ({ id, children }: { id: string; children: string }) => (
 );
 
 const EVENTS = [
+  ["callback.requested", "Verity", "topic, preferred time; sent only after the caller's yes"],
   ["order.placed", "Gina", "order number, items, totals in paise, pickup or delivery"],
   ["appointment.booked / .rescheduled / .cancelled", "Meera", "appointment, slot, dentist, treatment"],
   ["reservation.booked", "Alistair", "booking reference, room type, dates, guests, total"],
@@ -46,7 +47,7 @@ export function Developers() {
       <Code>{`# shortened: see characters/meera.yaml for the full file
 id: meera
 display_name: Meera
-languages: [en]
+languages: [en, hi]
 engine: domain
 business: {name: Glow Dental Clinic, kind: dental, slug: glow, city: Bengaluru, country: IN,
            fictional_note: "Glow Dental Clinic is fictional. Every patient, dentist and appointment is fake."}
@@ -107,7 +108,7 @@ ok = hmac.compare_digest(want, v1) and abs(time.time() - t) <= 300`}</Code>
       <H id="arch">Architecture</H>
       <div className="grid gap-2 text-sm" aria-label="Architecture diagram">
         {["Browser or widget: microphone, voice activity detection, barge-in",
-          "WebSocket /ws/talk: speech to text (local Whisper or Gemini)",
+          "WebSocket /ws/talk: speech to text (Deepgram, local Whisper or Gemini)",
           "Engine: verification and scoping in code, refusal rules, tools, then the LLM (Gemini or local Ollama)",
           "Output guard on every sentence, then text to speech (local Piper or Gemini)",
           "Confirmed actions: transaction + outbox, then signed webhooks and the staff screens",

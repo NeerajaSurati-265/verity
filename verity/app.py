@@ -35,9 +35,14 @@ STATIC = Path(__file__).resolve().parent / "static"
 
 @asynccontextmanager
 async def _lifespan(_app):
+    from verity import production
     from verity.voice import debug_audio
     load_dotenv()
+    production.check_at_start()
     debug_audio.on_startup()
+    if os.environ.get("VOICE_WARM_UP", "1") != "0":
+        from verity.voice.providers import warm_up
+        threading.Thread(target=warm_up, daemon=True, name="warm-up").start()
     yield
 
 
@@ -341,6 +346,7 @@ async def ws_talk(ws: WebSocket, character_id: str):
             pass
     cap_task = asyncio.create_task(time_cap())
     try:
+        threading.Thread(target=getattr(provider, "warm", lambda: None), daemon=True).start()
         await run_in_threadpool(sv.greeting, emit)
         await asyncio.sleep(0)          # let the greeting chunks reach the queue first
         out.put_nowait({"type": "call", "call_id": agent.session.call_id, "character": ch.id,

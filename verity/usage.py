@@ -5,7 +5,7 @@ Google's free-tier quotas reset) and raises LLMQuotaError when the cap for
 that provider is reached. Three counters, each with its own cap from env:
   gemini      the language model      GEMINI_DAILY_CAP      [400]
   gemini_stt  Gemini speech to text   GEMINI_STT_DAILY_CAP  [60]
-  gemini_tts  Gemini text to speech   GEMINI_TTS_DAILY_CAP  [50]
+  gemini_tts  Gemini text to speech   GEMINI_TTS_DAILY_CAP  [10]
   deepgram    seconds of audio        DEEPGRAM_DAILY_SECONDS_CAP [3600]  (paid from a fixed credit, so no script lifts it)
 0 means no local cap (evals use that: the real quota stops them). Google counts
 requests per project and per model, and the LLM and STT default to the same
@@ -35,7 +35,7 @@ _TZ = ZoneInfo("America/Los_Angeles")
 _ROOT = Path(__file__).resolve().parent.parent
 
 
-DEFAULT_CAPS = {"gemini": 400, "gemini_stt": 60, "gemini_tts": 50, "deepgram": 3600}
+DEFAULT_CAPS = {"gemini": 400, "gemini_stt": 60, "gemini_tts": 10, "deepgram": 3600}
 CAP_ENV = {"deepgram": "DEEPGRAM_DAILY_SECONDS_CAP"}
 
 

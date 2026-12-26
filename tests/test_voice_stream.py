@@ -226,3 +226,13 @@ def test_a_missing_local_voice_is_not_advertised_with_its_accent(monkeypatch, tm
     assert runtime._local_accent(characters.get("max")) == "american"      # local_tts falls back to lessac
     (tmp_path / "en_GB-vctk-medium.onnx").touch()
     assert runtime._local_accent(characters.get("max")) == "australian"
+
+
+def test_a_long_first_sentence_starts_playing_early():
+    from verity.voice.sentences import first_clause
+    s = "We have the Classic Margherita, the Paneer Tikka, and the Brooklyn Veggie Supreme."
+    head, rest = first_clause(s)
+    assert head == "We have the Classic Margherita," and f"{head} {rest}" == s
+    assert first_clause("Short, really.") == ("Short, really.", "")
+    price = "The total for the order you just gave me is 1,200 rupees in all today"
+    assert first_clause(price) == (price, "")            # never inside a number

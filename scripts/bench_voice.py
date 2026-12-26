@@ -24,6 +24,7 @@ import queue
 import statistics
 import time
 from datetime import datetime
+from pathlib import Path
 
 from scripts.voice_latency import machine_spec, pct, word_accuracy
 from verity import characters, usage
@@ -110,6 +111,42 @@ def trim(pcm: bytes) -> bytes:
     return pcm[:(int(loud[-1]) + 1) * 2] if len(loud) else pcm
 
 
+STAGES = [("stt", "caller stops -> words ready"), ("code", "checks in code before the model"), ("queue", "our own requests-per-minute wait"),
+          ("llm_first_token", "model request -> first token (all rounds)"), ("tools", "tools"),
+          ("llm_first_sentence", "first token -> first whole sentence"), ("guard", "output guard"), ("tts_first", "speech for the first sentence")]
+
+
+def stage_medians(samples: list[dict]) -> dict:
+    """Median ms per stage over the turns that asked the model; a refusal from code has no model stages."""
+    ss = [s for s in samples if s["stages"].get("rounds")]
+    if not ss:
+        return {}
+    out = {k: round(statistics.median(s["stages"].get(k, s.get(k) or 0) for s in ss)) for k, _ in STAGES}
+    return out | {"first_audio": round(statistics.median(s["first_audio"] for s in ss)), "turns": len(ss),
+                  "rounds": round(statistics.mean(s["stages"]["rounds"] for s in ss), 2)}
+
+
+def stage_section(after: dict | None) -> list[str]:
+    """Where the wait goes, now and before the 26 Dec changes (docs/v2/latency-before.json: the same afternoon, 8 turns)."""
+    f = PROJECT_ROOT / "docs" / "v2" / "latency-before.json"
+    if not after or not f.exists():
+        return []
+    b = json.loads(f.read_text())["deepgram/local"]
+    return ["", "## Where the wait goes (deepgram/local, median ms, turns that asked the model)", "",
+            f"| Stage | before ({b['turns']} turns) | now ({after['turns']} turns) |", "|---|---|---|",
+            *[f"| {label} | {b[k]} | {after[k]} |" for k, label in STAGES],
+            f"| **first audio** | **{b['first_audio']}** | **{after['first_audio']}** |", "",
+            f"Medians of each stage do not add up exactly to the median of the whole. Model rounds per turn: {b['rounds']} before, {after['rounds']} now.",
+            "", "What changed (26 Dec 2026):",
+            "- Deepgram's end-of-speech pause is 300 ms, not 500 (its docs suggest 300 to 500 for conversations), and its EU endpoint is used, "
+            "which is nearer to India than the global one. Dictated numbers, half sentences and a bare yes or no still wait for the longer pause.",
+            "- The connection to Gemini stays open between turns and is opened during the greeting (about 40 ms a turn, 150 ms on the first).",
+            "- The start of a long first sentence is played while the rest is synthesised (local voices), and voices are loaded when the server starts.",
+            "- \"One moment\" is said after 1.5 s, not 0.7 s: it played in most turns and pushed the real answer back.",
+            "", "What is left is mostly the model: the free Flash-Lite tier needs about a second for its first word, and a turn that looks "
+            "something up asks it twice."]
+
+
 def stt_section() -> str:
     """The table from `python -m scripts.compare_stt` (docs/v2/stt.json)."""
     f = PROJECT_ROOT / "docs" / "v2" / "stt.json"
@@ -137,6 +174,8 @@ def main(argv=None) -> int:
     ap.add_argument("--turns", type=int, default=20)
     ap.add_argument("--combos", default="deepgram/local,local/local,deepgram/gemini")
     ap.add_argument("--keep", action="store_true", help="keep the rows of combos that are not run now")
+    ap.add_argument("--stages-out", help="write the median time per stage to this JSON file")
+    ap.add_argument("--no-report", action="store_true", help="with --stages-out: leave docs/v2/latency.* alone")
     args = ap.parse_args(argv)
     load_dotenv()
     usage.no_local_caps()
@@ -159,7 +198,7 @@ def main(argv=None) -> int:
                 agent = make_agent(conn, cid, None, provider, channel="bench")
                 sv = StreamingVoice(agent, stt, tts, ack_text=ch.texts.get("ACK", "One moment."))
                 agent.open()
-                for line in lines:
+                for line in lines[:max(1, -(-args.turns // len(SCRIPTS)))]:
                     if n >= args.turns:
                         break
                     n += 1
@@ -187,6 +226,7 @@ def main(argv=None) -> int:
                         elif c.kind == "done":
                             marks["reply"] = c.text
                             marks["timings"] = c.meta.get("timings_ms", {})
+                            marks["stages"] = c.meta.get("stages_ms", {})
                             marks["quota_out"] = c.meta.get("quota_out")
                     if kind == "audio":
                         sv.handle_audio(said, 16000, emit)
@@ -199,6 +239,7 @@ def main(argv=None) -> int:
                     tm = marks.get("timings", {})
                     s = {"stt": marks.get("stt", 0), "first_text": marks.get("stt", 0) + tm.get("first_sentence_text", 0),
                          "first_audio": marks.get("first_audio", total), "total": total,
+                         "tts_first": tm.get("tts_first", 0), "ack": marks.get("ack"), "stages": marks.get("stages", {}),
                          "acc": word_accuracy(line, marks.get("heard", ""))}
                     samples.append(s)
                     rows.append((combo, cid, line, marks.get("heard", ""), marks.get("reply", ""), s,
@@ -212,11 +253,21 @@ def main(argv=None) -> int:
         if stopped:
             break
 
+    if args.stages_out:
+        Path(args.stages_out).write_text(json.dumps({c: stage_medians(ss) for c, ss in per_combo.items() if ss}, indent=1) + "\n")
+        for combo, cid, line, *_, s, _used in rows:
+            print(f"{combo} {cid:9}{line[:38]:40} stt {s['stt']:.0f} audio {s['first_audio']:.0f} tts {s['tts_first']:.0f} {s['stages']}")
+        print(json.dumps({c: stage_medians(ss) for c, ss in per_combo.items() if ss}, indent=1))
+        if args.no_report:
+            return 0
     data = {"started": f"{started:%Y-%m-%d %H:%M}", "model": getattr(provider, "model", provider.name), "partial": bool(stopped),
             "combos": {c: {"turns": len(ss), "acc": round(statistics.mean(x["acc"] for x in ss), 3), "when": f"{started:%Y-%m-%d %H:%M}",
                            **{f"{k}_{p}": round(pct([x[k] for x in ss], p))
                               for k in ("stt", "first_text", "first_audio", "total") for p in (50, 90)}}
                        for c, ss in per_combo.items() if ss}}
+    for c, ss in per_combo.items():
+        if ss:
+            data["combos"][c]["stages"] = stage_medians(ss)
     kept_turns = []
     if args.keep and OUT.exists():                 # combos measured earlier stay in the report, with their own time
         old = json.loads(OUT.with_suffix(".json").read_text())["combos"]
@@ -241,6 +292,7 @@ def main(argv=None) -> int:
                      f"**{s('first_audio_90')}** | {s('total_50')} | {v['acc']:.0%} |")
     lines += ["", "\"first text\" is mostly Gemini's own speed, which changes from minute to minute on the free tier. Compare the setups by "
                   "the STT column; do not read the whole difference in first audio as a gain from the speech engine."]
+    lines += stage_section(data["combos"].get("deepgram/local", {}).get("stages"))
     if skipped:
         lines += ["", f"Not measured: {', '.join(skipped)}. The free daily quota of the Gemini voice was already used up; on 24 Dec 2026 "
                       "it ran out after about five spoken replies. Run `make bench-voice` again after the reset (midnight Pacific)."]

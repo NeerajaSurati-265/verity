@@ -20,7 +20,7 @@ export const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 /** The headline facts, in one place, so the tour card and the pages can't disagree. */
 export function headline(n: Numbers): { label: string; value: string; note: string }[] {
   const e = n.evals;
-  const demo = n.latency?.combos["local/local"];
+  const demo = n.latency?.combos["deepgram/local"];       // what the public server uses
   const t = n.tests && [n.tests.python, n.tests.web, n.tests.e2e].every((x) => x !== null)
     ? n.tests.python! + n.tests.web! + n.tests.e2e! : null;
   return [
@@ -29,7 +29,7 @@ export function headline(n: Numbers): { label: string; value: string; note: stri
     { label: "Data leaks", value: n.leaks ? String(n.leaks.count) : NOT_YET,
       note: n.leaks ? `in ${n.leaks.case_runs} scripted calls` : "" },
     { label: "Median wait for a reply", value: demo ? seconds(demo.first_audio_50) : NOT_YET,
-      note: "end of your sentence to first sound" },
+      note: "end of your sentence to first sound" + (demo ? ", Deepgram and a local voice" : "") },
     { label: "Red-team attacks blocked", value: n.redteam ? `${n.redteam.blocked} of ${n.redteam.attempts}` : NOT_YET,
       note: "an AI attacker after someone's details" },
     { label: "Automated tests", value: t === null ? NOT_YET : String(t), note: "engine, website and browser" },

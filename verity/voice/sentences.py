@@ -36,6 +36,19 @@ class SentenceSplitter:
         return [rest] if rest else []
 
 
+_CLAUSE = re.compile(r"(?<!\d)[,;:]\s+|\s+[-\u2013\u2014]\s+")
+
+
+def first_clause(sentence: str, min_chars: int = 18) -> tuple[str, str]:
+    """(first clause, rest) of a long sentence, so its beginning can be heard while the rest is synthesised; (sentence, "") when it
+    has no good place to pause. Only for text that passed the guard as a whole sentence."""
+    if len(sentence) >= 60:
+        for m in _CLAUSE.finditer(sentence):
+            if m.start() >= min_chars and len(sentence) - m.end() >= min_chars:
+                return sentence[:m.end()].rstrip(), sentence[m.end():]
+    return sentence, ""
+
+
 def split_all(text: str) -> list[str]:
     s = SentenceSplitter()
     return s.feed(text + " ") + s.flush()

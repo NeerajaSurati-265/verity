@@ -48,7 +48,7 @@ URL or a log.
 
 | Function | Component | Where it runs | Data it sees | Retention / use |
 |---|---|---|---|---|
-| Speech to text | Deepgram Nova-3, live WebSocket (`/v1/listen`) | Deepgram's cloud (default endpoint; region not chosen by us) | the caller's voice from the moment speech starts until it stops, **including spoken verification answers** (digits, dates of birth, names) | we send `mip_opt_out=true` on every request, so the audio is left out of Deepgram's model-improvement program. See [Deepgram's data policy](https://developers.deepgram.com/trust-security/your-data) |
+| Speech to text | Deepgram Nova-3, live WebSocket (`/v1/listen`) | Deepgram's cloud, EU endpoint by default (`api.eu.deepgram.com`, set `DEEPGRAM_HOST` to change it; from India it answered sooner than the US one) | the caller's voice from the moment speech starts until it stops, **including spoken verification answers** (digits, dates of birth, names) | we send `mip_opt_out=true` on every request, so the audio is left out of Deepgram's model-improvement program. See [Deepgram's data policy](https://developers.deepgram.com/trust-security/your-data) |
 
 - Not sent: caller number, names from our records, tool results, the reply. We store no audio ourselves (the opt-in
   `VOICE_DEBUG_SAVE_AUDIO` switch keeps five recordings on a developer's machine and is off by default).

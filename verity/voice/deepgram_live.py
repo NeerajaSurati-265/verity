@@ -9,6 +9,7 @@ The socket runs in its own thread. Nothing here logs audio, words or the key.
 
 from __future__ import annotations
 
+import re
 import threading
 import time
 from typing import Callable
@@ -38,6 +39,26 @@ def failure_reason(e: BaseException) -> str:
     return "timeout" if isinstance(e, TimeoutError) or "timeout" in type(e).__name__.lower() else "error"
 
 
+# Deepgram's short pause (END_OF_SPEECH_MS) must not cut these off. They wait for the longer pause (the browser's 0.7 s,
+# or UtteranceEnd):
+#  * digits, dates and spelled numbers, which people say in groups;
+#  * a sentence that stops on a word that cannot end one ("my date of birth is", "and", "um");
+#  * a bare yes or no: "yes... actually, make that two" must not save anything on the "yes".
+_NUMBER = (r"(?:\d[\d,.:/-]*(?:st|nd|rd|th)?|zero|oh|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thir\w+|fourteen|fif\w+|"
+           r"six\w+|seven\w+|eigh\w+|nine\w+|twent\w+|fort\w+|hundred|thousand|lakh|double|triple|first|second|third|fourth|"
+           r"january|february|march|april|may|june|july|august|september|october|november|december)")
+_OPEN_END = (r"(?:and|or|but|so|because|to|for|from|with|of|in|on|at|by|the|a|an|my|your|his|her|is|are|was|it's|that's|i'm|um+|uh+|er+|like|"
+             r"और|या|लेकिन|मेरा|मेरी|मेरे|का|की|के|aur|mera|meri|mere|ka|ki|ke)")
+_BARE_ANSWER = (r"(?:yes|yeah|yep|yup|ya|no|nope|ok|okay|sure|correct|right|confirm|haan|han|ha|ji|nahi|nahin|theek|thik|hai|please|"
+                r"हाँ|हां|जी|नहीं|ठीक|है)")
+_UNFINISHED = re.compile(rf"(?:^|\s)(?:{_NUMBER}|{_OPEN_END})[\s,.…-]*$|^\W*{_BARE_ANSWER}(?:[\s,.!]+{_BARE_ANSWER}){{0,3}}[\s,.!।]*$", re.I)
+
+
+def unfinished(text: str) -> bool:
+    """The caller has probably only paused. A question mark means the sentence is whole."""
+    return not text.rstrip().endswith("?") and bool(_UNFINISHED.search(text))
+
+
 class TurnAssembler:
     """Pure logic: Deepgram messages in, ("interim", text) / ("final", text) / ("flushed", "") out.
     "flushed" answers our Finalize when there were no more words."""
@@ -57,7 +78,7 @@ class TurnAssembler:
             return [("interim", " ".join(self.parts + [text]))] if text else []
         if text:
             self.parts.append(text)
-        if m.speech_final or m.from_finalize:
+        if m.from_finalize or (m.speech_final and not unfinished(" ".join(self.parts))):
             return self._flush() + ([("flushed", "")] if m.from_finalize else [])
         return [("interim", " ".join(self.parts))] if text else []
 

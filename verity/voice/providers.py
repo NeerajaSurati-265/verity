@@ -24,7 +24,7 @@ import time
 import wave
 from typing import Callable
 
-from verity import hindi, usage
+from verity import hindi, production, usage
 from verity.voice.audio import pcm16_to_float, resample
 
 log = logging.getLogger("verity.voice")
@@ -40,7 +40,7 @@ STT_PROMPT = ("Transcribe this phone caller's speech exactly, in English, as pla
 
 def _client(api_key: str | None):
     from google import genai
-    key = api_key or os.environ.get("GEMINI_API_KEY", "")
+    key = api_key or production.gemini_key()
     if not key:
         raise RuntimeError("GEMINI_API_KEY is not set")
     return genai.Client(api_key=key, http_options={"api_version": "v1beta", "timeout": 30_000})
@@ -127,7 +127,9 @@ class GeminiSTT:
 
 DEEPGRAM_MODEL = "nova-3"
 DEEPGRAM_LANGUAGE = "en-IN"
-END_OF_SPEECH_MS = 500           # silence that ends a turn; the docs' 10 ms default cuts dictated digits apart
+DEEPGRAM_HOST = "api.eu.deepgram.com"   # nearest documented region to India: 0.18 s to connect, 0.27 s to the global (US) one
+END_OF_SPEECH_MS = 300           # silence that ends a turn (the docs suggest 300 to 500 for conversations). Dictated numbers and
+                                 # half sentences wait longer: deepgram_live.unfinished
 
 
 class DeepgramSTT:
@@ -153,7 +155,10 @@ class DeepgramSTT:
             if not key:
                 raise RuntimeError("DEEPGRAM_API_KEY is not set")
             from deepgram import DeepgramClient
-            client = DeepgramClient(api_key=key, timeout=15, max_retries=0)
+            from deepgram.environment import DeepgramClientEnvironment
+            h = os.environ.get("DEEPGRAM_HOST") or DEEPGRAM_HOST
+            client = DeepgramClient(api_key=key, timeout=15, max_retries=0, environment=DeepgramClientEnvironment(
+                base=f"https://{h}", production=f"wss://{h}", agent=f"wss://{h}", agent_rest=f"https://{h}"))
         self._c = client
 
     def live_params(self) -> dict:
@@ -285,18 +290,32 @@ def make_tts(character, provider: str | None = None, api_key: str | None = None)
     return local()
 
 
+def warm_up() -> None:
+    """At server start: load what the first caller would otherwise wait for. Whisper only when it is the engine in use; with
+    Deepgram it is loaded if a call falls back to it."""
+    from verity import characters
+    try:
+        for ch in characters.characters().values():
+            if ch.playground:
+                make_tts(ch, "local").synthesize(ch.texts.get("ACK") or "One moment.")
+        if stt_provider() == "local":
+            local_stt()
+    except Exception as e:                       # e.g. no speech models in an API-only checkout
+        log.warning("speech models not warmed: %s", type(e).__name__)
+
+
 def stt_provider() -> str:
     """The configured speech-to-text, or local when its key is missing."""
-    name = (os.environ.get("VOICE_STT") or "local").strip().lower()
-    key = {"deepgram": "DEEPGRAM_API_KEY", "gemini": "GEMINI_API_KEY"}.get(name)
-    return name if key and os.environ.get(key) else "local"
+    name = (os.environ.get("VOICE_STT") or production.default_stt()).strip().lower()
+    key = {"deepgram": os.environ.get("DEEPGRAM_API_KEY"), "gemini": production.gemini_key()}.get(name)
+    return name if key else "local"
 
 
 def make_stt(provider: str | None = None, api_key: str | None = None, deepgram_key: str | None = None,
              languages: tuple[str, ...] | list[str] = ("en",)):
     """The call's speech-to-text: `provider` or VOICE_STT (local | deepgram | gemini). A visitor's own Deepgram key
     selects Deepgram for that call. No key, or any error later: local Whisper."""
-    name = "deepgram" if deepgram_key else provider or os.environ.get("VOICE_STT") or "local"
+    name = "deepgram" if deepgram_key else provider or os.environ.get("VOICE_STT") or production.default_stt()
     if name == "deepgram":
         try:
             return FallbackSTT(DeepgramSTT(api_key=deepgram_key, language="multi" if "hi" in languages else None), local_stt)

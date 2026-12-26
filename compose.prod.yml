@@ -27,6 +27,18 @@ services:
       FORWARDED_ALLOW_IPS: "*"
       SAMPLE_RECEIVER_BASE: http://127.0.0.1:8000
       USAGE_FILE: /app/state/usage.json      # on the volume: a rebuild must not reset the daily counters
+      APP_ENV: production                    # demo key, Deepgram first, no audio saving, checked secrets (verity/production.py)
+      # Safe limits, shown here so they are easy to find. Change them in .env.
+      DEMO_ENABLED: ${DEMO_ENABLED:-1}
+      DEMO_MAX_CALL_SECONDS: ${DEMO_MAX_CALL_SECONDS:-300}
+      DEMO_CALLS_PER_HOUR: ${DEMO_CALLS_PER_HOUR:-12}
+      DEMO_TURNS_PER_MINUTE: ${DEMO_TURNS_PER_MINUTE:-20}
+      GEMINI_DAILY_CAP: ${GEMINI_DAILY_CAP:-400}
+      GEMINI_STT_DAILY_CAP: ${GEMINI_STT_DAILY_CAP:-60}
+      GEMINI_TTS_DAILY_CAP: ${GEMINI_TTS_DAILY_CAP:-10}
+      DEEPGRAM_DAILY_SECONDS_CAP: ${DEEPGRAM_DAILY_SECONDS_CAP:-3600}
+      VOICE_STT: ${VOICE_STT:-deepgram}      # local Whisper takes over without a key, at the cap or on any error
+      VOICE_DEBUG_SAVE_AUDIO: "0"
     volumes:
       - state:/app/state
     depends_on:
@@ -45,7 +57,7 @@ services:
     depends_on:
       app: {condition: service_healthy}
 
-  purge:                                     # deletes transcripts older than 7 days, once a day
+  purge:                                     # deletes transcripts older than 7 days, at start and then once a day
     build: .
     restart: unless-stopped
     env_file: .env

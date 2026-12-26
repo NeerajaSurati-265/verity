@@ -133,6 +133,7 @@ class DomainTurn:
     quota_out: bool = False            # the day's model quota is used up (the demo shows its break screen)
     streamed: bool = False             # sentences were already handed to on_sentence
     first_sentence_ms: float | None = None
+    stages: dict[str, float] = field(default_factory=dict)   # where the wait before the first sentence went, in ms
 
 
 class DomainAgent:
@@ -510,10 +511,13 @@ class DomainAgent:
                     reply = resp.content
                     break
                 self.messages.append(resp.as_message())
+                t_tools = time.perf_counter()
                 for call in resp.tool_calls:
                     out = self._dispatch(call.name, call.arguments, r)
                     needs_verify = needs_verify or out.get("error") == "verification_required"
                     self.messages.append({"role": "tool", "tool_name": call.name, "content": json.dumps(out)})
+                if r.first_sentence_ms is None:
+                    self._stage(r, "tools", (time.perf_counter() - t_tools) * 1000)
                 if d.pending is not None or needs_verify:
                     break
         except LLMTransientError as e:
@@ -582,20 +586,40 @@ class DomainAgent:
         from verity.voice.sentences import SentenceSplitter
         split = SentenceSplitter()
         resp = None
+        t0 = t_first = time.perf_counter()
+        if r.first_sentence_ms is None and "rounds" not in r.stages:
+            r.stages["code"] = (t0 - self._t0) * 1000
         for ev in self.provider.stream(self._context(), self.tools):
+            if r.first_sentence_ms is None and "_first" not in r.stages and ev.kind in ("text", "done"):
+                r.stages["_first"] = 1
+                t_first = time.perf_counter()
+                queued = getattr(self.provider, "queued_ms", 0.0)
+                self._stage(r, "queue", queued)
+                self._stage(r, "llm_first_token", (t_first - t0) * 1000 - queued)
+                self._stage(r, "rounds", 1)
             if ev.kind == "text" and not (r.guard_blocked or r.refusal):
                 for sent in split.feed(ev.text):
+                    if r.first_sentence_ms is None:
+                        self._stage(r, "llm_first_sentence", (time.perf_counter() - t_first) * 1000)
                     self._speak(r, spoken, sent)
             elif ev.kind == "done":
                 resp = ev.response
+        r.stages.pop("_first", None)
+        if r.first_sentence_ms is None:          # nothing to say yet: the whole answer was still coming in
+            self._stage(r, "llm_first_sentence", (time.perf_counter() - t_first) * 1000)
         if not resp.tool_calls and not resp.safety_blocked:
             for sent in split.flush():
                 self._speak(r, spoken, sent)
         return resp
 
+    @staticmethod
+    def _stage(r: DomainTurn, name: str, ms: float) -> None:
+        r.stages[name] = r.stages.get(name, 0.0) + ms
+
     def _speak(self, r: DomainTurn, spoken: list[str], sentence: str) -> None:
         if r.guard_blocked or r.refusal:
             return
+        t0 = time.perf_counter()
         const = self._said_refusal(sentence)
         if const:                                 # speak the constant once; the rest of the model's reply is dropped
             r.refusal, sentence = True, const
@@ -607,6 +631,7 @@ class DomainAgent:
         spoken.append(sentence)
         r.streamed = True
         if r.first_sentence_ms is None:
+            self._stage(r, "guard", (time.perf_counter() - t0) * 1000)
             r.first_sentence_ms = (time.perf_counter() - self._t0) * 1000
         self._on_sentence(sentence)
 

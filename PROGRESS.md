@@ -3,6 +3,18 @@
 Autonomous build log. A new session should read this file, CLAUDE.md and
 `git log --oneline -30`, then continue from the first task that isn't done.
 
+## 2026-12-26 (afternoon): launch polish, then Kiran (never push, no co-author lines, at most ~270 Gemini requests)
+
+### Part 1: launch polish
+- [x] 1 Latency. Per-stage timing in the engine and the benchmark ("Where the wait goes" in docs/v2/latency.md). `deepgram/local`, 20 turns:
+  **1.68 s** median, 2.29 s for 9 in 10. Same 8 turns, same afternoon: 2.14 s before, 1.85 s after the first fixes. The 3.0 s run was at 2 a.m.,
+  when Gemini itself was slower, so not all of the drop is ours. Target 1.5 s **missed by 0.2 s**; what is left is the model's first word (0.84 s).
+  `deepgram/gemini` 4.4 s on 3 turns: the Gemini voice is not streamed. Possible next step: stream it.
+- [x] 2 Voice samples for Verity and Meera: `/data/verity/voice-samples/index.html`. Nobody has judged them by ear yet.
+- [x] 3 Production mode (`verity/production.py`, `APP_ENV=production` in compose.prod.yml): demo key, safe caps, no audio switch, start check;
+  DEPLOY.md with a free DuckDNS name. Not deployed, so no real certificate has been issued yet.
+- [x] 4 README top, docs/pitch.md, page audit in Playwright (`web/e2e/audit.spec.ts`, desktop and 390x844). Fixed: /developers scrolled sideways on a phone.
+
 ## 2026-12-26: two tasks, one after the other (never push, no co-author lines)
 
 ### Task 1: Deepgram speech-to-text for real voices

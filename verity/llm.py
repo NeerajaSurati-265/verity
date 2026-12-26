@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterator, Protocol
 
+from verity import production
 from verity.db import load_dotenv
 
 DEFAULT_MODEL = "qwen3:8b"
@@ -233,9 +234,10 @@ class _RateLimiter:
 
     @classmethod
     def wait(cls, rpm: float, sleep: Callable[[float], None] = time.sleep,
-             clock: Callable[[], float] = time.monotonic) -> None:
+             clock: Callable[[], float] = time.monotonic) -> float:
+        """Wait for a free slot; returns the seconds waited."""
         if rpm <= 0:
-            return
+            return 0.0
         limit = max(int(rpm), 1)
         with cls._lock:
             now = clock()
@@ -244,6 +246,7 @@ class _RateLimiter:
             cls._sent.append(at)              # book the slot, then wait for it outside the lock
         if at > now:
             sleep(at - now)
+        return max(at - now, 0.0)
 
     @classmethod
     def seconds_until_free(cls, rpm: float, slots: int, clock: Callable[[], float] = time.monotonic) -> float:
@@ -386,6 +389,20 @@ def _retry_delay(details, attempt: int) -> float:
     return min(2.0 * 2 ** (attempt - 1), 30.0)
 
 
+_HTTP = None
+
+
+def _http():
+    """One connection pool for the whole process, kept open between caller turns. httpx's default drops an idle connection
+    after 5 s, so almost every turn paid for a new TLS handshake. The key goes in each request's headers, not in the pool."""
+    global _HTTP
+    if _HTTP is None:
+        import httpx
+        _HTTP = httpx.Client(limits=httpx.Limits(max_connections=100, max_keepalive_connections=20, keepalive_expiry=240),
+                             follow_redirects=True)
+    return _HTTP
+
+
 class GeminiProvider:
     """Google Gemini API through the official google-genai SDK
     (`client.models.generate_content[_stream]`) with manual function calling.
@@ -404,7 +421,7 @@ class GeminiProvider:
                  sleep: Callable[[float], None] = time.sleep, client=None):
         load_dotenv()
         self.model = model or os.environ.get("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL
-        self._key = api_key if api_key is not None else os.environ.get("GEMINI_API_KEY", "")
+        self._key = api_key if api_key is not None else production.gemini_key()
         self.shared = api_key is None          # BYOK requests do not use the shared daily cap
         self.timeout = timeout
         self.max_rpm = float(max_rpm if max_rpm is not None else os.environ.get("GEMINI_MAX_RPM", "8"))
@@ -413,6 +430,7 @@ class GeminiProvider:
         self._client = client
         self.name = f"gemini:{self.model or '(GEMINI_MODEL not set)'}"
         self.local = False
+        self.queued_ms = 0.0
         self.max_output_tokens = int(os.environ.get("GEMINI_MAX_OUTPUT_TOKENS", "400"))
         self.thinking: dict | None = None
         level = os.environ.get("GEMINI_THINKING_LEVEL", "minimal").strip()
@@ -429,7 +447,7 @@ class GeminiProvider:
                 raise LLMError("GEMINI_API_KEY is not set")
             from google import genai          # imported lazily: tests never need it
             self._client = genai.Client(api_key=self._key, http_options={
-                "api_version": "v1beta", "timeout": int(self.timeout * 1000)})
+                "api_version": "v1beta", "timeout": int(self.timeout * 1000), "httpx_client": _http()})
         return self._client
 
     def build_request(self, messages: list[dict], tools: list[dict] | None) -> dict:
@@ -454,10 +472,11 @@ class GeminiProvider:
         from verity import usage
         usage.count("gemini", shared=self.shared)
         attempt = 0
+        self.queued_ms = 0.0                   # time spent in our own per-minute limiter (latency report)
         while True:
             attempt += 1
             if self.shared:                    # a visitor's own key has its own project and limits
-                _RateLimiter.wait(self.max_rpm, self._sleep)
+                self.queued_ms += (_RateLimiter.wait(self.max_rpm, self._sleep) or 0.0) * 1000
             try:
                 return fn()
             except LLMError:
@@ -482,6 +501,14 @@ class GeminiProvider:
                 if transient:
                     raise LLMTransientError(f"Gemini unavailable ({code or type(e).__name__})") from None
                 raise LLMError(f"Gemini error {code or ''} {type(e).__name__}".strip()) from None
+
+    def warm(self) -> None:
+        """Open the connection before the caller's first question. Not an API request: no key, no quota."""
+        if self._client is None and self._key:
+            try:
+                _http().get("https://generativelanguage.googleapis.com/", timeout=5)
+            except Exception:  # noqa: BLE001 - the real request will report any trouble
+                pass
 
     # ---------------------------------------------------------- API
     def chat(self, messages: list[dict], tools: list[dict] | None = None) -> LLMResponse:
