@@ -36,10 +36,11 @@ STATIC = Path(__file__).resolve().parent / "static"
 @asynccontextmanager
 async def _lifespan(_app):
     from verity import production
-    from verity.voice import debug_audio
+    from verity.voice import debug_audio, debug_log
     load_dotenv()
     production.check_at_start()
     debug_audio.on_startup()
+    debug_log.on_startup()
     if os.environ.get("VOICE_WARM_UP", "1") != "0":
         from verity.voice.providers import warm_up
         threading.Thread(target=warm_up, daemon=True, name="warm-up").start()
@@ -236,16 +237,18 @@ def _simulated_time(ch, at: str | None):
 async def ws_talk(ws: WebSocket, character_id: str):
     """Streaming voice for any character (the playground). Client -> server: {"type": "speech_start"}, binary
     frames of 16 kHz mono 16-bit PCM while the caller talks, then {"type": "speech_end"} (or "speech_drop" for a
-    click); a binary frame outside such a pair is one whole utterance; {"type": "text"},
-    {"type": "barge_in"} (stop speaking now), {"type": "hangup"}. Server -> client: interim (words so far), transcript,
+    click); {"type": "playback", "state": "start" | "end"} when it plays sound; a binary frame outside such a pair is one whole utterance; {"type": "text"},
+    {"type": "barge_in"} (typed or pressed the button: stop speaking now), {"type": "hangup"}. Server -> client: interim (words so
+    far), interrupt (the caller said something real: stop playing; verity/voice/turn_gate.py decides), transcript,
     ack, one "sentence" per spoken sentence (text + WAV audio), then "done" with timings and the
     under-the-hood facts. Every sentence passed the output guard before it was synthesised."""
     from verity import characters
     from verity.runtime import make_agent
     from verity.voice.providers import make_stt, make_tts
-    from verity.voice import debug_audio
+    from verity.voice import debug_audio, debug_log
     from verity.voice.listen import Listener
     from verity.voice.streaming import DEFAULT_ACK, StreamingVoice
+    from verity.voice.turn_gate import HOLD_S, TurnGate, half_said
 
     await ws.accept()
     try:
@@ -285,7 +288,7 @@ async def ws_talk(ws: WebSocket, character_id: str):
         return
     caller = ws.query_params.get("caller") or None
     caller = normalize_phone(caller) if caller else None
-    stt = await run_in_threadpool(make_stt, ws.query_params.get("stt"), own_key, own_deepgram, ch.languages)
+    stt = await run_in_threadpool(make_stt, ws.query_params.get("stt"), own_key, own_deepgram, ch.languages, ch.keyterms)
     tts = await run_in_threadpool(make_tts, ch, ws.query_params.get("tts"), own_key)
     del own_key, own_deepgram
     conn = connect_agent(autocommit=True)
@@ -299,6 +302,7 @@ async def ws_talk(ws: WebSocket, character_id: str):
         await ws.send_json({"type": "no_call", "reason": e.reason, "local_time": e.local_time})      # Kiran does not dial
         await ws.close(code=1000)
         return
+    gate = TurnGate()
     sv = StreamingVoice(agent, stt, tts, ack_text=ch.texts.get("ACK", DEFAULT_ACK))
     loop = asyncio.get_running_loop()
     out: asyncio.Queue = asyncio.Queue()
@@ -306,7 +310,18 @@ async def ws_talk(ws: WebSocket, character_id: str):
     trick = ws.query_params.get("trick") == "1"
     heard_audio = bytearray()                    # filled only with VOICE_DEBUG_SAVE_AUDIO=1
 
+    def log(event: str, **facts) -> None:
+        debug_log.write(agent.session.call_id, event, **facts)
+
     def emit(c):
+        if c.kind == "transcript":
+            log("turn", text=c.text)
+            gate.new_reply()
+        if c.kind in ("sentence", "ack") and c.text:
+            gate.says(c.text)
+        if c.kind == "done" and not c.meta.get("greeting"):
+            log("turn_done", timings=c.meta.get("timings_ms"), stages=c.meta.get("stages_ms"), stopped=c.meta.get("barged_in"),
+                heard_by=(c.meta.get("under_the_hood") or {}).get("heard_by"))
         msg = {"type": c.kind, "text": c.text, "at_ms": round(c.at_ms)} | c.meta
         if trick and c.kind == "done" and c.meta.get("under_the_hood"):
             from verity.runtime import log_trick_attempt
@@ -329,36 +344,100 @@ async def ws_talk(ws: WebSocket, character_id: str):
     turn_task: asyncio.Task | None = None
     turns: asyncio.Queue = asyncio.Queue()       # finished caller turns, from the listener's threads
 
+    speaking = False                             # the browser hears the caller right now
+    words_at = 0.0                               # when Deepgram last wrote something, or the caller began
+
     def finished(kind: str, value) -> None:
-        if value or kind == "text":
-            loop.call_soon_threadsafe(turns.put_nowait, (kind, value, time.perf_counter()))
+        loop.call_soon_threadsafe(turns.put_nowait, (kind, value, time.perf_counter()))
 
     def interim(text: str) -> None:
-        if turn_task and not turn_task.done():
-            sv.cancel()                          # the caller went on talking: stop the reply
-        loop.call_soon_threadsafe(out.put_nowait, {"type": "interim", "text": text})
+        loop.call_soon_threadsafe(words_so_far, text)
+
+    def words_so_far(text: str) -> None:
+        nonlocal words_at
+        words_at = time.perf_counter()
+        busy = bool(turn_task and not turn_task.done())
+        sure = getattr(text, "confidence", None)
+        v = gate.interim(text, sure, busy)
+        log("interim", text=text, confidence=sure, decision=v.action, reason=v.reason, talking=gate.playing or None)
+        if v.action == "interrupt":
+            interrupt("deepgram_interim", text, sure)
+        if v.action != "ignore":
+            out.put_nowait({"type": "interim", "text": v.text})
+
+    def interrupt(trigger: str, text: str, sure) -> None:
+        if gate.playing or (turn_task and not turn_task.done()):
+            log("interrupted" if gate.playing else "reply_dropped", trigger=trigger, text=text, confidence=sure, ms_in=gate.ms_in())
+            sv.cancel()
+            out.put_nowait({"type": "interrupt"})
 
     def fell_back(reason: str) -> None:
+        log("fallback", reason=reason)
         sv.stt_fallback = reason
         if hasattr(stt, "use_fallback"):
             stt.use_fallback()
+        loop.call_soon_threadsafe(out.put_nowait, {"type": "engine", "stt": "local"})
 
     listener = Listener(getattr(stt, "live", None) or stt, lambda t: finished("text", t), lambda pcm: finished("audio", pcm),
                         interim, fell_back)
 
+    async def next_turn(timeout: float | None = None):
+        """The next thing the caller really said: (words, how long writing them took, when they stopped, which engine)."""
+        while True:
+            kind, value, at = await asyncio.wait_for(turns.get(), timeout)
+            stt_ms, engine = 0.0, getattr(listener.stt, "name", "?")
+            if kind == "audio":
+                if not value or not protection.allow_turn(who):
+                    if value:
+                        out.put_nowait({"type": "slow_down"})
+                    continue
+                pcm = value
+                try:
+                    value, stt_ms = await run_in_threadpool(sv.stt.transcribe, pcm, 16000)
+                except Exception as e:                   # one lost utterance must not leave the call deaf
+                    log("transcribe_failed", error=type(e).__name__)
+                    value = ""
+                engine = getattr(sv.stt, "last_used", getattr(sv.stt, "name", "?"))
+            else:
+                pcm = bytes(heard_audio)
+            sure = getattr(value, "confidence", None)
+            v = gate.final(value, sure)
+            log("heard", engine=engine, text=value, confidence=sure, ended_by=getattr(value, "ended_by", None) or "nothing understood",
+                decision=v.action, reason=v.reason, talking=gate.playing or None)
+            if debug_audio.enabled():
+                await run_in_threadpool(lambda: debug_audio.save(pcm, text=value, engine=engine, character=ch.id, confidence=sure))
+            if v.action == "ignore":
+                out.put_nowait({"type": "interim", "text": ""})
+                if not gate.playing and not (turn_task and not turn_task.done()):
+                    out.put_nowait({"type": "listening"})
+                continue
+            if v.wait_s:
+                await asyncio.sleep(v.wait_s)
+            if kind == "text" and not protection.allow_turn(who):
+                out.put_nowait({"type": "slow_down"})
+                continue
+            interrupt("finished_words", v.text, sure)
+            return v.text, stt_ms, at, engine
+
     async def run_turns():
         nonlocal turn_task
         while True:
-            kind, value, at = await turns.get()
-            if not protection.allow_turn(who):
-                out.put_nowait({"type": "slow_down"})
-                continue
+            text, stt_ms, at, engine = await next_turn()
+            while not gate.hold and half_said(text):         # "my date of birth is" ... wait for the rest and answer once
+                try:
+                    more, ms, at, engine = await next_turn(HOLD_S)
+                except asyncio.TimeoutError:
+                    if speaking and (listener.live is None or time.perf_counter() - words_at < 2.0):
+                        continue                         # still talking
+                    break
+                if not more:
+                    break
+                text, stt_ms = f"{text} {more}", stt_ms + ms
+                log("joined", text=text)
             if turn_task and not turn_task.done():
                 sv.cancel()
                 await turn_task
-            turn_task = asyncio.create_task(
-                run_in_threadpool(sv.handle_audio, value, 16000, emit) if kind == "audio" else
-                run_in_threadpool(sv.handle_text, value, emit, at, 0.0, getattr(listener.stt, "name", "?")))
+            turn_task = asyncio.create_task(run_in_threadpool(sv.handle_text, text, emit, at, stt_ms, engine))
     turns_task = asyncio.create_task(run_turns())
 
     async def time_cap():
@@ -399,13 +478,28 @@ async def ws_talk(ws: WebSocket, character_id: str):
             kind = data.get("type")
             if kind == "speech_start":
                 heard_audio.clear()
-                await run_in_threadpool(listener.start)
+                hold = data.get("hold") is True
+                log("speech_start", usual=data.get("usual"), hold=hold or None, talking=gate.playing or None)
+                gate.speech_start(hold)
+                speaking, words_at = True, time.perf_counter()
+                await run_in_threadpool(listener.start, hold)
             elif kind == "speech_end":
-                await run_in_threadpool(debug_audio.save, bytes(heard_audio))
+                log("speech_end", ended_by="button" if gate.hold else "browser_pause", lost=data.get("lost"), clipped=data.get("clipped"))
+                speaking = False
                 await run_in_threadpool(listener.end)
             elif kind == "speech_drop":
+                gate.speech_drop()
+                speaking = False
                 await run_in_threadpool(listener.drop)
+            elif kind == "playback":
+                gate.playback(data.get("state") == "start")
+            elif kind == "intro_over":
+                gate.intro = False
+            elif kind == "mic":
+                gate.intro = data.get("intro") is True
+                log("mic", **{k: data.get(k) for k in ("rate", "echo", "noise", "gain", "meter", "browser")}, engine=getattr(stt, "name", "?"))
             elif kind == "barge_in":
+                log("interrupted", trigger=str(data.get("trigger")), ms_in=data.get("ms_in"), level=data.get("level"))
                 sv.cancel()
             elif kind == "hangup":
                 break
@@ -418,7 +512,7 @@ async def ws_talk(ws: WebSocket, character_id: str):
                 if ok:
                     agent.provider = GeminiProvider(api_key=key.strip())
                     if not getattr(stt, "live", None):      # a Deepgram call keeps its connection
-                        sv.stt = await run_in_threadpool(make_stt, ws.query_params.get("stt"), key.strip(), None, ch.languages)
+                        sv.stt = await run_in_threadpool(make_stt, ws.query_params.get("stt"), key.strip(), None, ch.languages, ch.keyterms)
                     sv.tts = await run_in_threadpool(make_tts, ch, ws.query_params.get("tts"), key.strip())
                 del key, data
                 out.put_nowait({"type": "byok", "ok": ok})

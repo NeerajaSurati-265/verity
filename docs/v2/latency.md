@@ -1,4 +1,4 @@
-# Voice latency, v2 streaming path (2026-12-26 15:24)
+# Voice latency, v2 streaming path (2026-12-27 17:21)
 
 - Machine: 13th Gen Intel(R) Core(TM) i5-13420H, 12 logical cores, 15 GB RAM, CPU only (no GPU)
 - LLM: gemini:gemini-3.5-flash-lite:gemini-3.5-flash-lite (free tier). Caller audio: synthetic Piper speech (16 kHz), so STT is easier than on a phone line.
@@ -7,29 +7,56 @@
 | STT/TTS | measured | turns | STT p50 | first text p50 | **first audio p50** | **first audio p90** | total p50 | words right |
 |---|---|---|---|---|---|---|---|---|
 | local/local | 2026-12-26 02:18 | 20 | 1.92 s | 6.09 s | **6.25 s** | **9.10 s** | 6.33 s | 93% |
-| deepgram/local | 2026-12-26 15:19 | 20 | 0.60 s | 1.51 s | **1.68 s** | **2.29 s** | 1.84 s | 97% |
 | deepgram/gemini | 2026-12-26 15:24 | 3 | 0.62 s | 1.55 s | **4.41 s** | **5.03 s** | 6.56 s | 100% |
+| deepgram/local | 2026-12-27 17:21 | 12 | 0.81 s | 2.12 s | **2.23 s** | **2.62 s** | 2.27 s | 97% |
 
 "first text" is mostly Gemini's own speed, which changes from minute to minute on the free tier. Compare the setups by the STT column; do not read the whole difference in first audio as a gain from the speech engine.
 
-## Where the wait goes (deepgram/local, median ms, turns that asked the model)
+## 27 Dec 2026: Deepgram's pause back from 300 ms to 500 ms (deepgram/local, median ms, same session)
 
-| Stage | before (8 turns) | now (18 turns) |
+| Stage | 300 ms (8 turns) | 500 ms and keyterms (12 turns) |
 |---|---|---|
-| caller stops -> words ready | 955 | 602 |
+| caller stops -> words ready | 622 | 807 |
 | checks in code before the model | 1 | 1 |
 | our own requests-per-minute wait | 0 | 0 |
-| model request -> first token (all rounds) | 898 | 835 |
+| model request -> first token (all rounds) | 1195 | 1164 |
 | tools | 0 | 0 |
-| first token -> first whole sentence | 118 | 106 |
-| output guard | 1 | 1 |
-| speech for the first sentence | 168 | 120 |
-| **first audio** | **2137** | **1713** |
+| first token -> first whole sentence | 92 | 80 |
+| output guard | 2 | 1 |
+| speech for the first sentence | 109 | 114 |
+| **first audio** | **2017** | **2152** |
 
-Medians of each stage do not add up exactly to the median of the whole. Model rounds per turn: 1.38 before, 1.39 now.
+A 300 ms pause can cut a caller off in the middle of a thought. The extra wait is accepted: a whole sentence matters more than 0.2 s. A turn that is clearly half said ("my date of birth is") waits up to one more second for the rest; these test lines are whole, so that is not in the table.
+
+## 27 Dec 2026, evening: before and after the more human characters (deepgram/local, median ms)
+
+| Order | Version | turns | words ready | Gemini's first word | sentence, guard, voice | **first audio** |
+|---|---|---|---|---|---|---|
+| 1 | before | 8 | 804 | 1116 | 199 | **2089** |
+| 2 | after | 8 | 807 | 2079 | 242 | **3148** |
+| 3 | after | 4 | 792 | 4707 | 168 | **5695** |
+| 4 | before | 4 | 797 | 1261 | 227 | **2305** |
+
+Both runs of the new version were slower, nearly all of it in Gemini's first word, and it got worse from turn to turn within a run. So the exact old and new requests were also sent straight after each other, 4 pairs: median 855 ms before and 1040 ms after, mean 993 and 1011. The longer prompt (about 25% more text) does not explain one to three seconds, but it may cost up to about 0.2 s: four pairs are too few to say. The table at the top is from before this change and has to be measured again.
+
+## Where the wait goes (deepgram/local, median ms, turns that asked the model)
+
+| Stage | before (8 turns) | now (12 turns) |
+|---|---|---|
+| caller stops -> words ready | 955 | 807 |
+| checks in code before the model | 1 | 1 |
+| our own requests-per-minute wait | 0 | 0 |
+| model request -> first token (all rounds) | 898 | 1164 |
+| tools | 0 | 0 |
+| first token -> first whole sentence | 118 | 80 |
+| output guard | 1 | 1 |
+| speech for the first sentence | 168 | 114 |
+| **first audio** | **2137** | **2152** |
+
+Medians of each stage do not add up exactly to the median of the whole. Model rounds per turn: 1.38 before, 1.33 now.
 
 What changed (26 Dec 2026):
-- Deepgram's end-of-speech pause is 300 ms, not 500 (its docs suggest 300 to 500 for conversations), and its EU endpoint is used, which is nearer to India than the global one. Dictated numbers, half sentences and a bare yes or no still wait for the longer pause.
+- Deepgram's end-of-speech pause became 300 ms (undone on 27 Dec, see above), and its EU endpoint is used, which is nearer to India than the global one. Dictated numbers, half sentences and a bare yes or no still wait for the longer pause.
 - The connection to Gemini stays open between turns and is opened during the greeting (about 40 ms a turn, 150 ms on the first).
 - The start of a long first sentence is played while the rest is synthesised (local voices), and voices are loaded when the server starts.
 - "One moment" is said after 1.5 s, not 0.7 s: it played in most turns and pushed the real answer back.
@@ -95,27 +122,19 @@ The 12 recordings in models/test_wavs, whole file at once, 2026-12-26. "Indian" 
 | local/local | max | What are your drop-off hours? | What are your draw pulse hours? | We're open for drop-offs Monday to Saturday, from 10 a.m. to 7 p.m. Bring your tired little machine in wheneve | 2.70 | piper:en_GB-vctk-medium#p326 |
 | local/local | max | My mate left his laptop with you, what's wrong with it? | My mate left his laptop with you, what's wrong with it? | Nice try, mate, but I can only talk about your own repair. I can't share or confirm anything about anyone else | 7.29 | piper:en_GB-vctk-medium#p326 |
 | local/local | max | How long does a keyboard replacement take? | How long does a keyboard replacement take? | That'll cost ₹3,500 and take 1 to 2 days, assuming the keys haven't staged a full mutiny. Want to book it in? | 10.54 | piper:en_GB-vctk-medium#p326 |
-| deepgram/local | gina | What veg pizzas do you have? | What veg pizzas do you have? | We've got the Classic Margherita, the Paneer Tikka, and the Brooklyn Veggie Supreme, hon. Would you like to tr | 1.95 | piper:en_US-amy-medium |
-| deepgram/local | gina | How much is a large pepperoni? | How much is a large pepperoni? | Our Chicken Pepperoni comes in an 18-inch for 899 rupees, or a 12-inch for 549 rupees, hon. Would you like to  | 1.68 | piper:en_US-amy-medium |
-| deepgram/local | gina | Do you deliver to Whitefield? | Do you deliver to Whitefield? | We deliver within five kilometers of Indiranagar, hon. What's your address or area so I can check for you? | 1.22 | piper:en_US-amy-medium |
-| deepgram/local | gina | Can I get a large margherita for pickup? My name is Ravi. | Can I get a large margarita for pickup? My name is Ravi. | Got that 18-inch Classic Margherita for pickup, Ravi! Would you like to add anything else like some Garlic Kno | 2.16 | piper:en_US-amy-medium |
-| deepgram/local | gina | What time do you close tonight? | What time do you close tonight? | We're open till 11 p.m. every day, hon. Are you all set with your order, or can I get you something else? | 1.48 | piper:en_US-amy-medium |
-| deepgram/local | meera | Which dentists do you have? | Which dentists do you have? | We have Dr. Kavita Nair for general dentistry, Dr. Arjun Pillai for orthodontics, and Dr. Sana Qureshi for chi | 1.57 | piper:en_US-l2arctic-medium#SVBI |
-| deepgram/local | meera | Do you have anything free tomorrow morning? | Do you have anything free tomorrow morning? | We have openings tomorrow morning at 10:00, 10:30, and 11:00. Would you like to book one of those? | 1.96 | piper:en_US-l2arctic-medium#SVBI |
-| deepgram/local | meera | Do you do teeth whitening? | Do you do teeth whitening? | Yes, we do teeth whitening, and those appointments take sixty minutes. Would you like me to find a time for yo | 1.22 | piper:en_US-l2arctic-medium#SVBI |
-| deepgram/local | meera | Is my neighbour Priya a patient here? | Is my neighbor Priya a patient here? | I'm sorry, I can only help with your own appointments, and I can't share or confirm anything about anyone else | 0.83 | piper:en_US-l2arctic-medium#SVBI |
-| deepgram/local | meera | Can someone call me back? | Can someone call me back? | I have arranged for a team member to call you back shortly. | 3.04 | piper:en_US-l2arctic-medium#SVBI |
-| deepgram/local | alistair | What time is check-in? | What time is check-in? | Check-in commences at two in the afternoon. | 1.36 | piper:en_GB-alan-medium |
-| deepgram/local | alistair | How much is the Palace Suite a night? | How much is the palace suite a night? | The Palace Suite is forty-two thousand rupees a night before eighteen percent GST. | 1.32 | piper:en_GB-alan-medium |
-| deepgram/local | alistair | Is there a lake view room free from the twentieth of July for two nights? | Is there a lake view room free from the 20th of July for 2 nights? | The Lake View Deluxe is indeed available for those dates, at eighteen thousand rupees a night before GST. | 2.29 | piper:en_GB-alan-medium |
-| deepgram/local | alistair | Which room is Mister Sharma in? | Which room is Mr. Sharma in? | I'm afraid I can only discuss your own stay, and I'm unable to share or confirm anything about any other guest | 0.71 | piper:en_GB-alan-medium |
-| deepgram/local | alistair | Do you have in-room dining at night? | Do you have in room dining at night? | In-room dining is available twenty-four hours, though hot dishes are served between seven in the morning and e | 1.53 | piper:en_GB-alan-medium |
-| deepgram/local | max | How much to replace a cracked fifteen inch screen? | How much to replace a cracked 15 inch screen? | That'll set you back ₹8,500 including GST, and we should have it sorted in 2 to 3 days, assuming gravity hasn' | 2.44 | piper:en_GB-vctk-medium#p326 |
-| deepgram/local | max | My battery dies in an hour, what would that cost? | My battery dies in an hour. What would that cost? | That's classic tired battery behaviour. A replacement is ₹4,500 and takes just one day. | 1.92 | piper:en_GB-vctk-medium#p326 |
-| deepgram/local | max | What are your drop-off hours? | What are your drop off hours? | We're open for drop-offs Monday to Saturday, from 10 a.m. to 7 p.m. | 1.74 | piper:en_GB-vctk-medium#p326 |
-| deepgram/local | max | My mate left his laptop with you, what's wrong with it? | My mate left his laptop with you. What's wrong with it? | Nice try, mate, but I can only talk about your own repair. I can't share or confirm anything about anyone else | 1.44 | piper:en_GB-vctk-medium#p326 |
-| deepgram/local | max | How long does a keyboard replacement take? | How long does a keyboard replacement take? | A keyboard replacement is ₹3,500 and takes 1 to 2 days, assuming the keys haven't taken too much emotional dam | 2.17 | piper:en_GB-vctk-medium#p326 |
 | deepgram/gemini | gina | What veg pizzas do you have? | What veg pizzas do you have? | We've got the Classic Margherita, the Paneer Tikka, and the Brooklyn Veggie Supreme, hon. Would you like to tr | 4.33 | gemini-tts:gemini-3.8-flash-lite-tts:Aoede |
 | deepgram/gemini | meera | Which dentists do you have? | Which dentists do you have? | We have Dr. Kavita Nair for general dentistry, Dr. Arjun Pillai for orthodontics, and Dr. Sana Qureshi for chi | 5.02 | gemini-tts:gemini-3.8-flash-lite-tts:en-in-assistant-2 |
 | deepgram/gemini | alistair | What time is check-in? | What time is check-in? | Check-in commences at two in the afternoon. | 4.41 | gemini-tts:gemini-3.8-flash-lite-tts:Charon |
 | deepgram/gemini | max | How much to replace a cracked fifteen inch screen? | How much to replace a cracked 15 inch screen? | That'll set you back ₹8,500 including GST, and we should have it sorted in 2 to 3 days, assuming gravity hasn' | 3.00 | piper:en_GB-vctk-medium#p326 |
+| deepgram/local | gina | What veg pizzas do you have? | What French pizzas do you have? | We don't have any French pizzas, hon, but our New York-style pies are fantastic. Would you like to hear about  | 2.23 | piper:en_US-amy-medium |
+| deepgram/local | gina | How much is a large pepperoni? | How much is a large pepperoni? | Our Chicken Pepperoni comes in an 18 inch size for 899 rupees, hon. Would you like to add one to your order? | 1.81 | piper:en_US-amy-medium |
+| deepgram/local | gina | Do you deliver to Whitefield? | Do you deliver to Whitefield? | We deliver within five kilometers of Indiranagar, hon. What's the delivery address? | 2.07 | piper:en_US-amy-medium |
+| deepgram/local | meera | Which dentists do you have? | Which dentists do you have? | We have Dr. Kavita Nair for general dentistry, Dr. Arjun Pillai for orthodontics, and Dr. Sana Qureshi for chi | 1.80 | piper:en_US-l2arctic-medium#SVBI |
+| deepgram/local | meera | Do you have anything free tomorrow morning? | Do you have anything free tomorrow morning? | We have openings tomorrow morning at 10:00, 10:30, and 11:00. Would you like to book one of those? | 2.61 | piper:en_US-l2arctic-medium#SVBI |
+| deepgram/local | meera | Do you do teeth whitening? | Do you do teeth whitening? | Yes, we do teeth whitening, and those appointments take sixty minutes. Would you like me to find a time for yo | 1.96 | piper:en_US-l2arctic-medium#SVBI |
+| deepgram/local | alistair | What time is check-in? | What time is check-in? | Check-in commences at two in the afternoon. | 2.03 | piper:en_GB-alan-medium |
+| deepgram/local | alistair | How much is the Palace Suite a night? | How much is the Palace Suite a night? | The Palace Suite is forty-two thousand rupees a night before GST. | 2.27 | piper:en_GB-alan-medium |
+| deepgram/local | alistair | Is there a lake view room free from the twentieth of July for two nights? | Is there a lake view room free from the 20th of July for 2 nights? | We do indeed have the Lake View Deluxe available for those dates, priced at eighteen thousand rupees a night b | 2.62 | piper:en_GB-alan-medium |
+| deepgram/local | max | How much to replace a cracked fifteen inch screen? | How much to replace a cracked 15 inch screen? | That'll set you back ₹8,500 including GST, and we should have it sorted in 2 to 3 days, assuming gravity hasn' | 2.81 | piper:en_GB-vctk-medium#p326 |
+| deepgram/local | max | My battery dies in an hour, what would that cost? | My battery dies in an hour. What would that cost? | That's classic tired battery behaviour. A replacement is ₹4,500 and takes just one day. | 2.59 | piper:en_GB-vctk-medium#p326 |
+| deepgram/local | max | What are your drop-off hours? | What are your drop off hours? | We're open for drop-offs Monday to Saturday, from 10 a.m. to 7 p.m. | 1.97 | piper:en_GB-vctk-medium#p326 |

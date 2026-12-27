@@ -1,0 +1,15 @@
+{
+ "deepgram/local": {
+  "stt": 622,
+  "code": 1,
+  "queue": 0,
+  "llm_first_token": 1195,
+  "tools": 0,
+  "llm_first_sentence": 92,
+  "guard": 2,
+  "tts_first": 109,
+  "first_audio": 2017,
+  "turns": 8,
+  "rounds": 1.38
+ }
+}

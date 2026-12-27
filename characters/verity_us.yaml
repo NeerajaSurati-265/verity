@@ -88,4 +88,25 @@ try_saying:
 - Has my 2025 return been filed?
 - What documents are you still waiting on from me?
 - Is Mike Johnson one of your clients?
+# Public words the speech-to-text listens for. Never a customer's name.
+keyterms:
+- "Brightwater Tax & Accounting"
+- "tax return"
+- "W-2"
+- "1099"
+- "1098"
+- "K-1"
+- "S-corp"
+- "partnership"
+- "payroll"
+- "bookkeeping"
+- "quarterly estimated tax"
+- "extension"
+- "IRS notice"
+- "date of birth"
+- "last four"
+- "Dana"
+- "Marcus"
+- "Priya"
+- "Lena"
 playground: false

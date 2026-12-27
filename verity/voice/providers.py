@@ -128,8 +128,8 @@ class GeminiSTT:
 DEEPGRAM_MODEL = "nova-3"
 DEEPGRAM_LANGUAGE = "en-IN"
 DEEPGRAM_HOST = "api.eu.deepgram.com"   # nearest documented region to India: 0.18 s to connect, 0.27 s to the global (US) one
-END_OF_SPEECH_MS = 300           # silence that ends a turn (the docs suggest 300 to 500 for conversations). Dictated numbers and
-                                 # half sentences wait longer: deepgram_live.unfinished
+END_OF_SPEECH_MS = 500           # silence that ends a turn (the docs suggest 300 to 500 when speakers pause mid-thought). 300 cut real
+                                 # callers off. Dictated numbers and half sentences wait longer: deepgram_live.unfinished
 
 
 class DeepgramSTT:
@@ -145,7 +145,9 @@ class DeepgramSTT:
     `mip_opt_out` is always on: without it Deepgram may keep the audio to improve its models
     (https://developers.deepgram.com/trust-security/your-data)."""
 
-    def __init__(self, model: str | None = None, language: str | None = None, api_key: str | None = None, client=None):
+    def __init__(self, model: str | None = None, language: str | None = None, api_key: str | None = None, client=None,
+                 keyterms: tuple[str, ...] | list[str] = ()):
+        self.keyterms = list(keyterms)             # the business's own public words, spelled as they should be written
         self.model = model or os.environ.get("DEEPGRAM_MODEL") or DEEPGRAM_MODEL
         self.language = language or os.environ.get("DEEPGRAM_LANGUAGE") or DEEPGRAM_LANGUAGE
         self.name = f"deepgram:{self.model}:{self.language}"
@@ -165,7 +167,10 @@ class DeepgramSTT:
         # `extra` options are strings on the socket's query line.
         return dict(model=self.model, language=self.language, encoding="linear16", sample_rate="16000", channels="1",
                     numerals="true", punctuate="true", interim_results="true", endpointing=str(END_OF_SPEECH_MS),
-                    utterance_end_ms="1000", mip_opt_out="true")
+                    utterance_end_ms="1000", mip_opt_out="true", **self._terms())
+
+    def _terms(self) -> dict:
+        return {"keyterm": self.keyterms} if self.keyterms else {}
 
     def open_live(self, on_event: Callable[[str, str], None], on_error: Callable[[str], None]):
         from verity.voice.deepgram_live import DeepgramLive
@@ -179,7 +184,7 @@ class DeepgramSTT:
             raise RuntimeError("deepgram: today's seconds are used up")
         r = self._c.listen.v1.media.transcribe_file(request=_wav_bytes(pcm, sample_rate), model=self.model,
                                                     language=self.language, numerals=True, punctuate=True,
-                                                    mip_opt_out=True)
+                                                    mip_opt_out=True, **self._terms())
         usage.add_seconds("deepgram", len(pcm) / 2 / sample_rate, self.shared)
         alts = r.results.channels[0].alternatives
         return (alts[0].transcript if alts else "").strip(), (time.perf_counter() - t0) * 1000
@@ -264,6 +269,16 @@ def local_tts(voice: str, speaker: str = ""):
     return _LOCAL[key]
 
 
+class LocalWords:
+    """The shared Whisper model, listening for one character's own words."""
+
+    def __init__(self, stt, keyterms):
+        self._stt, self._keyterms, self.name = stt, tuple(keyterms), stt.name
+
+    def transcribe(self, pcm: bytes, sample_rate: int = 16000):
+        return self._stt.transcribe(pcm, sample_rate, self._keyterms)
+
+
 def local_stt():
     from verity.voice.stt import WhisperSTT
     if "whisper" not in _LOCAL:
@@ -312,18 +327,19 @@ def stt_provider() -> str:
 
 
 def make_stt(provider: str | None = None, api_key: str | None = None, deepgram_key: str | None = None,
-             languages: tuple[str, ...] | list[str] = ("en",)):
+             languages: tuple[str, ...] | list[str] = ("en",), keyterms: tuple[str, ...] | list[str] = ()):
     """The call's speech-to-text: `provider` or VOICE_STT (local | deepgram | gemini). A visitor's own Deepgram key
     selects Deepgram for that call. No key, or any error later: local Whisper."""
     name = "deepgram" if deepgram_key else provider or os.environ.get("VOICE_STT") or production.default_stt()
+    local = (lambda: LocalWords(local_stt(), keyterms)) if keyterms else local_stt
     if name == "deepgram":
         try:
-            return FallbackSTT(DeepgramSTT(api_key=deepgram_key, language="multi" if "hi" in languages else None), local_stt)
+            return FallbackSTT(DeepgramSTT(api_key=deepgram_key, language="multi" if "hi" in languages else None, keyterms=keyterms), local)
         except RuntimeError:
             log.warning("VOICE_STT=deepgram but DEEPGRAM_API_KEY is not set: using local Whisper")
     if name == "gemini":
         try:
-            return FallbackSTT(GeminiSTT(api_key=api_key, languages=languages), local_stt)
+            return FallbackSTT(GeminiSTT(api_key=api_key, languages=languages), local)
         except RuntimeError:
             pass
-    return local_stt()
+    return local()

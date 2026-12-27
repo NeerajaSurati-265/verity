@@ -25,7 +25,8 @@ def gemini_key() -> str:
 
 
 def default_stt() -> str:
-    return "deepgram" if is_production() else "local"
+    """Deepgram wherever its key is set (owner, 27 Dec 2026): Whisper invents words in a noisy room."""
+    return "deepgram" if is_production() or os.environ.get("DEEPGRAM_API_KEY", "").strip() else "local"
 
 
 def problems() -> list[str]:
@@ -58,6 +59,8 @@ def notes() -> list[str]:
         out.append("no DEEPGRAM_API_KEY: listening uses local Whisper, English only")
     if os.environ.get("VOICE_DEBUG_SAVE_AUDIO") == "1":
         out.append("VOICE_DEBUG_SAVE_AUDIO=1 is ignored in production")
+    if os.environ.get("VOICE_DEBUG_LOG") == "1":
+        out.append("VOICE_DEBUG_LOG=1 is ignored in production")
     return out
 
 

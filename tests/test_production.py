@@ -4,7 +4,7 @@ import pytest
 
 from verity import production
 from verity.llm import GeminiProvider
-from verity.voice import debug_audio, providers
+from verity.voice import debug_audio, debug_log, providers
 
 
 @pytest.fixture
@@ -30,9 +30,9 @@ def test_the_demo_key_is_used_in_production_only(env):
     assert production.gemini_key() == "dev-key"
 
 
-def test_production_listens_with_deepgram_when_it_has_a_key(env):
+def test_deepgram_listens_wherever_it_has_a_key(env):
     env.setenv("DEEPGRAM_API_KEY", "k")
-    assert providers.stt_provider() == "local"
+    assert providers.stt_provider() == "deepgram"
     env.setenv("APP_ENV", "production")
     assert providers.stt_provider() == "deepgram"
     env.setenv("DEEPGRAM_API_KEY", "")
@@ -64,3 +64,18 @@ def test_unsafe_settings_stop_the_start(env, name, value, word):
     assert word in str(e.value) and "x" * 32 not in str(e.value)
     env.setenv("APP_ENV", "")
     production.check_at_start()                      # development is left alone
+
+
+def test_the_debug_log_is_off_by_default_impossible_in_production_and_hides_digits(env, tmp_path):
+    env.setattr(debug_log, "FILE", tmp_path / "voice.jsonl")
+    env.setenv("VOICE_DEBUG_LOG", "")
+    debug_log.write("call_abcdef", "heard", text="hello")
+    assert not debug_log.FILE.exists()
+    env.setenv("VOICE_DEBUG_LOG", "1")
+    debug_log.write("call_abcdef", "heard", text="my last four are 7 5 4 3, born three eight nineteen eighty eight")
+    line = debug_log.FILE.read_text()
+    assert "my last four are" in line and "7 5" not in line and "eighty" not in line
+    env.setenv("APP_ENV", "production")
+    assert not debug_log.enabled()
+    debug_log.on_startup()
+    assert not debug_log.FILE.exists()

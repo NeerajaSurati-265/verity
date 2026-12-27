@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Resampler16k, Segmenter, Vad, resampleTo16k, rms, toPcm16 } from "../src/lib/vad";
+import { DEFAULT_VAD, RAW_THRESHOLD, Resampler16k, Segmenter, Vad, resampleTo16k, rms, toPcm16 } from "../src/lib/vad";
 
 describe("Vad", () => {
   const frames = (level: number, n: number) => Array.from({ length: n }, () => level);
@@ -75,9 +75,32 @@ describe("Segmenter", () => {
   });
   it("reports a click as dropped, so a stream that was opened for it is closed", () => {
     const s = new Segmenter(48000);
-    const ev = [0.3, 0.3, 0.3, 0.3, ...Array(60).fill(0.001)].map((v) => s.push(new Float32Array(F).fill(v)).event);
+    const ev = [0.3, 0.3, 0.3, 0.3, 0.3, ...Array(60).fill(0.001)].map((v) => s.push(new Float32Array(F).fill(v)).event);
     expect(ev).toContain("start");
     expect(ev).toContain("drop");
     expect(ev).not.toContain("end");
+  });
+});
+
+describe("other people in the room", () => {
+  const events = (v: Vad, level: number, n: number, learn = true) => Array.from({ length: n }, () => v.push(level, learn)).filter(Boolean);
+  const heard = () => { const v = new Vad({ ...DEFAULT_VAD, threshold: RAW_THRESHOLD }); events(v, 0.001, 20); events(v, 0.1, 60); events(v, 0.001, 50); return v; };
+  it("quieter people do not open the microphone once the caller has been heard", () => {
+    expect(events(heard(), 0.025, 100)).toEqual([]);
+  });
+  it("quieter people do not keep a finished turn open", () => {
+    const v = heard();
+    expect(events(v, 0.1, 40)).toEqual(["start"]);
+    expect(events(v, 0.015, 40)).toEqual(["end"]);
+  });
+  it("a caller who leans back is still heard", () => expect(events(heard(), 0.05, 20)).toEqual(["start"]));
+  it("the character's own voice is not taken for the caller's loudness", () => {
+    const v = new Vad();
+    events(v, 0.3, 60, false);
+    expect(v.usual).toBe(0);
+  });
+  it("a fan that starts does not hold the turn open for ever", () => {
+    const v = new Vad();
+    expect(events(v, 0.03, 400)).toContain("end");
   });
 });

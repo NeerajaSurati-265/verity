@@ -27,7 +27,7 @@ from zoneinfo import ZoneInfo
 import psycopg
 from psycopg.types.json import Jsonb
 
-from verity import actions, callbacks, characters, prompts
+from verity import actions, callbacks, characters, manners, prompts
 from verity.cards import CardState, snapshot
 from verity.characters import Character
 from verity.classifier import Classification, classify, third_party_names
@@ -355,6 +355,8 @@ class Agent:
         self._actions_done = 0
         self._actions_conn: psycopg.Connection | None = None
         self._said = ""
+        self.manners = manners.Manners(self.character)
+        self._over = False                 # goodbye has been said
         self._held_factor: dict = {}   # in memory only, this call only; never logged
         self.messages: list[dict] = []
         self.transcript: list[tuple[str, str]] = []
@@ -377,7 +379,7 @@ class Agent:
             firm_facts=self.firm_facts, faq=self.faq_text, deadlines=self.deadline_text,
             no_info=prompts.NO_INFO, other_person=prompts.OTHER_PERSON,
             tax_advice=prompts.TAX_ADVICE, internals=prompts.INTERNALS,
-            ask_verify=self.ask_verify, verify_failed=prompts.VERIFY_FAILED)}
+            ask_verify=self.ask_verify, verify_failed=prompts.VERIFY_FAILED) + self.manners.prompt(self._said)}
 
     def _state_line(self) -> str:
         s = self.session
@@ -536,6 +538,8 @@ class Agent:
                 self.session.callbacks_booked += 1
                 self.card_state.committed(pending.kind, callbacks.reference(out["record"]))
                 result.action, reply = "committed", callbacks.confirmation(out["record"])
+                if self.manners.ends_calls:
+                    reply += " " + self.character.text("ANYTHING_ELSE")
                 result.tools_called.append("commit:request_callback")
         elif verdict == "unclear" and words <= 4 and pending.asked_times < 2:
             pending.asked_times += 1
@@ -577,9 +581,26 @@ class Agent:
         return reply
 
     def respond(self, text: str) -> TurnResult:
+        self.manners.heard(text)
+        r = self._respond(text)
+        self.manners.after(r, failed=any(n == "verify_caller" and not o.get("verified") for n, o in r.tool_results))
+        return r
+
+    def _closing(self, text: str, last_agent: str, result: TurnResult) -> bool:
+        """"Thanks", "that is all", "bye": answered by code (verity/manners.py)."""
+        line = None if result.action else self.manners.closing_line(text, last_agent)
+        if line is None:
+            return False
+        result.reply = result.raw_reply = self.manners.offer_line("en") if line == "OFFER" else self.character.text(line)
+        result.ended = self._over = line == "GOODBYE"
+        self._audit("closing", {"line": line.lower()}, "said")
+        self.messages += [{"role": "user", "content": text}, {"role": "assistant", "content": result.reply}]
+        return True
+
+    def _respond(self, text: str) -> TurnResult:
         t0 = time.perf_counter()
         s = self.session
-        if s.ended:
+        if s.ended or self._over:
             return TurnResult(prompts.CALL_ENDED, ended=True)
         text = (text or "").strip()[:2000]
         names = extract_names(text, self.guard.allow)
@@ -603,6 +624,11 @@ class Agent:
         self._said = llm_text
         if self.pending is not None and self._answer_pending(text, llm_text, result):
             self._show_card()
+            result.latency_ms = (time.perf_counter() - t0) * 1000
+            self.transcript.append(("agent", result.reply))
+            return result
+
+        if self._closing(llm_text, last_agent, result):
             result.latency_ms = (time.perf_counter() - t0) * 1000
             self.transcript.append(("agent", result.reply))
             return result
@@ -748,7 +774,7 @@ class Agent:
             self.messages.append({"role": "assistant", "content": g.text})
             return
         result.raw_reply = reply
-        reply, refused = self._normalise_refusal(reply)
+        reply, refused = self._normalise_refusal(self.manners.tidy_reply(reply) if self.manners.ends_calls else reply)
         reply, refused = self._route_refusal(text, reply, refused, result)
         result.refusal = refused
         g = self.guard.check(reply)

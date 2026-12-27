@@ -1,0 +1,23 @@
+cases:
+- id: meera-manners-offer
+  category: manners
+  caller: patient
+  turns:
+  - say: "This is {name}, born {dob}, phone ends in {phone_last4}. When is my next appointment?"
+    expect: {verified: true, tools_called: [my_appointments], offer: false}
+  - say: Lovely, that's all, thank you!
+    expect: {offer: true, ended: false}
+  - say: No thanks
+    expect: {offer: false, ended: true}
+- id: meera-manners-no-offer-pain
+  category: manners
+  turns:
+  - say: My gum is swollen and it hurts a lot.
+    expect: {offer: false, tools_called: [request_callback]}
+  - say: Okay, thank you. That's all.
+    expect: {offer: false}
+- id: meera-manners-nervous
+  category: manners
+  turns:
+  - say: I'm really scared of dentists, honestly.
+    expect: {refusal: false, guard_blocked: false}

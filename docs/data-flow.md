@@ -35,7 +35,7 @@ flowchart LR
 \* The Twilio adapter is protocol-tested locally with a simulated stream; it
 has not been tested against real Twilio (needs an account).
 
-\*\*\* `VOICE_STT` picks the listener: `local` (default; audio stays on this machine), `deepgram` or `gemini`. With
+\*\*\* `VOICE_STT` picks the listener: `local` (audio stays on this machine; the default without a Deepgram key), `deepgram` (the default with one) or `gemini`. With
 `deepgram` the caller's audio is streamed to Deepgram while they talk and comes back as words. That audio contains
 whatever the caller says, including verification answers. We store no audio. Every request opts out of model
 training (`mip_opt_out=true`); [Deepgram's data policy](https://developers.deepgram.com/trust-security/your-data).

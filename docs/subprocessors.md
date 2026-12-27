@@ -11,9 +11,9 @@ demo as built.
 ## As built (local demo)
 
 Since v2 the default is `LLM_PROVIDER=gemini`, so Google is a subprocessor for the LLM step (see below). With
-`VOICE_STT=deepgram`, Deepgram is a subprocessor for listening and receives the caller's audio (see below). If the Gemini
+`DEEPGRAM_API_KEY` set (the default listener wherever there is a key, unless `VOICE_STT` says otherwise), Deepgram is a subprocessor for listening and receives the caller's audio (see below). If the Gemini
 voice or Gemini listening option is chosen (`VOICE_STT`, `VOICE_TTS` or the voice picker), Google also gets the caller's audio or the
-guarded reply text. With `LLM_PROVIDER=ollama` and the local speech models (the speech default), everything runs on one machine and
+guarded reply text. With `LLM_PROVIDER=ollama` and the local speech models (the speech default without a Deepgram key; or `VOICE_STT=local`), everything runs on one machine and
 no caller audio, transcript or client data leaves it.
 
 | Function | Component | Where it runs | Data it sees | Retention |
@@ -51,7 +51,7 @@ URL or a log.
 | Speech to text | Deepgram Nova-3, live WebSocket (`/v1/listen`) | Deepgram's cloud, EU endpoint by default (`api.eu.deepgram.com`, set `DEEPGRAM_HOST` to change it; from India it answered sooner than the US one) | the caller's voice from the moment speech starts until it stops, **including spoken verification answers** (digits, dates of birth, names) | we send `mip_opt_out=true` on every request, so the audio is left out of Deepgram's model-improvement program. See [Deepgram's data policy](https://developers.deepgram.com/trust-security/your-data) |
 
 - Not sent: caller number, names from our records, tool results, the reply. We store no audio ourselves (the opt-in
-  `VOICE_DEBUG_SAVE_AUDIO` switch keeps five recordings on a developer's machine and is off by default).
+  `VOICE_DEBUG_SAVE_AUDIO` switch keeps thirty recordings with their transcripts on a developer's machine and is off by default).
 - The key lives only in `.env`, or in memory for one call when a visitor brings their own. It is sent in a header and removed from logs.
 - On any failure, or at the daily cap (`DEEPGRAM_DAILY_SECONDS_CAP`), the call goes on with local Whisper.
 - A real firm would need Deepgram's terms in writing (no training, zero retention) and a US region before use.

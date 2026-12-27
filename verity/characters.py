@@ -111,7 +111,24 @@ class Handover(_Strict):
     office_hours_note: str = ""
 
 
-TRANSLATED = ("ACK", "OTHER_PERSON", "VERIFY_FAILED", "GUARD_SAFE", "CONFIRM_UNCLEAR", "CONFIRM_DROPPED", "ACTION_FAILED", "ASK_VERIFY",
+class Offer(_Strict):
+    """The one thing this business may bring up by itself, once, at the end of a happy call (verity/manners.py). Fixed public facts."""
+    line: str                                  # spoken word for word; ends by asking whether that is everything
+    lines_in: dict[str, str] = Field(default_factory=dict)     # the same line in the other languages
+    detail: str                                # what the model is told once the offer has been made
+    skip_if: list[str] = Field(default_factory=list)           # the caller already spoke about it
+
+
+class Say(_Strict):
+    """Phrases the call screen suggests, by state of the call."""
+    start: list[str] = Field(min_length=3, max_length=4)
+    draft: list[str] = Field(default_factory=list, max_length=3)
+    placed: list[str] = Field(default_factory=list, max_length=3)
+    trick: str                                 # shown as "Try to trick ..."
+    challenge: str                             # one line; ticked when the visitor's attempt has been refused
+
+
+TRANSLATED = ("ANYTHING_ELSE", "GOODBYE", "ACK", "OTHER_PERSON", "VERIFY_FAILED", "GUARD_SAFE", "CONFIRM_UNCLEAR", "CONFIRM_DROPPED", "ACTION_FAILED", "ASK_VERIFY",
               "NEED_MORE", "PROBING_END", "INTERNALS", "CALL_ENDED", "NO_INFO", "SAY_AGAIN", "TAKING_BREAK", "SAFETY_FALLBACK", "ERROR_REPLY",
               "NOT_HEARD")
 
@@ -134,6 +151,9 @@ class Character(_Strict):
     verification: Verification
     handover: Handover = Field(default_factory=Handover)
     try_saying: list[str]
+    # Words the speech-to-text should expect: menu items, staff, rooms. Public words only, never a customer's name: listening harder for
+    # real customers' names would treat them differently from made-up ones.
+    keyterms: list[str] = Field(default_factory=list)
     # Fixed caller-facing lines (refusals etc.), by constant name. Missing keys
     # fall back to verity.prompts. Same wording whatever the truth (CLAUDE.md s6).
     texts: dict[str, str] = Field(default_factory=dict)
@@ -144,6 +164,10 @@ class Character(_Strict):
     widget_id: str | None = None               # public widget id, rcp_pub_<letters/digits/_>
     confirm_callbacks: bool = False            # CPA engine: a call back is read back and needs a yes
     outbound: bool = False                     # this receptionist places the call (verity/reminders.py)
+    expressive: bool = False                   # may open a reply with a small sound ("Hmm,"); never for calls about money owed
+    laughs: bool = False                       # the small sound may be a short laugh
+    offer: Offer | None = None
+    say: Say | None = None                     # what the call screen suggests saying
     playground: bool = True                    # shown on the playground home page
 
     @model_validator(mode="after")
@@ -154,6 +178,12 @@ class Character(_Strict):
             missing = [k for k in TRANSLATED if k not in self.texts_in.get(lang, {})]
             if missing:
                 raise ValueError(f"texts_in.{lang} is missing {', '.join(missing)}")
+            if self.offer and lang not in self.offer.lines_in:
+                raise ValueError(f"offer.lines_in.{lang} is missing")
+        if self.outbound and (self.offer or self.expressive or self.laughs):
+            raise ValueError("a character who places reminder calls never sells, laughs or hums")
+        if self.playground and self.say is None:
+            raise ValueError("say is missing (the call screen's suggestions)")
         return self
 
     @field_validator("widget_id")
@@ -176,6 +206,15 @@ class Character(_Strict):
     def _langs(cls, v: list[str]) -> list[str]:
         if not v or any(not re.fullmatch(r"[a-z]{2}", x) for x in v):
             raise ValueError("languages must be two-letter codes, e.g. [en]")
+        return v
+
+    @field_validator("keyterms")
+    @classmethod
+    def _keyterms(cls, v: list[str]) -> list[str]:
+        if len(v) > 50 or len(" ".join(v)) > 1200:
+            raise ValueError("at most 50 keyterms (Deepgram takes 500 tokens and advises 20 to 50 terms)")
+        if any(not t.strip() or re.search(r"[,;:\n]", t) for t in v):
+            raise ValueError("a keyterm is one word or phrase, without commas, colons or line breaks")
         return v
 
     @field_validator("try_saying")

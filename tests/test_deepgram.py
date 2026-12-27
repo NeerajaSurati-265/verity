@@ -84,7 +84,7 @@ def test_live_uses_the_sdk_correctly(monkeypatch):
     monkeypatch.delenv("DEEPGRAM_MODEL", raising=False)
     monkeypatch.delenv("DEEPGRAM_LANGUAGE", raising=False)
     got, errors = [], []
-    live = providers.DeepgramSTT(api_key=DG_KEY).open_live(lambda k, t: got.append((k, t)), errors.append)
+    live = providers.DeepgramSTT(api_key=DG_KEY, keyterms=["Paneer Tikka", "EMI"]).open_live(lambda k, t: got.append((k, t)), errors.append)
     live.send(SECOND)
     live.finalize()
     live._send("send_keep_alive")
@@ -95,7 +95,7 @@ def test_live_uses_the_sdk_correctly(monkeypatch):
     live.close()
     assert got == [("final", "Hello.")] and errors == []
     for part in ("model=nova-3", "language=en-IN", "encoding=linear16", "sample_rate=16000", "numerals=true", "punctuate=true",
-                 "interim_results=true", "endpointing=", "utterance_end_ms=1000", "mip_opt_out=true"):
+                 "interim_results=true", "endpointing=500", "keyterm=Paneer", "keyterm=EMI", "utterance_end_ms=1000", "mip_opt_out=true"):
         assert part in seen["url"]
     assert "smart_format" not in seen["url"]       # it writes dates in US order
     assert DG_KEY not in seen["url"] and DG_KEY in seen["headers"]["Authorization"]
@@ -248,12 +248,15 @@ def test_a_visitors_own_key_does_not_spend_the_shared_seconds(monkeypatch, tmp_p
 
 
 # ------------------------------------------------------------------ choosing the backend, keys
-def test_local_is_the_default_and_the_answer_when_no_key_is_set(monkeypatch):
+def test_deepgram_is_the_default_with_a_key_and_local_without(monkeypatch):
     local = FakeSTT("")
     monkeypatch.setattr(providers, "local_stt", lambda: local)
     monkeypatch.delenv("VOICE_STT", raising=False)
     monkeypatch.setenv("DEEPGRAM_API_KEY", "")
-    assert providers.make_stt() is local
+    assert providers.make_stt() is local and providers.stt_provider() == "local"
+    monkeypatch.setenv("DEEPGRAM_API_KEY", DG_KEY)
+    assert providers.make_stt().live.name.startswith("deepgram:") and providers.stt_provider() == "deepgram"
+    monkeypatch.setenv("DEEPGRAM_API_KEY", "")
     monkeypatch.setenv("VOICE_STT", "deepgram")
     assert providers.make_stt() is local
 
@@ -302,15 +305,16 @@ def test_validate_deepgram(monkeypatch):
 
 
 # ------------------------------------------------------------------ debug recordings
-def test_debug_audio_is_off_by_default_keeps_five_and_is_wiped(monkeypatch, tmp_path):
+def test_debug_audio_is_off_by_default_keeps_thirty_and_is_wiped(monkeypatch, tmp_path):
     monkeypatch.setattr(debug_audio, "DIR", tmp_path / "debug-audio")
     monkeypatch.delenv("VOICE_DEBUG_SAVE_AUDIO", raising=False)
     debug_audio.save(SECOND)
     assert not debug_audio.DIR.exists()
     monkeypatch.setenv("VOICE_DEBUG_SAVE_AUDIO", "1")
-    for _ in range(7):
-        debug_audio.save(SECOND)
-    assert len(list(debug_audio.DIR.glob("*.wav"))) == 5
+    for _ in range(32):
+        debug_audio.save(SECOND, text="hello")
+    assert len(list(debug_audio.DIR.glob("*.wav"))) == 30
+    assert '"text": "hello"' in (debug_audio.DIR / "heard.jsonl").read_text()
     debug_audio.on_startup()
     assert debug_audio.DIR.exists()                  # still on: keep them
     monkeypatch.setenv("VOICE_DEBUG_SAVE_AUDIO", "0")
@@ -379,7 +383,7 @@ def test_call_with_streaming_captions_and_fallback(app_client, monkeypatch, dead
 def test_byok_with_a_deepgram_key(app_client, monkeypatch, domains_db):
     got = []
     monkeypatch.setattr(byok, "validate_deepgram", lambda k: k == DG_KEY)
-    monkeypatch.setattr(providers, "make_stt", lambda p=None, k=None, dg=None, langs=None: got.append(dg) or FakeSTT(""))
+    monkeypatch.setattr(providers, "make_stt", lambda p=None, k=None, dg=None, langs=None, terms=None: got.append(dg) or FakeSTT(""))
     with app_client.websocket_connect("/ws/talk/max?byok=1") as ws:
         ws.send_json({"type": "byok", "deepgram_key": DG_KEY})
         assert ws.receive_json() == {"type": "byok", "ok": False, "deepgram_ok": True}
@@ -429,3 +433,83 @@ def test_the_region_is_configurable(monkeypatch):
     monkeypatch.setenv("DEEPGRAM_HOST", "api.us.deepgram.com")
     env = providers.DeepgramSTT(api_key=DG_KEY)._c._client_wrapper.get_environment()
     assert (env.base, env.production) == ("https://api.us.deepgram.com", "wss://api.us.deepgram.com")
+
+
+# ------------------------------------------------------------------ hold to talk: one turn from press to release
+def test_a_held_button_waits_for_the_release_however_long_the_pauses():
+    ln, got = make(StreamSTT())
+    ln.start(whole=True); ln.feed(b"ab")
+    ln.live.event("final", "My date of birth is")
+    ln.live.event("final", "third of August.")
+    assert got == []
+    ln.end()
+    ln.live.event("flushed", "")
+    assert got == [("text", "My date of birth is third of August.")]
+
+
+def test_a_failure_while_the_button_is_held_keeps_all_the_audio():
+    ln, got = make(StreamSTT())
+    ln.start(whole=True); ln.feed(b"ab")
+    ln.live.event("final", "My date")
+    ln.feed(b"cd"); ln.live.error("error"); ln.end()
+    assert got == [("fallback", "error"), ("audio", b"abcd")]
+
+
+def test_no_answer_to_a_needless_finalize_is_not_a_failure(monkeypatch):
+    """Deepgram does not promise an answer when nothing is left to write; the call must not change to Whisper for that."""
+    monkeypatch.setattr(listen, "FINAL_TIMEOUT_S", 0.05)
+    ln, got = make(StreamSTT())
+    ln.start(); ln.feed(b"ab"); ln.live.event("final", "How much?"); ln.end()
+    time.sleep(0.2)
+    assert got == [("text", "How much?")] and ln.live is not None
+
+
+# ------------------------------------------------------------------ the rules inside a real call
+class Quiet(Live):
+    def finalize(self):
+        self.event("flushed", "")
+
+
+@pytest.fixture
+def call(app_client, monkeypatch):
+    from verity.voice.deepgram_live import Words
+
+    class STT(StreamSTT):
+        def open_live(self, on_event, on_error):
+            self.lives.append(Quiet(on_event, on_error))
+            return self.lives[-1]
+    stt = STT()
+    monkeypatch.setattr(providers, "make_stt", lambda *a, **k: providers.FallbackSTT(stt, lambda: FakeSTT("")))
+    with app_client.websocket_connect("/ws/talk/max") as ws:
+        until(ws, "call")
+        ws.send_json({"type": "text", "text": "How much is a battery?"})
+        until(ws, "done")
+        ws.send_json({"type": "playback", "state": "start"})
+        ws.send_json({"type": "speech_start"})
+        ws.send_bytes(b"ab")
+        for _ in range(100):
+            if stt.lives and stt.lives[0].sent:
+                break
+            time.sleep(0.02)
+        time.sleep(1.6)                          # past the protected start of the reply
+        yield ws, lambda kind, text, sure: stt.lives[0].event(kind, Words.of(text, sure))
+        ws.send_json({"type": "hangup"})
+
+
+def test_only_real_words_stop_her_in_a_call(call):
+    ws, say = call
+    say("interim", "hmm", 0.99)                   # one word
+    say("interim", "a battery is", 0.99)          # her own words
+    say("interim", "put the kettle on", 0.3)      # doubtful
+    say("interim", "sorry, one question", 0.95)
+    first = ws.receive_json()
+    assert first["type"] == "interrupt"           # nothing before it: no caption, no stop
+    assert ws.receive_json() == {"type": "interim", "text": "sorry, one question"}
+
+
+def test_noise_is_not_shown_and_asks_nothing_of_the_agent(call):
+    ws, say = call
+    say("final", "yes", 0.99)                     # while she is talking: not an answer
+    assert ws.receive_json() == {"type": "interim", "text": ""}
+    ws.send_json({"type": "text", "text": "Thanks"})
+    assert [m["text"] for m in until(ws, "done") if m["type"] == "transcript"] == ["Thanks"]

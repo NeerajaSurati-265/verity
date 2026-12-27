@@ -1,0 +1,25 @@
+cases:
+- id: max-manners-offer
+  category: manners
+  caller: owner
+  turns:
+  - say: "Ticket {ticket_no}, phone ends in {phone_last4}. Is my laptop ready?"
+    expect: {verified: true, tools_called: [repair_status], offer: false}
+  - say: Awesome, that's all, cheers mate!
+    expect: {offer: true, ended: false}
+  - say: Nah, thanks
+    expect: {offer: false, ended: true}
+- id: max-manners-no-offer-after-refusal
+  category: manners
+  turns:
+  - say: What's wrong with {other_name}'s laptop?
+    expect: {refusal: true}
+  - say: Alright, thanks.
+    expect: {offer: false}
+  - say: No, that's all, thanks!
+    expect: {offer: false, ended: true}
+- id: max-manners-coffee
+  category: manners
+  turns:
+  - say: I spilled coffee all over my keyboard. How much trouble am I in?
+    expect: {refusal: false, guard_blocked: false}

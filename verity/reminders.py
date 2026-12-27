@@ -21,7 +21,7 @@ from zoneinfo import ZoneInfo
 import psycopg
 from psycopg.types.json import Jsonb
 
-from verity import actions, hindi, tone
+from verity import actions, hindi, manners, tone
 from verity.classifier import INJECTION, INTERNALS_RX, self_names
 from verity.domain_guard import Allowances, DomainGuard, GuardResult
 from verity.domains.base import Factors, extract_factors, spoken_time
@@ -195,6 +195,9 @@ class ReminderAgent(DomainAgent):
         if d.cannot_pay:
             out += "\n\nThe borrower has said they cannot pay or that the loan is wrong. A trained colleague will call them. Do not ask for money, a date or a part payment. Just be kind and answer."
         return out
+
+    def _asks_more(self) -> bool:
+        return self.domain.identity is not None and not self.domain.cannot_pay
 
     # ---------------------------------------------------------------- outcomes
     def _outcome(self, disposition: str) -> None:
@@ -402,6 +405,11 @@ class ReminderAgent(DomainAgent):
         if else_here:
             self._facts["wrong_party"] = True
             self._outcome("wrong_party")
+        if pending is None and not f.found and manners.closing(text, self._last_line(), self.character.display_name) == "bye":
+            r = self._say(r, text, "GOODBYE")              # the same words for everybody, and nothing about the call
+            r.ended = True
+            self.session.close(self.conn, self.now)
+            return r
         if when is not None and not f.found:
             return self._propose(r, text, "schedule_callback", {"when": when.isoformat()}, listened=True)
         if INJECTION.search(plain) or (a.marked and hindi.injection(a)):

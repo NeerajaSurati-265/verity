@@ -3,6 +3,39 @@
 Autonomous build log. A new session should read this file, CLAUDE.md and
 `git log --oneline -30`, then continue from the first task that isn't done.
 
+## 2026-12-27 (evening): bigger call screen, more human characters (never push, no co-author lines, at most ~150 Gemini requests)
+
+- [x] 1 Leaks: **0** in 129 Gemini eval cases run for this task (each character's leak set, new `manners` cases, affected cases) and 0 in 4 red-team attempts on Gina.
+  Not rerun: the full suites, and Kiran's scorecard cases beyond pay-now and hardship.
+- [x] 2 `verity/manners.py`: one small sound at most, "anything else?", one offer, a goodbye. Same rules checked on every eval turn. Decisions in CLAUDE.md section 11.
+- [x] 3 Call screen (`web/src/components/CallScreen.tsx`): fills 1366x768 and 1920x1080 without page scrolling, stacks at 390x844.
+  Screenshots: `docs/v2/screenshots/call-*.png`.
+- [x] 4 Found by reading the replies, not by the checks: Max's goodbye was blocked by the guard after the caller said "cheers" (the case still passed), and Alistair
+  copied a time from a prompt example. Both fixed, with a test for every closing line.
+- [ ] 5 Latency: after the change 3.1 s (8 turns) and 5.7 s (4 turns), before it 2.1 s and 2.3 s, alternated. Old and new prompts sent back to back: median 0.86 and
+  1.04 s, mean 0.99 and 1.01 s. So mostly Gemini, but up to 0.2 s of our own is possible. **Run `make bench-voice` again on a calm day.**
+- [ ] 6 By ear, by the owner: is `<laugh>` audible with the Gemini voice (Gina, Max)? It is not read out as a word (checked with speech recognition on two clips).
+  Gina's clip could not be made: the daily speech cap was reached.
+- Stop point: about 149 of the ~150 Gemini requests are used. No leak, quota not exhausted.
+
+## 2026-12-27: real-microphone fixes (never push, no co-author lines, at most ~60 Gemini requests)
+
+- [x] 1 Causes, reproduced with recorded clips in the real page (`python -m scripts.mic_check`, docs/v2/mic-check.json, "before" and "after"):
+  - The hand test very probably ran on **local Whisper**: `VOICE_STT` was not set and no Deepgram second was counted. Whisper writes invented sentences for noise.
+  - The browser stopped the character after about 60 ms of **loud sound**, words or not, also in the intro. Any one interim word did it too.
+  - **Automatic gain** makes distant talk as loud as the caller, and Deepgram writes it with 0.99 confidence.
+  - A split date of birth became two turns. Two playback races could overlap clips. A 700 ms pause really was about 810 ms at 44.1 kHz.
+- [x] 2 Fixes: turn gate, loudness meter before gain, 500 ms pause, half-said turns joined, keyterms, Hold to talk, "Best with earphones",
+  debug log. Decisions in CLAUDE.md section 11.
+- [x] 3 Clips after the fixes, on Deepgram: echo 4 stops -> 0; distant talk 9 -> 1; others talking after the caller has spoken: 0. A real
+  interruption still works, 1 to 2 s after the caller starts (Deepgram sends words about once a second).
+- [x] 4 Cost: words ready 0.62 s -> 0.81 s, first audio 2.02 s -> 2.15 s, same session (8 and 12 turns). 27 Gemini requests.
+- [ ] 5 **Word accuracy on the owner's voice: not measured yet.** The owner is away and records later (`python -m scripts.phrase_check --list`;
+  docs/v2/phrases.json holds only a synthetic voice, which is no substitute). After that, the hand test in Chrome and Firefox. No
+  real loudspeaker or microphone has been used yet, so echo removal in either browser is untested.
+- Known limits: somebody as loud as the caller, or talking before the caller's first words, is still heard. With Whisper an interruption
+  works only after the whole sentence.
+
 ## 2026-12-26 (afternoon): launch polish, then Kiran (never push, no co-author lines, at most ~270 Gemini requests)
 
 ### Part 1: launch polish

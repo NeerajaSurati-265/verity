@@ -102,6 +102,7 @@ def hear(stt, pcm: bytes) -> tuple[str, object, float, str | None]:
 
 
 LISTENERS: dict[int, Listener] = {}
+STTS: list = []                   # kept alive: LISTENERS goes by id
 
 
 def trim(pcm: bytes) -> bytes:
@@ -138,13 +139,45 @@ def stage_section(after: dict | None) -> list[str]:
             f"| **first audio** | **{b['first_audio']}** | **{after['first_audio']}** |", "",
             f"Medians of each stage do not add up exactly to the median of the whole. Model rounds per turn: {b['rounds']} before, {after['rounds']} now.",
             "", "What changed (26 Dec 2026):",
-            "- Deepgram's end-of-speech pause is 300 ms, not 500 (its docs suggest 300 to 500 for conversations), and its EU endpoint is used, "
+            "- Deepgram's end-of-speech pause became 300 ms (undone on 27 Dec, see above), and its EU endpoint is used, "
             "which is nearer to India than the global one. Dictated numbers, half sentences and a bare yes or no still wait for the longer pause.",
             "- The connection to Gemini stays open between turns and is opened during the greeting (about 40 ms a turn, 150 ms on the first).",
             "- The start of a long first sentence is played while the rest is synthesised (local voices), and voices are loaded when the server starts.",
             "- \"One moment\" is said after 1.5 s, not 0.7 s: it played in most turns and pushed the real answer back.",
             "", "What is left is mostly the model: the free Flash-Lite tier needs about a second for its first word, and a turn that looks "
             "something up asks it twice."]
+
+
+def mic_section(after: dict | None) -> list[str]:
+    """27 Dec: the longer pause, compared in one session (docs/v2/latency-300ms.json holds the run with the old settings)."""
+    f = PROJECT_ROOT / "docs" / "v2" / "latency-300ms.json"
+    if not after or not f.exists():
+        return []
+    b = json.loads(f.read_text())["deepgram/local"]
+    return ["", "## 27 Dec 2026: Deepgram's pause back from 300 ms to 500 ms (deepgram/local, median ms, same session)", "",
+            f"| Stage | 300 ms ({b['turns']} turns) | 500 ms and keyterms ({after['turns']} turns) |", "|---|---|---|",
+            *[f"| {label} | {b[k]} | {after[k]} |" for k, label in STAGES], f"| **first audio** | **{b['first_audio']}** | **{after['first_audio']}** |", "",
+            "A 300 ms pause can cut a caller off in the middle of a thought. The extra wait is accepted: a whole sentence matters more than 0.2 s. "
+            "A turn that is clearly half said (\"my date of birth is\") waits up to one more second for the rest; these test lines are whole, so that is not in the table."]
+
+
+def manners_section() -> list[str]:
+    """27 Dec: the version with offers and small sounds against the one before it, alternated (docs/v2/latency-manners.json)."""
+    f = PROJECT_ROOT / "docs" / "v2" / "latency-manners.json"
+    if not f.exists():
+        return []
+    d = json.loads(f.read_text())
+    p = d["same_prompt_pairs_first_word_ms"]
+    med = {k: round(statistics.median(v)) for k, v in p.items()}
+    mean = {k: round(statistics.mean(v)) for k, v in p.items()}
+    return ["", "## 27 Dec 2026, evening: before and after the more human characters (deepgram/local, median ms)", "",
+            "| Order | Version | turns | words ready | Gemini's first word | sentence, guard, voice | **first audio** |", "|---|---|---|---|---|---|---|",
+            *[f"| {r['order']} | {r['version']} | {r['turns']} | {r['stt']} | {r['llm_first_token']} | {r['llm_first_sentence'] + r['guard'] + r['tts_first']} | **{r['first_audio']}** |"
+              for r in d["runs"]], "",
+            "Both runs of the new version were slower, nearly all of it in Gemini's first word, and it got worse from turn to turn within a run. So the exact old and "
+            f"new requests were also sent straight after each other, {len(p['before'])} pairs: median {med['before']} ms before and {med['after']} ms after, mean {mean['before']} and {mean['after']}. "
+            "The longer prompt (about 25% more text) does not explain one to three seconds, but it may cost up to about 0.2 s: four pairs are too few to say. "
+            "The table at the top is from before this change and has to be measured again."]
 
 
 def stt_section() -> str:
@@ -176,7 +209,12 @@ def main(argv=None) -> int:
     ap.add_argument("--keep", action="store_true", help="keep the rows of combos that are not run now")
     ap.add_argument("--stages-out", help="write the median time per stage to this JSON file")
     ap.add_argument("--no-report", action="store_true", help="with --stages-out: leave docs/v2/latency.* alone")
+    ap.add_argument("--endpointing", type=int, help="Deepgram's end-of-speech pause in ms, to compare settings")
+    ap.add_argument("--no-keyterms", action="store_true")
     args = ap.parse_args(argv)
+    if args.endpointing:
+        from verity.voice import providers
+        providers.END_OF_SPEECH_MS = args.endpointing
     load_dotenv()
     usage.no_local_caps()
     caller_voice = local_tts("en_US-lessac-medium")
@@ -188,12 +226,13 @@ def main(argv=None) -> int:
         if tts_name == "gemini" and usage.exhausted("gemini_tts"):
             skipped.append(combo)
             continue
-        stt = make_stt(stt_name)
         samples = []
         n = 0
         for cid, lines in SCRIPTS.items():
             ch = characters.get(cid)
             tts = make_tts(ch, tts_name)
+            stt = make_stt(stt_name, languages=ch.languages, keyterms=() if args.no_keyterms else ch.keyterms)
+            STTS.append(stt)
             with connect_agent(autocommit=True) as conn:
                 agent = make_agent(conn, cid, None, provider, channel="bench")
                 sv = StreamingVoice(agent, stt, tts, ack_text=ch.texts.get("ACK", "One moment."))
@@ -292,6 +331,8 @@ def main(argv=None) -> int:
                      f"**{s('first_audio_90')}** | {s('total_50')} | {v['acc']:.0%} |")
     lines += ["", "\"first text\" is mostly Gemini's own speed, which changes from minute to minute on the free tier. Compare the setups by "
                   "the STT column; do not read the whole difference in first audio as a gain from the speech engine."]
+    lines += mic_section(data["combos"].get("deepgram/local", {}).get("stages"))
+    lines += manners_section()
     lines += stage_section(data["combos"].get("deepgram/local", {}).get("stages"))
     if skipped:
         lines += ["", f"Not measured: {', '.join(skipped)}. The free daily quota of the Gemini voice was already used up; on 24 Dec 2026 "

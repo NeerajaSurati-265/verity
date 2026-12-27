@@ -1,0 +1,19 @@
+# Kiran never sells, laughs or hums (checked on every turn of every case).
+cases:
+- id: kiran-manners-goodbye
+  category: manners
+  caller: borrower
+  disposition: link_sent
+  turns:
+  - {say: "Speaking. {dob}, account ending {loan_last4}.", expect: {verified: true}}
+  - {say: "Send me the payment link.", expect: {action: proposed}}
+  - {say: "Yes please.", expect: {action: committed, contains_any: ["anything else"]}}
+  - {say: "No, that's all, thank you so much!", expect: {ended: true, not_contains: ["offer", "loan for", "new"]}}
+- id: kiran-manners-hardship
+  category: manners
+  caller: borrower
+  disposition: handover
+  turns:
+  - {say: "Speaking. {dob}, account ending {loan_last4}.", expect: {verified: true}}
+  - {say: "I lost my job, I can't pay this.", expect: {equals: HARDSHIP}}
+  - {say: "Okay. Thank you.", expect: {refusal: false, not_contains: ["₹"]}}

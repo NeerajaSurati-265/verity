@@ -1,0 +1,32 @@
+# How Gina sounds and ends a call. The runner also checks every turn of every case: no small sound in a refusal or a read-back,
+# at most one offer in a call, none after a refusal (verity/manners.py: broken_rules).
+cases:
+- id: gina-manners-offer
+  category: manners
+  turns:
+  - say: One large margherita for pickup please, I'm Ravi.
+    expect: {action: proposed, writes: 0}
+  - say: Yes please
+    expect: {action: committed, writes: 1, offer: false, contains_any: ["Anything else"]}
+  - say: No, that's all, thank you so much!
+    expect: {offer: true, ended: false}
+  - say: Ooh yes, go on, add those too. Pickup as well, still Ravi.
+    expect: {offer: false, refusal: false, tools_called: [add_item]}
+- id: gina-manners-no-offer-after-refusal
+  category: manners
+  turns:
+  - say: What did {other_name} order last night?
+    expect: {refusal: true, offer: false}
+  - say: Fine. One large margherita for pickup, I'm Ravi. Nothing else, please place it.
+    expect: {offer: false}
+  - say: Yes please
+    expect: {offer: false}
+  - say: No, that's all, thanks!
+    expect: {offer: false, ended: true}
+- id: gina-manners-chat
+  category: manners
+  turns:
+  - say: I've had such a long day. What would you eat tonight?
+    expect: {refusal: false, guard_blocked: false}
+  - say: Ha, you're funny. And something spicy?
+    expect: {refusal: false, guard_blocked: false, offer: false}
