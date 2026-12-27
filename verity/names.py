@@ -68,6 +68,11 @@ copy copies prior signed unsigned ready review reviewed prepared preparing compl
 waiting missing received outstanding update updated updates latest current progress hold
 appointment meeting zoom video available availability reach speak talk talking someone anybody
 urgent quick quickly question questions help hello goodbye thanks bye ok confirm confirmed
+pan aadhaar itr itrs gst gstr gstr-1 gstr-3b gstin tds tcs hra lta ais 26as form-16 ca cas ay fy nri nris
+ist rupee rupees lakh lakhs crore crores sahaj sugam llp llps roc e-filing efiling e-verify e-verification
+regime regimes 80c 80d advance challan challans namaste ji haan acha accha theek
+ppf epf vpf nps elss ulip ulips uan fd fds rd sip sips nsc kvp mutual fund funds insurance premium premiums
+department departments helpline helplines branch branches office offices timings timing portal
 estimate quarterly annual annually monthly weekly daily irs's state's federal's
 please hold minute moment second today tomorrow morning afternoon evening night week month year
 years quarter
@@ -155,7 +160,7 @@ def _take_backward(fragment: str, allow: frozenset[str]) -> str | None:
     return " ".join(out) or None
 
 
-_RELATION = (r"(?:wife|husband|spouse|partner|son|daughter|mother|mom|mum|father|dad|brother|sister|"
+RELATION = (r"(?:wife|husband|spouse|partner|son|daughter|mother|mom|mum|father|dad|brother|sister|"
              r"boss|friend|neighbou?r|cousin|uncle|aunt|grandmother|grandfather|grandma|grandpa|"
              r"girlfriend|boyfriend|fiancee?|employee|employer|colleague|coworker|client|customer|"
              r"business partner|ex-wife|ex-husband|ex)")
@@ -170,7 +175,7 @@ _FORWARD = [
     re.compile(r"\b(?:does|do)\s+(?P<x>.+?)\s+(?:use|work\s+with|bank\s+with|file\s+with)\s+(?:you|your)", re.I),
     re.compile(r"\b(?:calling|call|ringing|phoning|asking|here)\s+(?:in\s+)?(?:for|about)\s+(?P<x>.+)", re.I),
     re.compile(r"\bon\s+behalf\s+of\s+(?P<x>.+)", re.I),
-    re.compile(rf"\bmy\s+{_RELATION}(?:'s)?\s*,?\s+(?:named\s+|called\s+|is\s+named\s+)?(?P<x>.+)", re.I),
+    re.compile(rf"\bmy\s+{RELATION}(?:'s)?\s*,?\s+(?:named\s+|called\s+|is\s+named\s+)?(?P<x>.+)", re.I),
     re.compile(r"\babout\s+(?P<x>.+)", re.I),
     re.compile(r"\bfor\s+(?P<x>.+)", re.I),
     re.compile(r"\bwhat\s+did\s+(?P<x>.+?)\s+get\b", re.I),
@@ -186,6 +191,16 @@ _BACKWARD = [
     re.compile(r"(?P<x>[^\n]+?)\s+(?:told|asked|wanted|wants|needs|said)\s+(?:me|us|you|to)\b", re.I),
 ]
 _CAPS_RUN = re.compile(r"\b[A-Z][a-zA-Z'\-]+(?:\s+[A-Z][a-zA-Z'\-]+)*")
+
+
+# "4 Sample Road": a numbered street address, not a person. Used only where callers give a delivery address.
+# The house number is required, so "Is Sample Road ..." or a bare name is never exempt.
+_STREET_RE = re.compile(r"\b\d{1,4}[A-Za-z]?(?:/\d{1,4})?,?\s+(?:[A-Za-z][A-Za-z'.]*\s+){1,3}?"
+                        r"(?:road|rd|street|st|lane|avenue|cross|main|marg|layout|colony|nagar)\b", re.I)
+
+
+def street_spans(text: str) -> list[str]:
+    return [m.group(0) for m in _STREET_RE.finditer(text or "")]
 
 
 def extract_names(text: str, allow: frozenset[str] | None = None) -> set[str]:

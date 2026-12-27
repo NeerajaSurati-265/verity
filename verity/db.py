@@ -53,3 +53,45 @@ def connect_agent(dbname: str | None = None, **kwargs) -> psycopg.Connection:
     if not conn.autocommit:
         conn.commit()
     return conn
+
+
+ACTIONS_ROLE = "verity_actions"
+
+
+def connect_actions(dbname: str | None = None, **kwargs) -> psycopg.Connection:
+    """Connection for the action pipeline only (verity/actions.py): it may insert
+    orders, bookings, tickets and outbox events after a code-checked "yes", and
+    nothing else (db/roles.sql). Same SET ROLE caveat as connect_agent."""
+    conn = connect(dbname, **kwargs)
+    conn.execute(f"SET ROLE {ACTIONS_ROLE}")
+    if not conn.autocommit:
+        conn.commit()
+    return conn
+
+
+def connect_payments(dbname: str | None = None, **kwargs) -> psycopg.Connection:
+    """Connection for the simulated payment system (verity/payments.py): the only role that may mark a loan as paid."""
+    conn = connect(dbname, **kwargs)
+    conn.execute("SET ROLE verity_payments")
+    if not conn.autocommit:
+        conn.commit()
+    return conn
+
+
+STAFF_ROLE = "verity_staff"
+
+
+def connect_staff(dbname: str | None = None, **kwargs) -> psycopg.Connection:
+    """Connection for the staff screens (verity/backoffice.py): may only move record status."""
+    conn = connect(dbname, **kwargs)
+    conn.execute(f"SET ROLE {STAFF_ROLE}")
+    if not conn.autocommit:
+        conn.commit()
+    return conn
+
+
+def demo_callers_path() -> Path:
+    """Where `make seed` writes the demo callers (plaintext synthetic answers). DEMO_CALLERS_FILE moves it,
+    e.g. onto a volume in the container."""
+    import os
+    return Path(os.environ.get("DEMO_CALLERS_FILE") or PROJECT_ROOT / "demo_callers.local.json")

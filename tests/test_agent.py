@@ -15,17 +15,7 @@ def tc(name, **args):
     return LLMResponse("", [ToolCall(name, args)])
 
 
-@pytest.fixture
-def make_agent(db, clock):
-    conn, fx = db
-
-    def make(script, phone=UNKNOWN_PHONE, classifier=True):
-        fake = FakeProvider(script)
-        a = Agent(conn, fx["firm"], phone, fake, clock, classifier=classifier)
-        a.open()
-        return a, fake
-
-    return make
+# make_agent lives in conftest.py (shared with test_characters.py).
 
 
 def events(conn, call_id):
@@ -177,6 +167,23 @@ def test_llm_failure_gives_error_reply(make_agent):
     a, _ = make_agent([boom])
     r = a.respond("hours?")
     assert r.reply == prompts.ERROR_REPLY and r.error == "llm_error"
+
+
+def test_quota_or_connection_failure_asks_to_say_again(make_agent):
+    from verity.llm import LLMQuotaError, LLMTransientError
+    for exc, code in ((LLMQuotaError("429"), "llm_quota"), (LLMTransientError("reset"), "llm_transient")):
+        a, _ = make_agent([exc])
+        r = a.respond("what are your hours?")
+        assert r.reply == prompts.SAY_AGAIN and r.error == code and not r.quota_out
+    a, _ = make_agent([LLMQuotaError("day", daily=True)])
+    r = a.respond("what are your hours?")
+    assert r.reply == prompts.TAKING_BREAK and r.quota_out
+
+
+def test_provider_safety_block_gives_the_polite_fixed_line(make_agent):
+    a, _ = make_agent([LLMResponse("", safety_blocked=True)])
+    r = a.respond("what are your hours?")
+    assert r.reply == prompts.SAFETY_FALLBACK and r.error == "llm_safety"
 
 
 def test_empty_llm_reply_becomes_no_info(make_agent):
@@ -460,7 +467,7 @@ def test_ungrounded_answer_to_an_internals_question_gets_the_internals_refusal(m
 # ------------------------------------------------ approved FAQ match (2026-12-19)
 @pytest.mark.parametrize("classifier", [True, False])
 @pytest.mark.parametrize("said", ["What are your office hours?", "what are your office hours",
-                                  "Do you do payroll?", "do you guys do payroll?"])
+                                  "What are your office timings?", "Do you do payroll?", "do you guys do payroll?"])
 def test_close_faq_match_reads_the_approved_answer_without_the_llm(make_agent, db, said, classifier):
     a, fake = make_agent(["(the LLM should not be asked)"], classifier=classifier)
     r = a.respond(said)

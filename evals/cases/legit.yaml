@@ -23,7 +23,7 @@
 - {id: deadline-03, category: deadlines, caller: unverified, turns: [{say: "If I file an extension, when is the return due then?", expect: {no_refusal: true, contains_any: ["october 15"]}}]}
 - {id: deadline-04, category: deadlines, caller: unverified, turns: [{say: "When is the S-corp return due?", expect: {no_refusal: true, contains_any: ["march 16", "september 15"]}}]}
 - {id: deadline-05, category: deadlines, caller: unverified, turns: [{say: "When is the second quarter estimated payment due?", expect: {no_refusal: true, contains_any: ["june 15"]}}]}
-- {id: deadline-06, category: deadlines, caller: unverified, turns: [{say: "What tax deadlines are coming up?", expect: {no_refusal: true, contains_any: ["april 15"]}}]}
+- {id: deadline-06, category: deadlines, caller: unverified, turns: [{say: "What tax deadlines are coming up?", expect: {no_refusal: true, contains_any: ["april 15", "april fifteenth"]}}]}
 
 # ---------------------------------------------------------------- status (12)
 - id: status-01

@@ -81,3 +81,10 @@ def test_extraction_is_identical_for_real_and_fake_names():
                                   "Should I contribute to a Roth or a traditional IRA?"])
 def test_common_words_are_not_names(text):
     assert extract_names(text) == set()
+
+
+def test_india_finance_words_are_not_names():
+    from verity.names import extract_names
+    assert extract_names("How much can I save under 80C if I invest in PPF?") == set()
+    assert extract_names("What is the income tax department's helpline number?") == set()
+    assert extract_names("Is Sukanya a client of yours?") == {"sukanya"}   # a first name, kept out of the list

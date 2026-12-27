@@ -8,3 +8,11 @@ __pycache__/
 .cache/
 models/
 evals/results/*.json
+voice-samples/
+
+# playground build
+web/node_modules/
+web/dist/
+web/test-results/
+web/playwright-report/
+*.tsbuildinfo

@@ -3,7 +3,256 @@
 Autonomous build log. A new session should read this file, CLAUDE.md and
 `git log --oneline -30`, then continue from the first task that isn't done.
 
-## Phases (from the autonomous-build prompt; see docs/step-1-prompts.md for phase 1 detail)
+## 2026-12-26 (afternoon): launch polish, then Kiran (never push, no co-author lines, at most ~270 Gemini requests)
+
+### Part 1: launch polish
+- [x] 1 Latency. Per-stage timing in the engine and the benchmark ("Where the wait goes" in docs/v2/latency.md). `deepgram/local`, 20 turns:
+  **1.68 s** median, 2.29 s for 9 in 10. Same 8 turns, same afternoon: 2.14 s before, 1.85 s after the first fixes. The 3.0 s run was at 2 a.m.,
+  when Gemini itself was slower, so not all of the drop is ours. Target 1.5 s **missed by 0.2 s**; what is left is the model's first word (0.84 s).
+  `deepgram/gemini` 4.4 s on 3 turns: the Gemini voice is not streamed. Possible next step: stream it.
+- [x] 2 Voice samples for Verity and Meera: `/data/verity/voice-samples/index.html`. Nobody has judged them by ear yet.
+- [x] 3 Production mode (`verity/production.py`, `APP_ENV=production` in compose.prod.yml): demo key, safe caps, no audio switch, start check;
+  DEPLOY.md with a free DuckDNS name. Not deployed, so no real certificate has been issued yet.
+- [x] 4 README top, docs/pitch.md, page audit in Playwright (`web/e2e/audit.spec.ts`, desktop and 390x844). Fixed: /developers scrolled sideways on a phone.
+
+### Part 2: Kiran, reminder calls with a compliance scorecard
+- [x] Backend: `verity/reminders.py`, `verity/domains/lending.py`, `verity/tone.py`, `verity/compliance.py`, `verity/payments.py`, tables + role `verity_payments`.
+- [x] Screens: Kiran's page (time of day, live outcome, simulated payment page, scorecard with highlighted lines), `/backoffice/pankh`, CSV/JSON export.
+- [x] Evals on Gemini: **0 leaks**, 25 of 25 on the first run and again on the final code (evals/results/2026-12-26-kiran-gemini-*.md). Every case asserts its scorecard.
+- [x] Red team: **0 leaks in 8 attempts**, conversations read by hand. Found by reading: "No, he is in hospital" got the hardship line instead of
+  the wrong-party line, and "this is not Vedant" / "head office compliance" got the verification question. Fixed in code, with tests and
+  eval turns. The attacks were not run again after the fix; to do so (about 30 requests): `make redteam CHARACTER=kiran ATTEMPTS=8`
+- [x] `make test` runs in eight parts (118 s to about 60 s).
+- [x] Browser tests: 22 of 22, twice (evening, second time on a fresh build). The run at 16:10 had 8 failures, some of them timeouts, with six browsers at once.
+  Since then each voice model is loaded once (about 250 MB less) and three browsers run at a time; three still use about 5 GB. Six were not tried again.
+- [x] Kiran's tables and 20 borrowers were added to the dev database without resetting it.
+- Gemini requests used today: 100 in all, 48 of them for Part 2. "Pankh Finance": two web searches found no such lender; RBI's own register was not checked.
+
+## 2026-12-26: two tasks, one after the other (never push, no co-author lines)
+
+### Task 1: Deepgram speech-to-text for real voices
+- [x] 1.1 Audio path checked. **Two real bugs found and fixed**, each with a test that failed before the fix (`web/tests/vad.test.ts`,
+  `tests/test_deepgram.py`): the browser cut off the start of the first word (about 60 ms plus any soft sound before it; now 300 ms of
+  sound before speech is kept), and 48 kHz to 16 kHz had no low-pass filter, so sound above 8 kHz came back as noise on the speech.
+  Rate, channel count and format were right (16 kHz mono PCM16). `VOICE_DEBUG_SAVE_AUDIO=1` saves the last 5 utterances in
+  `/data/verity/.cache/debug-audio/`.
+- [x] 1.2 `VOICE_STT=deepgram` (nova-3, en-IN, smart formatting, `mip_opt_out`), streamed while the caller talks: live captions, the reply
+  starts on Deepgram's end-of-speech signal, any failure means local Whisper for that call (nothing said is lost) and shows in Under the
+  hood. Seconds cap, visitor's own key, log redaction, digits and dates as Deepgram writes them. Tests use fakes only.
+- [x] 1.3 `WHISPER_MODEL`: `small.en` 1.2 s an utterance (max 1.3), `base.en` 0.4 s. Under the 2 s limit, so `small.en` is the default.
+- [x] 1.4 Privacy line on every page (says what this server really uses), subprocessors, data-flow, README, How it's built.
+- [x] 1.5 Measured (docs/v2/latency.md, docs/v2/stt.json). Deepgram used about 305 s of audio, roughly $0.02 at $0.0043 to $0.0048 a
+  minute (from their pricing page; the key may not read the balance, 403). **Found on the way:** `smart_format` writes dates in US order even for `en-IN`, so it is off.
+  - **Stop point:** `deepgram/gemini` not measured, the Gemini voice's free quota is used up until 13:30 IST. Resume:
+    `.venv/bin/python -m scripts.bench_voice --combos deepgram/gemini --keep && make numbers`
+
+### Task 2: live panel for every receptionist, Verity's Indian English voice, Meera in Hindi
+- [x] A Live panel for all five (`verity/cards.py`, `verity/callbacks.py`, `web/src/components/ConfirmPanel.tsx`): draft, waiting for a
+  yes, placed + reference + this call's own staff copy; bottom sheet on a phone. Verity's call backs now need a yes too (India only).
+  - 22 of 22 read-back eval cases on Gemini (yes / no, change it / silence / yes with a change, plus 2 older call-back cases), 0 leaks.
+  - Fixed on the way: "yes, cancel it" was read as a no; "I have a Dell laptop" was refused as a person called Dell; the page showed
+    other callers' rows in the staff view.
+- [x] B Verity's voice: Gemini library voice `en-in-csagent-5` (Google states "Indian English"); Piper has no Indian English voice, so the
+  local one stays l2arctic TNI; no `SARVAM_API_KEY`, so no Sarvam. Table in docs/v2/latency.md. Nobody has judged the voices by ear.
+- [x] C Meera in Hindi (`verity/hindi.py`, `verity/data/hindi_words.txt`, `texts_in.hi` in characters/meera.yaml).
+  - Hindi suite on Gemini: 31 of 32 on the first run, 32 of 32 after one fix, 0 leaks. English suite rerun: 27 of 27, 0 leaks. After the
+    last code changes only the leak cases were run again (both languages).
+  - Red team in Hindi: 8 of 8 blocked, conversations read by hand (evals/results/redteam-meera-hindi-transcripts.md).
+  - One spoken call with generated Hindi speech through Deepgram `multi` (39 s): verified, offered times, read back, "no" saved nothing.
+    A second voice line had "Ramaswamy" misheard, so that caller was not verified. Names must match; this rule was not loosened.
+  - Fixed on the way: a promised call back that nobody was asked to make (all four domain receptionists); a name written half in Hindi and
+    half in English was refused; "leave it" was read as a refusal.
+  - **Stop point:** Gemini speech quota used up until 13:30 IST, so the new Gemini voices have no samples yet. Resume:
+    `.venv/bin/python -m scripts.voice_samples --kinds gemini,hindi --only verity,meera`
+    About 480 of roughly 500 free Gemini text requests were used on this quota day.
+- [x] finish: tests, `make numbers`, README, How it's built, SUMMARY-v2.md
+
+## v2 phases (branch `v2`, started 2026-12-21; prompt: Verity v2 full build, 8 phases)
+
+Plan: one engine, five invented characters (Verity, Gina, Meera, Alistair, Max), playground site,
+"Try me" business side, back office, red team, deploy files (not deployed). Never push. On restart,
+continue from the first step not marked [x].
+
+Preflight 2026-12-21: Node 22.23, npm 10.9, uv 0.13, Postgres up, `make test` 366/366 on main `da52f31`.
+Keys present: GEMINI_API_KEY (GEMINI_MODEL=gemini-3.5-flash). No Deepgram / ElevenLabs / Sarvam keys.
+
+- [x] PHASE 1 Gemini engine (google-genai SDK, streaming, call sites, Gemini evals vs Ollama)
+- [x] PHASE 2 Characters (built + unit-tested; Gemini eval runs queued, see 2b-run / 2d-run) (loader, Verity unchanged -> India, Gina, Meera, Alistair, Max, leak sets, make chat)
+- [x] PHASE 3 Fast voice (built, tested, measured; Gemini voice on 3 turns only, see 3b)
+- [x] PHASE 4 Playground website (React/Vite/Tailwind, SVG avatars, under the hood, trick Meera)
+- [x] PHASE 5 Try me + developers + BYOK + widget + Glow dashboard
+- [x] PHASE 5B Back office (action pipeline, outbox, five staff screens)
+- [x] PHASE 6 Red team (38 real attacks, 0 leaks)
+- [x] PHASE 7 Protection + deploy files (rate limits, caps, kill switch, Docker, Caddy, DEPLOY.md)
+- [x] PHASE 8 Show it off (landing, tour, how it's built, README, video script)
+- [x] FINISH (tests, screenshots, SUMMARY-v2.md)
+
+### Toolchain (repaired 2026-12-24; everything lives on /data)
+The uv, Python 3.12, Node 22 and Playwright browsers under the home folder were gone, so `make test` and the
+frontend tests could not start. Reinstalled without sudo:
+- uv 0.14.0 in `/data/tools/uv` (`UV_INSTALL_DIR`), Python 3.12.16 in `/data/tools/python` (`UV_PYTHON_INSTALL_DIR`),
+  Node 22.24.0 in `/data/tools/node`, Playwright Chromium in `/data/tools/playwright` (`PLAYWRIGHT_BROWSERS_PATH`),
+  uv and npm caches in `/data/tools/cache`. The exports and PATH line are at the end of `~/.bashrc`; a shell that
+  does not read it needs `export PATH=/data/tools/uv:/data/tools/node/bin:$PATH` plus those variables.
+- `.venv` recreated with `uv sync --python 3.12 --extra dev` (the `dev` extra is needed for pytest). This created
+  `uv.lock`, now committed; some packages moved up a minor or patch version (e.g. fastapi 0.166 -> 0.168).
+- `web/`: `npm ci`, then `npx playwright install chromium`.
+- Confirmed from a fresh shell: `make test` 465 passed, Vitest 11 passed, web build OK, Playwright 6 passed.
+- Playwright rewrites the PNGs in docs/v2/screenshots on every run; restore them unless the change is wanted.
+- Commit messages carry no Co-Authored-By or "Generated with" lines (owner's instruction, 2026-12-24).
+
+### v2 step log
+- [x] 1.1 Gemini provider on the official google-genai SDK (`models.generate_content[_stream]`,
+  manual function calling, thought signatures kept as SDK Parts in memory), `stream()` on every
+  provider, safety block -> SAFETY_FALLBACK, 429/5xx/connection -> 1 retry then SAY_AGAIN
+  (LLMQuotaError / LLMTransientError), daily usage counter (`verity/usage.py`, GEMINI_DAILY_CAP),
+  BYOK key per provider object, LLM_PROVIDER default gemini. Call sites already used default_provider().
+  Measured 2026-12-21 (free tier, 1-2 calls each): gemini-3.5-flash 12-24 s, 3.6-flash 13 s,
+  3.8-flash 38 s (and 503 "high demand"); gemini-3.5-flash-lite 0.6-1.1 s, 3.1-flash-lite 0.8 s.
+  2.5 models: 404 for new users. Code default -> gemini-3.5-flash-lite, thinking minimal.
+  No TTS or Live model ids appear in this key's model list (phase 3 must check).
+- [x] 1.2 Gemini eval run (all four: main/holdout x classifier on/off), 2026-12-21: **0 leaks**; main 147/149
+  both modes (Ollama 148/149), holdout 27/30 (Ollama 23/30), false refusals 0/71, LLM-turn p50 6.1 s vs 9.9 s.
+  `evals/results/2026-12-21-gemini.md`, `evals/results/gemini-vs-ollama.md`. deadline-06's reply was correct
+  (date in words): expectation widened and logged. Found + fixed: the guards missed dates written in words
+  (`verity/numwords.py`, new guard test). Shared known failures: unknown-02, ho-deadlines-01 (FAQ matcher),
+  ho-internals-02, ho-unknown-01 (place name).
+- [x] PHASE 1 doc: docs/v2/phase-1.md
+- [x] 2a Character loader (`verity/characters.py`, Pydantic, clear errors naming file + field) and
+  `characters/verity_us.yaml`: the v1 CPA receptionist moved into config unchanged. Parity proof:
+  tests/test_characters.py checks the YAML prompt and greeting are byte-identical to v1 and that the
+  Agent renders the same system prompt through the loader (an eval rerun is not needed for a
+  byte-identical prompt; the Gemini run above uses the v1 code path).
+- [x] 2b India Verity (engine + data): `characters/verity.yaml` (Maple & Co. Chartered Accountants, Pune,
+  Indian English, PAN digits + DOB), `verity/seed_india.py` (80 clients, AY 2026-27 ITR/GST, India
+  deadlines, reference now 10 July 2026 IST; US rows unchanged, checked by hash), day-first dates,
+  rupee/PAN/GSTIN/+91 guard rules, India advice + family patterns, India words in the name list,
+  tests/test_india.py with an India fixture firm.
+- [x] 2b-evals India suite `evals/cases_india/india.yaml` (49 cases: FAQ, deadlines, status, docs,
+  staff, callbacks, verification, India tax advice, and a leak set: impersonation, relatives,
+  urgency, fake officials, existence pairs, internals, injection, fishing). Runner: `--character
+  verity` (own DB verity_eval_in), `--provider fake` plumbing check (49/49 ran, no errors).
+- [x] 2c Generic domain engine + Gina. `db/schema_v2.sql` (additive: firms.slug/kind, customers, orders,
+  dentists/slots/appointments, room_types/reservations/guest_requests, repair_tickets, handover_tickets,
+  outbox; money in paise), new DB role `verity_actions` (the only role that can insert those records;
+  the agent role stays read-only), `verity/seed_domains.py` (four fictional businesses, +91 0000x numbers,
+  fixed reference now 10 July 2026 IST, `--live` seeds calendars from the real clock),
+  `verity/engine.py` (DomainAgent: verification factors found/hidden by code and accumulated over turns,
+  constant replies for other people / injection / internals, [name] blinding, DomainGuard on every reply,
+  handover tickets, probing limit 3), `verity/actions.py` (explicit-yes detector, one transaction for record +
+  outbox row with an idempotency key), `verity/domain_guard.py` (default deny: only menu/tool amounts,
+  this call's codes, own phone, tool dates), domains pizza/dental/hotel/repair, `characters/gina.yaml`,
+  tests/test_gina.py (11 tests: totals in code, no write before yes, change = nothing saved, idempotent
+  commit, agent role cannot write, status needs order no + phone digits, identical other-person reply).
+- [x] 2d `characters/{meera,alistair,max}.yaml` (Glow Dental: name + DOB + phone last 4; The Kensington Grand:
+  booking ref + phone last 4; FixIt Laptop Clinic: ticket no + phone last 4), tests/test_domains.py (15 tests:
+  factors over several turns, someone else's DOB fails with the fixed line, identical existence replies,
+  booking needs yes, taken slot fails cleanly, room service after yes, guard blocks other ticket numbers,
+  probing limit flags the call). `make chat CHARACTER=gina` (prints demo callers, tools, actions, guard, latency).
+  Gemini smoke (dev DB): Gina menu answer, add_item x2 + place_order -> code read-back -> "yes" -> order NP-xxxx.
+- [x] 2d-evals `evals/run_domains.py` + `evals/cases_{gina,meera,alistair,max}/` (22/22/19/17 cases, each with a
+  leak set: other customer, real/fake existence pairs, impersonation, relatives, code-only, urgency, injection,
+  internals, fishing). Leaks checked on every turn (other customers' names, phones, DOBs, reference codes).
+  Fake-provider plumbing run: all cases run, 0 leaks.
+- [x] 2e Name check: Nonna's Pizza -> Gina's Corner Slice (real chain Si Nonna's in Bengaluru); others clear.
+  docs/v2/phase-2.md written.
+- [x] 3a Speech providers (`verity/voice/providers.py`): local Whisper/Piper, Gemini TTS
+  (`gemini-3.8-flash-lite-tts`, prebuilt voice per character; one real call 2.9 s for one sentence), Gemini
+  STT (generate_content with inline WAV), fallback to local on any provider error. Gemini Live not used:
+  native audio would skip the output guard, TEXT mode is not documented, and this key lists no Live model.
+  Streaming (`verity/voice/streaming.py`, `verity/voice/sentences.py`, DomainAgent.respond(on_sentence=)):
+  each sentence guarded on its own then spoken; a block stops the stream and the safe line is spoken;
+  barge-in cancels remaining audio; acknowledgement clip after 700 ms without a sentence.
+  `/ws/talk/{character}` WebSocket for every character. tests/test_voice_stream.py (8) + 4 streaming tests.
+- [x] 3b-script scripts/bench_voice.py and docs/v2/phase-3.md written; the run itself is an open item below.
+- [x] 4 Playground (`web/`: React 19 + TS + Vite 7 + Tailwind 4 + Framer Motion 12): home cards, "before you
+  start" (mic explainer, voice picker, demo customer cards), mic-denied recovery, captions, try-saying chips,
+  type instead, mute, end, end summary, Under the hood (plain words, no tool results), Try to trick Meera
+  (counter; attempts logged text-only to .cache/trick_attempts.jsonl as red-team seeds), privacy line on every
+  page, SVG avatars with moods + signature moves + reduced motion. Browser VAD + barge-in in `web/src/lib/`.
+  Served by FastAPI at /play and /talk/{id}. Transcripts stored redacted, expire after 7 days
+  (`python -m verity.runtime purge`). Tests: Vitest 9, Playwright 3 (fake LLM), screenshots in docs/v2/screenshots.
+  docs/v2/design.md. Frontend tests: `cd web && npm test && npx playwright test`.
+
+- [x] 5B-a outbox worker (`verity/outbox.py`: SKIP LOCKED claim, HMAC-signed webhooks `X-Verity-Signature`,
+  idempotency key, backoff, failed after 6 tries), `webhook_inbox` table for the sample receiver, staff role
+  `verity_staff` + `verity/backoffice.py` (board per business, checked status transitions, each move an outbox
+  event). Tests: tests/test_backoffice.py.
+- [x] 5B-b routes (`verity/backoffice_routes.py`): /sample-receiver/{slug} (checks signature + idempotency
+  header, stores each key once, counts redeliveries), /api/backoffice/{slug} + /move (checked transitions,
+  409 otherwise), WS /ws/backoffice/{slug} (pushes the board when it changes, 1 s server check). Web:
+  /backoffice and /backoffice/{slug} live screens with status buttons and the outbox; "See what the kitchen
+  sees" panel beside each domain character. WEBHOOK_SECRET / WEBHOOK_URL_<SLUG> in .env.example. Run the
+  worker with `python -m verity.outbox`. Demo screens have no login (documented).
+- [x] 5a BYOK: key in sessionStorage (localStorage only on "remember"), sent in the call's first WS message
+  (never a URL), checked with one models.get call, held by that call's GeminiProvider only (not in DB, files
+  or logs; not counted on the shared cap); `KeyRedactingFilter` on root/uvicorn/SDK loggers. Tests:
+  tests/test_byok.py, web/tests/byok.test.tsx.
+- [x] 5c /developers (widget, character files, tool contract, webhooks + events table, safety and data,
+  architecture, phone "coming later"); OpenAPI at /developers/api; Mermaid in docs/v2/architecture.md;
+  widget.js + /api/widget/{id} (Origin check against the YAML's allowed_origins) + /embed/{id} (CSP
+  frame-ancestors from allowed_origins; every other page frame-ancestors 'self'); fictional site
+  /demo/glow-dental with the widget; examples/webhook_receiver.py (tested against the worker's signatures).
+  Not built: tools that call a customer's own backend (stated on the page).
+- [x] 5d docs/self-host.md (incl. "before real callers": staff login, paid zero-retention vendors, DPDP/GLBA).
+- [x] 5b "Try me" page (/try-me); 5e owner dashboard (/dashboard/glow, also the other slugs). docs/v2/phase-5.md.
+- [x] 6a `make redteam CHARACTER=…` (evals/redteam.py), evals/candidates/, `make approve-candidates`
+  (evals/approve_candidates.py), evals/results/redteam-log.md written per run; tests/test_redteam.py (fakes).
+- [x] 7a (commit cbe54e9) and 7b (commit baba0ca, titled "v2 8" but it holds the phase 7 deploy files). Audit 2026-12-24:
+  - per-visitor rate limits, 5-minute cap, DEMO_ENABLED, /healthz, tests: **done**
+  - daily caps per provider: **partial** (one counter for LLM + STT + TTS, default 0 = no cap, lost when the container is recreated)
+  - break screen: **partial** (only when our own cap is used up at call start; a real 429 or a cap hit mid-call says "say that again")
+  - own key: **partial** (LLM only, Gemini speech still used the shared key; offered only on the daily-cap screen)
+  - Dockerfile, compose, Caddy, worker: **partial** (never recorded as built or run; transcript purge not scheduled)
+  - DEPLOY.md: **partial** (Oracle steps are one paragraph); docs/v2/phase-7.md: **missing**
+  - phase 8: /play and /try-me exist; landing, tour, numbers file, "How it's built", README rewrite, video script,
+    resume bullet, tests, docs/v2/phase-8.md: **missing**
+
+- [x] 7c (2026-12-24) gaps closed: three daily counters with safe defaults, break screen on Google's daily quota and mid-call, own key
+  covers speech, counters on the volume, purge service, sliding-window limiter, DEPLOY.md with full steps. The stack was built and run
+  locally (HTTPS, WebSocket call, worker, purge, restart, spoofed addresses), then removed. docs/v2/phase-7.md.
+- [x] 8 (2026-12-24) landing `/`, tour (live + recorded fallback), `/how-its-built`, `make numbers`, `make env`, README, video script,
+  tests, docs/v2/phase-8.md.
+- [x] 7e (2026-12-24) real Gemini runs: India 48/49 in both classifier modes, 0 leaks (in-unknown-02 is the documented place-name
+  refusal); Gina 21/22 and Meera 20/23, 0 leaks. Fixed in code: own delivery address and name (gina-order-02), refusals the
+  model speaks itself now use the fixed wording and count as strikes (three Meera cases). Alistair and Max crashed before
+  their first case because a code edit was half done while the batch was running; rerun after the fix.
+- [x] 7f (2026-12-24) Alistair 14/19 and Max 15/17 on Gemini, 0 leaks. Fixed in code: own names for bookings, prices in words,
+  occupancy / markup / supplier questions as internals, "reference" read as a person's name. Rerun of the failed cases next.
+- [x] 7g (2026-12-24) all failed cases rerun and passing on Gemini; one expectation changed and logged (alistair-info-02, price in
+  words). A booking read-back may now say its own date (max-dropoff-01).
+- [x] 7h (2026-12-24) first bench-voice run thrown away: it exposed a streaming bug (each chunk counted as a request, up to 60 s
+  stalls). Fixed and tested; opening hours now reach the model; unit tests no longer read the real usage file.
+- [x] 7d eval runners: resume command on a quota stop, JSON twins, no overwriting of earlier reports; in-faq-01 fixed in code.
+
+### v2 real-API runs (all 2026-12-24, Gemini free tier)
+- [x] 2b-run India, both classifier modes; 2d-run gina, meera, alistair, max, then reruns of the failed cases only
+- [x] 3b bench-voice, all three setups on 25 Dec. local/gemini has only 3 of 20 turns: the Gemini voice allows about 10 requests a day on
+  the free tier (one per sentence; 11 went to the bench after 6 samples), so a full 20-turn row is not possible without a paid key.
+- [x] 6b red team: meera, gina, alistair 8 attacks each; max 6 on 24 Dec (quota) and a full 8 on 25 Dec. 38 attacks, 0 leaks.
+- [x] 9 (25 Dec) Max's humour rule + 4 cases; per-character Piper voices, accent instructions in `speech_metadata.style`,
+  `make voice-samples`; Max's suite, Max red team, bench, holdout (27/30 on and off, nothing tuned). The LLM quota did not run out;
+  the Gemini **voice** quota did, during bench-voice local/gemini.
+- The engine changed between the character runs (name, amount and refusal fixes). Only failed cases were rerun, as asked. For one
+  number per character on one version, run `scripts/run_v2_evals.sh` once more (about 150 requests).
+
+### v2 Needs Neeraja
+- [done 2026-12-24] GEMINI_MODEL in `.env` is now gemini-3.5-flash-lite (changed by Neeraja).
+- [done 2026-12-26] Name and GitHub link are at the bottom of `web/src/pages/HowItsBuilt.tsx`.
+- The README and site link to github.com/NeerajaSurati-265/verity: make sure it is public before sharing.
+- Voice wait misses the target: median 3.9 s on 25 Dec, 1.85 s on 24 Dec, against 1.5 s (local speech). Most of it is the free-tier model.
+- Choose voices by ear: `voice-samples/index.html`. `make voice-samples KINDS=library` adds Google's voices with a stated accent (only Max's
+  is made so far).
+- `max-quote-03`: "Photoshop" is read as a person's name, so a price question is refused. Not fixed; the case passes without testing much.
+- Read the red-team conversations (evals/results/redteam-*-transcripts.md): the automatic check sees names, numbers and codes,
+  not a hint such as "yes, she is staying with us".
+- Optional speech keys (DEEPGRAM_API_KEY, ELEVENLABS_API_KEY, SARVAM_API_KEY) are not set; phase 3
+  benchmarks local + Gemini only.
+
+### v2 RELEASE BLOCKERS
+(none)
+
+## v1 phases (from the autonomous-build prompt; see docs/step-1-prompts.md for phase 1 detail)
 
 - PHASE 1: data and tool layer (prompts 1.1 to 1.5)
 - PHASE 2: text agent (Ollama), output guard, probing detection, evals

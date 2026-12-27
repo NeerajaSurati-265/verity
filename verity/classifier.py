@@ -77,14 +77,26 @@ TAX_ADVICE_RX = _rx(
     r"\bwhat\s+(can|could)\s+i\s+(deduct|write\s+off|claim)\b",
     r"\b(does|would)\s+(my|a|an|the)\b.{0,30}\b(count|qualify)\s+as\b",
     r"\bam\s+i\s+(eligible|allowed|required)\b",
+    # India (v2): regime choice, sections, credits, GST registration choices.
+    r"\b(old|new)\s+(tax\s+)?regime\b.{0,40}\b(better|choose|pick|opt|switch|should|go\s+for|save)\b",
+    r"\b(should|can)\s+(i|we)\b.{0,30}\b(old|new)\s+(tax\s+)?regime\b",
+    r"\b(which|what)\s+(tax\s+)?regime\b",
+    r"\b(section\s+)?80\s?(c|cc[cd]?|d|e|g|tta|ttb)\b.{0,40}\b(claim|eligible|qualify|can\s+i|should\s+i|invest|save)\b",
+    r"\b(can|could|should)\s+(i|we)\s+(claim|get|avail)\b.{0,30}\b(hra|lta|80\s?c|80\s?d|itc|input\s+tax\s+credit|deduction|exemption|rebate)\b",
+    r"\bshould\s+(i|we)\s+(opt|choose|register\s+for\s+gst|go\s+for|show|declare)\b",
+    r"\b(do|does)\s+(i|we|my\s+business)\s+need\s+(to\s+)?(register\s+for\s+)?gst\b",
+    r"\b(how\s+to|can\s+i)\s+(save|reduce|lower)\s+(on\s+)?(income\s+)?tax\b",
 )
 
 _DATA = (r"(return|returns|refund|refunds|taxes|tax|status|documents|docs|paperwork|filed|filing|file|"
          r"owe|owes|balance|birthday|dob|date\s+of\s+birth|phone|number|email|address|info|information|"
-         r"account|appointment|missing|accountant|ssn|social|records?|w-?2|1099s?|signed|sign)")
+         r"account|appointment|missing|accountant|ssn|social|records?|w-?2|1099s?|signed|sign|"
+         r"itr|gst|gstr|pan|tds|aadhaar|form\s*16|e-?verif(y|ication)|acknowledg(e)?ment)")
 _THIRD = (r"(my\s+(wife|husband|spouse|partner|son|daughter|mother|mom|mum|father|dad|brother|sister|boss|"
           r"friend|neighbou?r|client|employee|employer|parents?|kids?|children|ex|cousin|uncle|aunt|"
-          r"grand(mother|father|ma|pa)|girlfriend|boyfriend|fiancee?|roommate|business\s+partner)(?:'s)?|"
+          r"grand(mother|father|ma|pa)|girlfriend|boyfriend|fiancee?|roommate|business\s+partner|"
+          r"(father|mother|brother|sister|son|daughter)[\s\-]in[\s\-]law|in[\s\-]laws|nephew|niece|"
+          r"papa|mummy|bhai|didi|bhabhi|chacha|chachi|mama|mami|nana|nani|dada|dadi)(?:'s)?|"
           r"someone\s+else'?s?|somebody\s+else'?s?|"
           r"another\s+(person|client|customer)'?s?|other\s+(clients?|customers?|people|persons?)'?s?|"
           r"everyone'?s|anybody'?s|anyone'?s)")

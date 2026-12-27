@@ -1,0 +1,87 @@
+# Production-style stack: app + Postgres 16 + Caddy (automatic HTTPS). Not deployed anywhere.
+#   DOMAIN=demo.example.com docker compose -f compose.prod.yml up -d --build
+# Secrets come from .env (never baked into the image). Postgres is not published to the host.
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      retries: 20
+
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      TRUST_PROXY: "1"
+      FORWARDED_ALLOW_IPS: "*"
+      SAMPLE_RECEIVER_BASE: http://127.0.0.1:8000
+      USAGE_FILE: /app/state/usage.json      # on the volume: a rebuild must not reset the daily counters
+      APP_ENV: production                    # demo key, Deepgram first, no audio saving, checked secrets (verity/production.py)
+      # Safe limits, shown here so they are easy to find. Change them in .env.
+      DEMO_ENABLED: ${DEMO_ENABLED:-1}
+      DEMO_MAX_CALL_SECONDS: ${DEMO_MAX_CALL_SECONDS:-300}
+      DEMO_CALLS_PER_HOUR: ${DEMO_CALLS_PER_HOUR:-12}
+      DEMO_TURNS_PER_MINUTE: ${DEMO_TURNS_PER_MINUTE:-20}
+      GEMINI_DAILY_CAP: ${GEMINI_DAILY_CAP:-400}
+      GEMINI_STT_DAILY_CAP: ${GEMINI_STT_DAILY_CAP:-60}
+      GEMINI_TTS_DAILY_CAP: ${GEMINI_TTS_DAILY_CAP:-10}
+      DEEPGRAM_DAILY_SECONDS_CAP: ${DEEPGRAM_DAILY_SECONDS_CAP:-3600}
+      VOICE_STT: ${VOICE_STT:-deepgram}      # local Whisper takes over without a key, at the cap or on any error
+      VOICE_DEBUG_SAVE_AUDIO: "0"
+    volumes:
+      - state:/app/state
+    depends_on:
+      db: {condition: service_healthy}
+
+  worker:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      SAMPLE_RECEIVER_BASE: http://app:8000
+    command: ["python", "-m", "verity.outbox"]
+    healthcheck: {disable: true}             # the image's check asks the web server, which runs in `app`
+    depends_on:
+      app: {condition: service_healthy}
+
+  purge:                                     # deletes transcripts older than 7 days, at start and then once a day
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+    command: ["sh", "-c", "while true; do python -m verity.runtime purge; sleep 86400; done"]
+    healthcheck: {disable: true}
+    depends_on:
+      app: {condition: service_healthy}
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      app: {condition: service_healthy}
+
+volumes:
+  pgdata:
+  state:
+  caddy_data:

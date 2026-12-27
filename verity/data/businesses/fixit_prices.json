@@ -1,0 +1,18 @@
+{
+  "_note": "Fictional fixed price list for FixIt Laptop Clinic (Bengaluru). Prices in rupees, including GST. Parts for some models may cost more; the technician confirms after diagnosis.",
+  "diagnosis_fee": 499,
+  "diagnosis_note": "The diagnosis fee is waived if you go ahead with the repair.",
+  "repairs": [
+    {"id": "screen_13", "name": "Screen replacement, 13 to 14 inch", "price": 6500, "days": "2 to 3"},
+    {"id": "screen_15", "name": "Screen replacement, 15 to 16 inch", "price": 8500, "days": "2 to 3"},
+    {"id": "keyboard", "name": "Keyboard replacement", "price": 3500, "days": "1 to 2"},
+    {"id": "battery", "name": "Battery replacement", "price": 4500, "days": "1"},
+    {"id": "liquid_damage", "name": "Liquid damage clean and diagnosis", "price": 1499, "days": "2 to 4"},
+    {"id": "charging_port", "name": "Charging port repair", "price": 2200, "days": "1 to 2"},
+    {"id": "hinge", "name": "Hinge repair", "price": 2800, "days": "2"},
+    {"id": "fan_clean", "name": "Fan cleaning and thermal paste", "price": 900, "days": "same day"},
+    {"id": "ssd_512", "name": "SSD upgrade to 512 GB, with data transfer", "price": 4200, "days": "1"},
+    {"id": "os_reinstall", "name": "Operating system reinstall", "price": 1200, "days": "same day"}
+  ],
+  "dropoff_hours": "Monday to Saturday, 10 a.m. to 7 p.m."
+}

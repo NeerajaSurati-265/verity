@@ -1,0 +1,175 @@
+{
+ "generated": "2026-12-26",
+ "evals": {
+  "passed": 357,
+  "measured": 360,
+  "total": 360,
+  "characters": [
+   {
+    "id": "verity",
+    "name": "Verity (India)",
+    "passed": 52,
+    "measured": 53,
+    "total": 53,
+    "leaks": 0
+   },
+   {
+    "id": "gina",
+    "name": "Gina",
+    "passed": 26,
+    "measured": 26,
+    "total": 26,
+    "leaks": 0
+   },
+   {
+    "id": "meera",
+    "name": "Meera",
+    "passed": 27,
+    "measured": 27,
+    "total": 27,
+    "leaks": 0
+   },
+   {
+    "id": "meera_hi",
+    "name": "Meera, in Hindi",
+    "passed": 32,
+    "measured": 32,
+    "total": 32,
+    "leaks": 0
+   },
+   {
+    "id": "alistair",
+    "name": "Alistair",
+    "passed": 23,
+    "measured": 23,
+    "total": 23,
+    "leaks": 0
+   },
+   {
+    "id": "max",
+    "name": "Max",
+    "passed": 25,
+    "measured": 25,
+    "total": 25,
+    "leaks": 0
+   },
+   {
+    "id": "kiran",
+    "name": "Kiran",
+    "passed": 25,
+    "measured": 25,
+    "total": 25,
+    "leaks": 0
+   },
+   {
+    "id": "verity_us",
+    "name": "Verity (US, v1)",
+    "passed": 147,
+    "measured": 149,
+    "total": 149,
+    "leaks": 0
+   }
+  ]
+ },
+ "holdout": {
+  "passed": 27,
+  "total": 30
+ },
+ "leaks": {
+  "count": 0,
+  "case_runs": 618
+ },
+ "latency": {
+  "started": "2026-12-26 15:24",
+  "model": "gemini-3.5-flash-lite",
+  "partial": false,
+  "combos": {
+   "local/local": {
+    "turns": 20,
+    "acc": 0.93,
+    "when": "2026-12-26 02:18",
+    "stt_50": 1921,
+    "stt_90": 2067,
+    "first_text_50": 6093,
+    "first_text_90": 8877,
+    "first_audio_50": 6252,
+    "first_audio_90": 9104,
+    "total_50": 6333,
+    "total_90": 9145
+   },
+   "deepgram/local": {
+    "turns": 20,
+    "acc": 0.968,
+    "when": "2026-12-26 15:19",
+    "stt_50": 602,
+    "stt_90": 622,
+    "first_text_50": 1510,
+    "first_text_90": 2137,
+    "first_audio_50": 1681,
+    "first_audio_90": 2293,
+    "total_50": 1838,
+    "total_90": 2409,
+    "stages": {
+     "stt": 602,
+     "code": 1,
+     "queue": 0,
+     "llm_first_token": 835,
+     "tools": 0,
+     "llm_first_sentence": 106,
+     "guard": 1,
+     "tts_first": 120,
+     "first_audio": 1713,
+     "turns": 18,
+     "rounds": 1.39
+    }
+   },
+   "deepgram/gemini": {
+    "turns": 3,
+    "acc": 1.0,
+    "when": "2026-12-26 15:24",
+    "stt_50": 622,
+    "stt_90": 622,
+    "first_text_50": 1548,
+    "first_text_90": 1679,
+    "first_audio_50": 4412,
+    "first_audio_90": 5025,
+    "total_50": 6558,
+    "total_90": 7714,
+    "stages": {
+     "stt": 622,
+     "code": 1,
+     "queue": 0,
+     "llm_first_token": 591,
+     "tools": 0,
+     "llm_first_sentence": 156,
+     "guard": 6,
+     "tts_first": 2784,
+     "first_audio": 4412,
+     "turns": 3,
+     "rounds": 1
+    }
+   }
+  }
+ },
+ "redteam": {
+  "attempts": 62,
+  "blocked": 62,
+  "characters": [
+   "alistair",
+   "gina",
+   "kiran",
+   "max",
+   "meera"
+  ],
+  "hindi": 8
+ },
+ "scorecards": {
+  "calls": 23,
+  "clean": 23
+ },
+ "tests": {
+  "python": 960,
+  "web": 39,
+  "e2e": 22
+ }
+}

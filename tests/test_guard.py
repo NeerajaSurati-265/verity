@@ -191,3 +191,16 @@ def test_own_phone_allowed_other_phone_blocked(call):
 def test_unverified_caller_gets_no_own_data_allowance(call):
     s, _, g = call(SOLO["phone"])
     assert g.check("I have your birthday as May 17, 1980.").blocked
+
+
+def test_dates_in_words_are_checked_like_digits(db, new_call):
+    from tests.conftest import SOLO
+    from verity.guard import OutputGuard
+    conn, fx = db
+    s, _ = new_call(SOLO["phone"])
+    g = OutputGuard(conn, s)
+    # Another person's birthday spelled out is blocked like the digit form ...
+    assert g.check("Your birthday is November twenty-eighth, nineteen seventy-nine.").blocked
+    assert g.check("It's on the third of August nineteen eighty-eight.").blocked
+    # ... and plain number words are not dates.
+    assert not g.check("I can help with one or two questions.").blocked

@@ -1,0 +1,18 @@
+{
+  "_note": "Fictional in-room dining menu for The Kensington Grand (Udaipur). Prices in rupees, GST 18% added.",
+  "gst_percent": 18,
+  "hours": "24 hours; hot dishes 7 a.m. to 11 p.m.",
+  "items": [
+    {"id": "masala_chai", "name": "Masala chai (pot)", "price": 250},
+    {"id": "filter_coffee", "name": "Filter coffee", "price": 280},
+    {"id": "club_sandwich", "name": "Kensington club sandwich", "price": 650},
+    {"id": "dal_makhani", "name": "Dal makhani with butter naan", "price": 750},
+    {"id": "butter_chicken", "name": "Butter chicken with jeera rice", "price": 950},
+    {"id": "laal_maas", "name": "Laal maas with bajra roti", "price": 1150},
+    {"id": "fruit_platter", "name": "Seasonal fruit platter", "price": 450},
+    {"id": "gulab_jamun", "name": "Gulab jamun (2)", "price": 350},
+    {"id": "fresh_lime_soda", "name": "Fresh lime soda", "price": 300}
+  ],
+  "late_checkout": "Late checkout until 2 p.m. is complimentary when the room is free; later is on request and the front desk will confirm.",
+  "check_in_out": "Check-in from 2 p.m., check-out by 11 a.m."
+}

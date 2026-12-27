@@ -11,6 +11,8 @@ import base64
 import json
 import os
 import threading
+import time
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -23,10 +25,29 @@ from verity.db import connect_agent, load_dotenv
 from verity.llm import default_provider
 from verity.session import normalize_phone
 from verity.voice.audio import wav_bytes
+from verity.byok import install_log_filter
+
+install_log_filter()
 
 STATIC = Path(__file__).resolve().parent / "static"
 
-app = FastAPI(title="Verity (portfolio demo, synthetic data)")
+
+
+@asynccontextmanager
+async def _lifespan(_app):
+    from verity import production
+    from verity.voice import debug_audio
+    load_dotenv()
+    production.check_at_start()
+    debug_audio.on_startup()
+    if os.environ.get("VOICE_WARM_UP", "1") != "0":
+        from verity.voice.providers import warm_up
+        threading.Thread(target=warm_up, daemon=True, name="warm-up").start()
+    yield
+
+
+app = FastAPI(lifespan=_lifespan, title="Verity (portfolio demo, synthetic data)", docs_url="/developers/api", redoc_url=None,
+              description="Fictional businesses, fake data. Not a production API.")
 _models_lock = threading.Lock()
 _models: dict = {}
 _turn_lock = threading.Lock()       # one CPU: run one voice turn at a time
@@ -58,9 +79,34 @@ def _turn_json(turn) -> dict:
             "ended": turn.ended, "handoff": turn.handoff}
 
 
+WEB_DIST = Path(__file__).resolve().parent.parent / "web" / "dist"
+
+
 @app.get("/")
 def index():
-    return RedirectResponse("/voice")
+    """The landing page; without a web build (API-only checkout) the v1 microphone page."""
+    return _spa() if (WEB_DIST / "index.html").exists() else RedirectResponse("/voice")
+
+
+def _spa(frame_ancestors: str = "'self'"):
+    """The playground (React, built into web/dist with `npm run build` in web/). Pages may be framed only
+    by this site, except /embed/<widget id>, which allows the origins in the character file."""
+    f = WEB_DIST / "index.html"
+    if not f.exists():
+        return HTMLResponse("<p>The playground is not built. Run: cd web && npm install && npm run build</p>", 503)
+    return HTMLResponse(f.read_text(), headers={"Content-Security-Policy": f"frame-ancestors {frame_ancestors}"})
+
+
+def _spa_page():
+    return _spa()
+
+
+for _route in ("/play", "/how-its-built", "/talk/{character_id}"):
+    app.add_api_route(_route, _spa_page, methods=["GET"], response_class=HTMLResponse, include_in_schema=False)
+
+if (WEB_DIST / "assets").exists():
+    from fastapi.staticfiles import StaticFiles
+    app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets"), name="assets")
 
 
 @app.get("/voice", response_class=HTMLResponse)
@@ -111,6 +157,294 @@ async def ws_voice(ws: WebSocket):
         summary = await run_in_threadpool(agent.close)
         try:
             await ws.send_json({"type": "ended", "summary": summary})
+            await ws.close()
+        except Exception:
+            pass
+        conn.close()
+
+
+@app.middleware("http")
+async def _api_rate_limit(request: Request, call_next):
+    from verity import protection
+    path = request.url.path
+    if path.startswith("/api/") or path.startswith("/sample-receiver/"):
+        who = protection.visitor({k.lower(): v for k, v in request.headers.items()},
+                                 request.client.host if request.client else None)
+        if not protection.allow_api(who, path):
+            return Response('{"detail":"too many requests, please wait a minute"}', 429,
+                            media_type="application/json", headers={"Retry-After": "60"})
+    return await call_next(request)
+
+
+@app.get("/healthz")
+def healthz():
+    """Liveness + database check for the container and the reverse proxy. No secrets, no counts."""
+    from verity import protection
+    try:
+        with connect_agent(autocommit=True) as c:
+            c.execute("SELECT 1")
+        db = True
+    except Exception:
+        db = False
+    return Response(json.dumps({"ok": db, "db": db, "demo_enabled": protection.demo_enabled()}),
+                    200 if db else 503, media_type="application/json")
+
+
+@app.post("/api/byok/check")
+async def byok_check(request: Request):
+    """Checks a visitor's Gemini or Deepgram key with one cheap call. The key is not stored or logged."""
+    from verity.byok import validate, validate_deepgram
+    try:
+        body = await request.json()
+        key, check = str(body.get("key", "")), validate_deepgram if body.get("provider") == "deepgram" else validate
+    except Exception:
+        key, check = "", validate
+    return {"ok": await run_in_threadpool(check, key)}
+
+
+@app.get("/api/speech")
+def api_speech():
+    """Who turns the caller's audio into text on this server, so the privacy line is always true."""
+    from verity.voice.providers import stt_provider
+    return {"stt": stt_provider()}
+
+
+@app.get("/api/characters")
+def api_characters():
+    """Public facts about each playground character (no prompts, no internals)."""
+    from verity.runtime import public_characters
+    return public_characters()
+
+
+def _simulated_time(ch, at: str | None):
+    """?at=HH:MM (outbound characters only): the call is placed at that time today, so the permitted hours can be tried."""
+    if not at or not ch.outbound:
+        return None
+    import re
+    from zoneinfo import ZoneInfo
+    from verity.runtime import clock_for
+    m = re.fullmatch(r"([01]\d|2[0-3]):([0-5]\d)", at)
+    if not m:
+        return None
+    clock = clock_for(ch)
+    now = clock().astimezone(ZoneInfo(ch.business.timezone))
+    shift = now.replace(hour=int(m[1]), minute=int(m[2]), second=0, microsecond=0) - now
+    return lambda: clock() + shift
+
+
+@app.websocket("/ws/talk/{character_id}")
+async def ws_talk(ws: WebSocket, character_id: str):
+    """Streaming voice for any character (the playground). Client -> server: {"type": "speech_start"}, binary
+    frames of 16 kHz mono 16-bit PCM while the caller talks, then {"type": "speech_end"} (or "speech_drop" for a
+    click); a binary frame outside such a pair is one whole utterance; {"type": "text"},
+    {"type": "barge_in"} (stop speaking now), {"type": "hangup"}. Server -> client: interim (words so far), transcript,
+    ack, one "sentence" per spoken sentence (text + WAV audio), then "done" with timings and the
+    under-the-hood facts. Every sentence passed the output guard before it was synthesised."""
+    from verity import characters
+    from verity.runtime import make_agent
+    from verity.voice.providers import make_stt, make_tts
+    from verity.voice import debug_audio
+    from verity.voice.listen import Listener
+    from verity.voice.streaming import DEFAULT_ACK, StreamingVoice
+
+    await ws.accept()
+    try:
+        ch = characters.get(character_id)
+    except Exception:
+        await ws.close(code=4404)
+        return
+    from verity import protection
+    who = protection.visitor({k.decode().lower(): v.decode() for k, v in ws.scope.get("headers", [])},
+                             ws.client.host if ws.client else None)
+    provider = default_provider()
+    byok_ok, own_key, own_deepgram = False, None, None
+    if ws.query_params.get("byok") == "1":
+        # The visitor's own key arrives as the first message (never in the URL), before the greeting.
+        from verity.byok import validate, validate_deepgram
+        from verity.llm import GeminiProvider
+        try:
+            first = await asyncio.wait_for(ws.receive_json(), timeout=10)
+        except Exception:
+            first = {}
+        key = str(first.get("key", "")) if first.get("type") == "byok" else ""
+        byok_ok = bool(key) and await run_in_threadpool(validate, key)
+        if byok_ok:
+            own_key = key.strip()             # this call only: language model and Gemini speech
+            provider = GeminiProvider(api_key=own_key)
+        answer = {"type": "byok", "ok": byok_ok}
+        dg = str(first.get("deepgram_key") or "") if first.get("type") == "byok" else ""
+        if dg:
+            answer["deepgram_ok"] = await run_in_threadpool(validate_deepgram, dg)
+            own_deepgram = dg.strip() if answer["deepgram_ok"] else None
+        del key, first, dg
+        await ws.send_json(answer)
+    reason = protection.break_reason(byok_ok) or (None if protection.allow_call(who) else "rate_limit")
+    if reason:
+        await ws.send_json({"type": "break", "reason": reason})
+        await ws.close(code=4429 if reason == "rate_limit" else 4503)
+        return
+    caller = ws.query_params.get("caller") or None
+    caller = normalize_phone(caller) if caller else None
+    stt = await run_in_threadpool(make_stt, ws.query_params.get("stt"), own_key, own_deepgram, ch.languages)
+    tts = await run_in_threadpool(make_tts, ch, ws.query_params.get("tts"), own_key)
+    del own_key, own_deepgram
+    conn = connect_agent(autocommit=True)
+    try:
+        agent = await run_in_threadpool(make_agent, conn, character_id, caller, provider, _simulated_time(ch, ws.query_params.get("at")), "web")
+    except Exception as e:
+        from verity.reminders import CallNotPermitted
+        conn.close()
+        if not isinstance(e, CallNotPermitted):
+            raise
+        await ws.send_json({"type": "no_call", "reason": e.reason, "local_time": e.local_time})      # Kiran does not dial
+        await ws.close(code=1000)
+        return
+    sv = StreamingVoice(agent, stt, tts, ack_text=ch.texts.get("ACK", DEFAULT_ACK))
+    loop = asyncio.get_running_loop()
+    out: asyncio.Queue = asyncio.Queue()
+
+    trick = ws.query_params.get("trick") == "1"
+    heard_audio = bytearray()                    # filled only with VOICE_DEBUG_SAVE_AUDIO=1
+
+    def emit(c):
+        msg = {"type": c.kind, "text": c.text, "at_ms": round(c.at_ms)} | c.meta
+        if trick and c.kind == "done" and c.meta.get("under_the_hood"):
+            from verity.runtime import log_trick_attempt
+            log_trick_attempt(ch.id, agent, c.meta["under_the_hood"])
+        if c.pcm:
+            msg["audio_wav_b64"] = base64.b64encode(wav_bytes(c.pcm, c.rate)).decode()
+        loop.call_soon_threadsafe(out.put_nowait, msg)
+        if msg.get("quota_out"):              # the day's quota ran out during the call
+            loop.call_soon_threadsafe(out.put_nowait, {
+                "type": "break", "reason": "daily_cap" if getattr(agent.provider, "shared", True) else "own_key_quota"})
+
+    async def sender():
+        while True:
+            msg = await out.get()
+            if msg is None:
+                return
+            await ws.send_json(msg)
+
+    send_task = asyncio.create_task(sender())
+    turn_task: asyncio.Task | None = None
+    turns: asyncio.Queue = asyncio.Queue()       # finished caller turns, from the listener's threads
+
+    def finished(kind: str, value) -> None:
+        if value or kind == "text":
+            loop.call_soon_threadsafe(turns.put_nowait, (kind, value, time.perf_counter()))
+
+    def interim(text: str) -> None:
+        if turn_task and not turn_task.done():
+            sv.cancel()                          # the caller went on talking: stop the reply
+        loop.call_soon_threadsafe(out.put_nowait, {"type": "interim", "text": text})
+
+    def fell_back(reason: str) -> None:
+        sv.stt_fallback = reason
+        if hasattr(stt, "use_fallback"):
+            stt.use_fallback()
+
+    listener = Listener(getattr(stt, "live", None) or stt, lambda t: finished("text", t), lambda pcm: finished("audio", pcm),
+                        interim, fell_back)
+
+    async def run_turns():
+        nonlocal turn_task
+        while True:
+            kind, value, at = await turns.get()
+            if not protection.allow_turn(who):
+                out.put_nowait({"type": "slow_down"})
+                continue
+            if turn_task and not turn_task.done():
+                sv.cancel()
+                await turn_task
+            turn_task = asyncio.create_task(
+                run_in_threadpool(sv.handle_audio, value, 16000, emit) if kind == "audio" else
+                run_in_threadpool(sv.handle_text, value, emit, at, 0.0, getattr(listener.stt, "name", "?")))
+    turns_task = asyncio.create_task(run_turns())
+
+    async def time_cap():
+        await asyncio.sleep(protection.max_call_seconds())
+        out.put_nowait({"type": "break", "reason": "time_limit"})
+        await asyncio.sleep(0.2)
+        try:
+            await ws.close(code=4408)
+        except Exception:
+            pass
+    cap_task = asyncio.create_task(time_cap())
+    try:
+        threading.Thread(target=getattr(provider, "warm", lambda: None), daemon=True).start()
+        await run_in_threadpool(sv.greeting, emit)
+        await asyncio.sleep(0)          # let the greeting chunks reach the queue first
+        out.put_nowait({"type": "call", "call_id": agent.session.call_id, "character": ch.id,
+                        "stt": getattr(stt, "name", "?"), "tts": getattr(tts, "name", "?")})
+        await run_in_threadpool(listener.connect)
+        while True:
+            msg = await ws.receive()
+            if msg.get("type") == "websocket.disconnect":
+                break
+            if msg.get("bytes") and listener.open:
+                await run_in_threadpool(listener.feed, msg["bytes"])
+                if debug_audio.enabled():
+                    heard_audio.extend(msg["bytes"])
+                continue
+            if (msg.get("bytes") or '"text"' in (msg.get("text") or "")) and not protection.allow_turn(who):
+                out.put_nowait({"type": "slow_down"})
+                continue
+            if msg.get("bytes"):
+                if turn_task and not turn_task.done():
+                    sv.cancel()
+                    await turn_task
+                turn_task = asyncio.create_task(run_in_threadpool(sv.handle_audio, msg["bytes"], 16000, emit))
+                continue
+            data = json.loads(msg.get("text") or "{}")
+            kind = data.get("type")
+            if kind == "speech_start":
+                heard_audio.clear()
+                await run_in_threadpool(listener.start)
+            elif kind == "speech_end":
+                await run_in_threadpool(debug_audio.save, bytes(heard_audio))
+                await run_in_threadpool(listener.end)
+            elif kind == "speech_drop":
+                await run_in_threadpool(listener.drop)
+            elif kind == "barge_in":
+                sv.cancel()
+            elif kind == "hangup":
+                break
+            elif kind == "byok":
+                # The visitor's own Gemini key: checked once, then held by this call's provider only.
+                from verity.byok import validate
+                from verity.llm import GeminiProvider
+                key = str(data.get("key", ""))
+                ok = await run_in_threadpool(validate, key)
+                if ok:
+                    agent.provider = GeminiProvider(api_key=key.strip())
+                    if not getattr(stt, "live", None):      # a Deepgram call keeps its connection
+                        sv.stt = await run_in_threadpool(make_stt, ws.query_params.get("stt"), key.strip(), None, ch.languages)
+                    sv.tts = await run_in_threadpool(make_tts, ch, ws.query_params.get("tts"), key.strip())
+                del key, data
+                out.put_nowait({"type": "byok", "ok": ok})
+            elif kind == "text":
+                if turn_task and not turn_task.done():
+                    sv.cancel()
+                    await turn_task
+                turn_task = asyncio.create_task(
+                    run_in_threadpool(sv.handle_text, str(data.get("text", ""))[:2000], emit))
+    except WebSocketDisconnect:
+        pass
+    finally:
+        cap_task.cancel()
+        turns_task.cancel()
+        await run_in_threadpool(listener.close)
+        if turn_task:
+            try:
+                await turn_task
+            except Exception:
+                pass
+        await run_in_threadpool(agent.close)
+        from verity.runtime import store_transcript
+        await run_in_threadpool(store_transcript, conn, agent)
+        out.put_nowait(None)
+        try:
+            await send_task
             await ws.close()
         except Exception:
             pass
@@ -190,3 +524,14 @@ def _mount_dashboard() -> None:
 
 
 _mount_dashboard()
+
+from verity.backoffice_routes import router as _backoffice_router  # noqa: E402
+
+app.include_router(_backoffice_router)
+for _route in ("/backoffice", "/backoffice/{slug}", "/developers", "/try-me", "/dashboard/glow",
+               "/dashboard/cornerslice", "/dashboard/kensington", "/dashboard/fixit"):
+    app.add_api_route(_route, _spa_page, methods=["GET"], response_class=HTMLResponse, include_in_schema=False)
+
+from verity.developers_routes import router as _dev_router  # noqa: E402
+
+app.include_router(_dev_router)

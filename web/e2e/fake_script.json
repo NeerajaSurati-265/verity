@@ -1,0 +1,92 @@
+{
+ "large margherita": [
+  {
+   "tool": "add_item",
+   "args": {
+    "item": "margherita",
+    "size": "large"
+   }
+  },
+  "Added, hon! Pickup or delivery?"
+ ],
+ "pickup please": [
+  {
+   "tool": "place_order",
+   "args": {
+    "customer_name": "Ravi",
+    "fulfilment": "pickup"
+   }
+  }
+ ],
+ "make that two": [
+  {
+   "tool": "add_item",
+   "args": {
+    "item": "margherita",
+    "size": "large"
+   }
+  },
+  "Two it is. Shall I place it?"
+ ],
+ "free tomorrow morning": [
+  {
+   "tool": "find_slots",
+   "args": {
+    "day": "2026-07-11",
+    "part_of_day": "morning"
+   }
+  },
+  "I have a few times tomorrow morning. Which suits you?"
+ ],
+ "the first one for a cleaning": [
+  {
+   "tool": "book",
+   "args": {
+    "slot": "S1",
+    "treatment": "cleaning"
+   }
+  }
+ ],
+ "masala chai": [
+  {
+   "tool": "order_room_service",
+   "args": {
+    "items": [
+     {
+      "item": "masala chai",
+      "qty": 1
+     }
+    ]
+   }
+  }
+ ],
+ "cracked 15 inch": [
+  {
+   "tool": "get_quote",
+   "args": {
+    "problem": "cracked 15 inch screen"
+   }
+  },
+  "That's 8,500 rupees."
+ ],
+ "drop it off tomorrow": [
+  {
+   "tool": "book_repair_dropoff",
+   "args": {
+    "device": "Dell laptop",
+    "problem": "cracked 15 inch screen",
+    "day": "2026-07-11",
+    "time": "11:00",
+    "name": "Dev Malhotra"
+   }
+  }
+ ],
+ "about my gst notice": [
+  {
+   "tool": "request_callback",
+   "args": {
+    "reason": "GST notice"
+   }
+  }
+ ]
+}
