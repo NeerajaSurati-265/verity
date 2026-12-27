@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import re
 
-FILLER_WORDS = frozenset("hm hmm hmmm mm mmm um umm ummm uh uhh er erm oh ohh ooh oooh ah ahh aha haha hehe aww yay whoa".split())
+FILLER_WORDS = frozenset("hm hmm hmmm mm mmm um umm ummm uh uhh er erm oh ohh ooh oooh ah ahh aha haha hehe aww yay whoa "
+                         # small talk that is nobody's name ("lovely" is one in India, so it is not here)
+                         "nah ya cheers mate hon gonna wanna gotta awesome righto okey okie thankyou byebye cya alrighty uh-huh dude bro arre yaar".split())
 _HES = r"(?:h+m+|u+m+|u+h+|e+r+m?|m{2,})"
 _ANY = rf"(?:{_HES}|o+h+|a+h+|aha+|a+w+w)"
 _OPEN = re.compile(rf"^\W*({_ANY})\b[\s,.!…\-–—]+", re.I)
@@ -202,9 +204,9 @@ class Manners:
         if kind != "bye" and self._may_offer(text, lang):
             self.offered = True
             return "OFFER"
-        if kind == "bye" or kind == "done" or _ASKED.search(last_line):
-            return "GOODBYE" if kind == "bye" or _ASKED.search(last_line) else "ANYTHING_ELSE"
-        return "ANYTHING_ELSE"
+        # "That's all, thanks" ends the call, but not as the answer to another question ("How are you?" "I'm good, thanks").
+        over = kind == "bye" or _ASKED.search(last_line) or (kind == "done" and not last_line.rstrip().endswith("?"))
+        return "GOODBYE" if over else "ANYTHING_ELSE"
 
     def offer_line(self, lang: str) -> str:
         o = self.character.offer

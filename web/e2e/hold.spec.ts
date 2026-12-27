@@ -6,6 +6,7 @@ test.use({ launchOptions: { args: ["--use-fake-ui-for-media-stream", "--use-fake
 test("hold to talk sends sound only while the button is down", async ({ page }) => {
   let audio = 0;
   page.on("websocket", (ws) => ws.on("framesent", (f) => { if (typeof f.payload !== "string") audio++; }));
+  await page.setViewportSize({ width: 1366, height: 768 });      // the fullest stage on a small laptop
   await page.goto("/talk/gina");
   await page.getByRole("button", { name: "Start talking" }).click();
   await expect(page.getByText("Best with earphones.")).toBeVisible();
@@ -14,6 +15,9 @@ test("hold to talk sends sound only while the button is down", async ({ page }) 
   await expect(hold).toBeDisabled();                           // the intro cannot be interrupted
   await expect(hold).toBeEnabled({ timeout: 30_000 });
   expect(audio).toBe(0);
+  await expect(page.getByTestId("call-state")).toHaveText("Hold to talk");
+  for (const l of [hold, page.getByLabel("Message"), page.getByRole("button", { name: "Mute" }), page.getByRole("img", { name: /Gina/ })]) await expect(l).toBeInViewport({ ratio: 0.97 });
+  await page.screenshot({ path: "../docs/v2/screenshots/call-hold-1366x768.png" });
   await page.waitForTimeout(1500);
   expect(audio).toBe(0);
   await hold.hover();

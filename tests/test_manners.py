@@ -277,3 +277,35 @@ def test_kirans_goodbye_is_the_same_for_everybody(domain_agent, demo, clock, dom
 def test_manners_of_a_new_call_are_clean():
     m = Manners(characters.get("gina"))
     assert not (m.offered or m.sour or m.task_done) and m.closing_line("bye", "Hello?") == "GOODBYE"
+
+
+def test_thats_all_ends_the_call_but_im_good_does_not():
+    m = Manners(characters.get("max"))
+    assert m.closing_line("No, that's all, thanks!", "Let me know if you need help with your own machine.") == "GOODBYE"
+    assert m.closing_line("I'm good, thanks", "How are you going, mate?") == "ANYTHING_ELSE"
+
+
+@pytest.mark.parametrize("device", ["HP Pavilion", "HP", "Dell"])
+def test_max_can_read_back_the_laptop_the_caller_named(device, domain_agent, domains_db):
+    a, _ = domain_agent("max", [LLMResponse("", [ToolCall("book_repair_dropoff", {
+        "device": device, "problem": "broken keyboard", "day": "2026-07-11", "time": "11:00", "name": "Dev Malhotra"})])])
+    r = a.respond(f"I want to drop off my {device} with a broken keyboard on 2026-07-11 at 11:00. Name's Dev Malhotra.")
+    assert r.action == "proposed" and not r.guard_blocked and f"your {device}" in r.reply
+
+
+def test_a_person_with_a_laptop_name_is_still_somebody_else(domain_agent, domains_db):
+    a, p = domain_agent("max", [])
+    assert a.respond("Is your Mr Dell's laptop ready?").reply == a.text("OTHER_PERSON") and not p.requests
+
+
+def test_every_closing_line_gets_past_the_guard_after_a_real_conversation(domain_agent, make_agent, domains_db):
+    """The guard once took a goodbye for a name; the caller heard "I can't share that" instead."""
+    for cid in PLAYED:
+        ch = characters.get(cid)
+        a = domain_agent(cid, ["Sure."])[0] if ch.engine == "domain" else make_agent(["Sure."], character=ch, india=True)[0]
+        a.respond("Nah, thanks. Cheers. I'm good. See ya. Have a good day. Bye now. Is the shop open?")
+        for lines in (ch.texts, *ch.texts_in.values()):
+            for key in ("ANYTHING_ELSE", "GOODBYE"):
+                if key in lines:
+                    g = a.guard.check(lines[key])
+                    assert not g.blocked, (cid, key, g.reasons)

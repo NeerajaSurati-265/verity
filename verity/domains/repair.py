@@ -29,7 +29,7 @@ _MAKE = (r"(?:Dell|HP|Lenovo|ASUS|Acer|Apple|MSI|Samsung|Microsoft|MacBook|Think
          r"Vostro|Latitude|Alienware|XPS|VivoBook|ZenBook|ROG|TUF|Aspire|Nitro|Predator|Swift|Legion|Yoga|Surface|Air|Pro|Galaxy\s+Book)")
 _RUN = rf"{_MAKE}(?:[ -]{_MAKE}|\s+[A-Z]?\d{{1,4}}[A-Z]?)*"
 # "my Lenovo ThinkPad", "Dell laptop", "HP Pavilion 14"; never "Mr Dell", "Michael Dell" or "Dell's laptop".
-_DEVICE = re.compile(rf"(?:(?<=\ba )|(?<=\ban )|(?<=\bmy )|(?<=\bthe )|(?<=\bthis )){_RUN}\b(?!'s)|\b{_RUN}(?=\s+(?:laptop|notebook|computer|pc)\b)"
+_DEVICE = re.compile(rf"(?:(?<=\ba )|(?<=\ban )|(?<=\bmy )|(?<=\byour )|(?<=\bthe )|(?<=\bthis )){_RUN}\b(?!'s)|\b{_RUN}(?=\s+(?:laptop|notebook|computer|pc)\b)"
                      rf"|(?:^|(?<=[,.:] )){_MAKE}[ -]{_RUN}\b(?!'s)", re.I)
 
 

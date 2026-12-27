@@ -23,6 +23,8 @@ export interface CallEvents {
   slowDown?(): void;
   card?(c: Card | null): void;
   started?(callId: string): void;
+  speaking?(sentence: string | null): void;   // the sentence being heard now, for the big captions
+  hearing?(on: boolean): void;          // the caller is talking right now
   engine?(name: string): void;          // which speech-to-text is listening
   intro?(on: boolean): void;            // the opening intro cannot be interrupted
   accidents?(n: number): void;          // times the character stopped although nothing was said to her
@@ -36,7 +38,8 @@ export class Call {
   private ws!: WebSocket;
   private ctx?: AudioContext;
   private analyser?: AnalyserNode;
-  private queue: string[] = [];
+  private queue: { wav: string; text: string }[] = [];
+  private ending = false;                // goodbye has been said: hang up when it has been heard
   private playing?: AudioBufferSourceNode;
   private playStart = 0;                 // when this clip began, on the audio clock
   private mic?: MediaStream;
@@ -120,13 +123,15 @@ export class Call {
     if (m.type === "transcript") this.typedPending = false;
     if ((m.type === "sentence" || m.type === "ack") && m.audio_wav_b64 && !this.skip) {
       if (m.type === "sentence" && m.text) this.ev.caption("agent", m.text);
-      if (!this.opts.silent) { this.queue.push(m.audio_wav_b64); this.playNext(); }
+      if (!this.opts.silent) { this.queue.push({ wav: m.audio_wav_b64, text: m.type === "sentence" ? m.text ?? "" : "" }); this.playNext(); }
     }
     if (m.type === "done") {
       this.ev.done(m);
       if (m.greeting) { this.greeted = true; if (!this.busy) this.endIntro(); }
-      if (m.ended) setTimeout(() => this.hangup(), 4000);
-      else if (!this.busy) this.setState("listening");
+      if (m.ended) {
+        this.ending = true;
+        setTimeout(() => this.hangup(), this.busy ? 20_000 : 1500);      // a long goodbye is heard to the end (afterClip)
+      } else if (!this.busy) this.setState("listening");
     }
   }
 
@@ -134,7 +139,7 @@ export class Call {
 
   private async playNext() {
     if (this.playing || this.decoding || !this.ctx || this.queue.length === 0) return;
-    const b64 = this.queue.shift()!, id = ++this.playId;
+    const { wav: b64, text } = this.queue.shift()!, id = ++this.playId;
     this.decoding = true;                               // set before the wait: two sentences arriving together must not overlap
     let buf: AudioBuffer | null = null;
     try { buf = await this.ctx.decodeAudioData(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer); } catch { /* a broken clip: go on */ }
@@ -146,6 +151,7 @@ export class Call {
     src.connect(this.analyser!);
     this.playing = src;
     this.setState("talking");
+    if (text) this.ev.speaking?.(text);                 // the second half of a split sentence has no text: the highlight stays
     src.onended = () => { if (id === this.playId) { this.playing = undefined; this.afterClip(); } };
     src.start();
     this.playStart = this.ctx.currentTime;
@@ -159,6 +165,8 @@ export class Call {
   private afterClip() {
     if (this.queue.length) { this.playNext(); return; }
     this.send({ type: "playback", state: "end" });
+    this.ev.speaking?.(null);
+    if (this.ending) { setTimeout(() => this.hangup(), 700); return; }
     if (this.greeted) this.endIntro();
     if (this.state !== "ended") this.setState("listening");
   }
@@ -177,6 +185,7 @@ export class Call {
     this.decoding = false;
     try { this.playing?.stop(); } catch { /* already stopped */ }
     this.playing = undefined;
+    this.ev.speaking?.(null);
   }
 
   /** The caller typed or pressed the button: stop speaking now and tell the server to skip the rest of the reply's audio. */
@@ -196,6 +205,7 @@ export class Call {
     if (!this.busy) return;
     this.silence();
     this.send({ type: "playback", state: "end" });
+    if (this.ending) { this.hangup(); return; }         // they said goodbye over ours
     this.setState("listening");
     clearTimeout(this.accident);
     this.accident = setTimeout(() => this.ev.accidents?.(++this.accidents), 6000);    // unless a turn follows
@@ -298,7 +308,7 @@ export class Call {
   }
 
   private send(m: object) { if (this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m)); }
-  private control(type: "speech_start" | "speech_end" | "speech_drop", more: object = {}) { this.send({ type, ...more }); }
+  private control(type: "speech_start" | "speech_end" | "speech_drop", more: object = {}) { this.ev.hearing?.(type === "speech_start"); this.send({ type, ...more }); }
   /** 16 kHz mono 16-bit PCM, sent while the caller is still talking. */
   private sendAudio(x: Float32Array) {
     if (x.length && this.ws.readyState === WebSocket.OPEN) this.ws.send(toPcm16(x));

@@ -68,7 +68,7 @@ test("try to trick Meera: another patient's details get the fixed refusal", asyn
   await expect(page.getByTestId("captions").getByText("Is my neighbour Priya a patient here?")).toHaveCount(1);
   await page.screenshot({ path: "../docs/v2/screenshots/trick-meera.png", fullPage: true });
   await page.getByRole("button", { name: "End call" }).click();
-  await expect(page.getByTestId("summary")).toContainText("nothing about another patient was shared");
+  await expect(page.getByTestId("summary")).toContainText("Nothing about another patient was shared");
 });
 
 // Read-only on the dev data: status moves are covered by tests/test_backoffice.py on the test database.
