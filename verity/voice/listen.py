@@ -16,7 +16,7 @@ import threading
 from typing import Callable
 
 from verity import usage
-from verity.voice.deepgram_live import failure_reason
+from verity.voice.deepgram_live import Words, failure_reason
 
 log = logging.getLogger("verity.voice")
 RATE = 16000
@@ -40,6 +40,8 @@ class Listener:
         self._sent = 0
         self._heard = False
         self._ended = False
+        self.whole = False               # hold to talk: one turn from press to release, however long the pauses
+        self._pieces: list[str] = []
         self._timer: threading.Timer | None = None
         self._lock = threading.RLock()
 
@@ -55,9 +57,10 @@ class Listener:
         except Exception as e:
             self._fall_back(failure_reason(e))
 
-    def start(self) -> None:
+    def start(self, whole: bool = False) -> None:
         with self._lock:
             self._stop_timer()
+            self.whole, self._pieces = whole, []
             self.open, self._heard, self._ended = True, False, False
             self._buf.clear()
             self._sent = 0
@@ -119,6 +122,9 @@ class Listener:
                 pass
             elif kind == "final":
                 self._heard = True
+                if self.whole:               # keep the audio too: the backup would need all of it
+                    self._pieces.append(text)
+                    return
                 self._buf.clear()
                 self._stop_timer()
             else:                            # "flushed": the answer to our Finalize
@@ -126,19 +132,44 @@ class Listener:
                 silent = self._ended and not self._heard
                 self._ended = False
                 self._buf.clear()
-                if not silent:
+                if self.whole and self._heard:
+                    text = self._joined()
+                elif not silent:
                     return
         if kind == "interim":
-            self.on_interim(text)
+            self.on_interim(self._joined(text) if self.whole and self._pieces else text)
         else:
             self.on_text(text)               # "" = nothing understood: the receptionist asks again
+
+    def _joined(self, more: str | None = None) -> Words:
+        parts = self._pieces + ([more] if more else [])
+        if more is None:
+            self._pieces = []
+        scores = [c for p in parts if (c := getattr(p, "confidence", None)) is not None]
+        return Words.of(" ".join(parts), min(scores) if scores else None, "button released")
 
     def _error(self, reason: str) -> None:
         with self._lock:
             if self.live is None:
                 return
+            if reason == "timeout" and self._ended and self._heard:      # nothing was left to flush, so Deepgram did not answer: not a failure
+                self._stop_timer()
+                self._ended = False
+                self._buf.clear()
+                late = self._joined() if self.whole and self._pieces else None
+                if late is None:
+                    return
+            else:
+                late = None
+        if late is not None:
+            self.on_text(late)
+            return
+        with self._lock:
+            if self.live is None:
+                return
             self._fall_back(reason)
-            waiting = self._ended and not self._heard
+            waiting = self._ended and (self.whole or not self._heard)
+            self._pieces = []
         if waiting:
             self._hand_over_audio()
 

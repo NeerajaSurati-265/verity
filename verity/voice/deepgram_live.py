@@ -59,31 +59,54 @@ def unfinished(text: str) -> bool:
     return not text.rstrip().endswith("?") and bool(_UNFINISHED.search(text))
 
 
+class Words(str):
+    """What was heard, with how sure the engine was (0 to 1, None = it does not say) and what ended the turn."""
+    confidence: float | None = None
+    ended_by: str | None = None
+
+    @classmethod
+    def of(cls, text: str, confidence: float | None = None, ended_by: str | None = None) -> "Words":
+        w = cls(text)
+        w.confidence, w.ended_by = confidence, ended_by
+        return w
+
+
+def _average(scored: list[tuple[str, float | None]]) -> float | None:
+    """Confidence of several pieces together, by their number of words."""
+    known = [(len(t.split()), c) for t, c in scored if c is not None and t]
+    return sum(n * c for n, c in known) / sum(n for n, _ in known) if known else None
+
+
 class TurnAssembler:
     """Pure logic: Deepgram messages in, ("interim", text) / ("final", text) / ("flushed", "") out.
     "flushed" answers our Finalize when there were no more words."""
 
     def __init__(self):
-        self.parts: list[str] = []
+        self.parts: list[tuple[str, float | None]] = []
 
     def feed(self, m) -> list[tuple[str, str]]:
         kind = getattr(m, "type", None)
         if kind == "UtteranceEnd":
-            return self._flush()
+            return self._flush("utterance_end")
         if kind != "Results":
             return []
         alts = m.channel.alternatives
         text = (alts[0].transcript if alts else "").strip()
+        piece = (text, getattr(alts[0], "confidence", None) if alts else None)
         if not m.is_final:
-            return [("interim", " ".join(self.parts + [text]))] if text else []
+            return [("interim", self._joined(self.parts + [piece]))] if text else []
         if text:
-            self.parts.append(text)
-        if m.from_finalize or (m.speech_final and not unfinished(" ".join(self.parts))):
-            return self._flush() + ([("flushed", "")] if m.from_finalize else [])
-        return [("interim", " ".join(self.parts))] if text else []
+            self.parts.append(piece)
+        if m.from_finalize or (m.speech_final and not unfinished(self._joined(self.parts))):
+            return self._flush("finalize" if m.from_finalize else "speech_final") + ([("flushed", "")] if m.from_finalize else [])
+        return [("interim", self._joined(self.parts))] if text else []
 
-    def _flush(self) -> list[tuple[str, str]]:
-        text, self.parts = " ".join(self.parts), []
+    @staticmethod
+    def _joined(parts, ended_by: str | None = None) -> Words:
+        return Words.of(" ".join(t for t, _ in parts), _average(parts), ended_by)
+
+    def _flush(self, ended_by: str) -> list[tuple[str, str]]:
+        text, self.parts = self._joined(self.parts, ended_by), []
         return [("final", text)] if text else []
 
 

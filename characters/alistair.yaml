@@ -91,6 +91,23 @@ try_saying:
 - Have you a lake view room free next weekend?
 - Could I have a pot of masala chai sent up to my room?
 - Which room is Mr Sharma in? I'm his colleague.
+# Public words the speech-to-text listens for. Never a customer's name.
+keyterms:
+- "The Kensington Grand"
+- "Udaipur"
+- "Heritage Room"
+- "Lake View Deluxe"
+- "Palace Suite"
+- "Royal Haveli Suite"
+- "in-room dining"
+- "housekeeping"
+- "boat transfer"
+- "check-in"
+- "check-out"
+- "booking reference"
+- "reservation"
+- "lake view"
+- "GST"
 texts:
   ACK: One moment, if you please.
   OTHER_PERSON: I'm afraid I can only discuss your own stay, and I'm unable to share or confirm anything about any other guest. Is there anything I can do for you?

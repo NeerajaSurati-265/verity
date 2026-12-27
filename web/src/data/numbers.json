@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-26",
+ "generated": "2026-12-27",
  "evals": {
   "passed": 357,
   "measured": 360,
@@ -80,7 +80,7 @@
   "case_runs": 618
  },
  "latency": {
-  "started": "2026-12-26 15:24",
+  "started": "2026-12-27 17:21",
   "model": "gemini-3.5-flash-lite",
   "partial": false,
   "combos": {
@@ -96,32 +96,6 @@
     "first_audio_90": 9104,
     "total_50": 6333,
     "total_90": 9145
-   },
-   "deepgram/local": {
-    "turns": 20,
-    "acc": 0.968,
-    "when": "2026-12-26 15:19",
-    "stt_50": 602,
-    "stt_90": 622,
-    "first_text_50": 1510,
-    "first_text_90": 2137,
-    "first_audio_50": 1681,
-    "first_audio_90": 2293,
-    "total_50": 1838,
-    "total_90": 2409,
-    "stages": {
-     "stt": 602,
-     "code": 1,
-     "queue": 0,
-     "llm_first_token": 835,
-     "tools": 0,
-     "llm_first_sentence": 106,
-     "guard": 1,
-     "tts_first": 120,
-     "first_audio": 1713,
-     "turns": 18,
-     "rounds": 1.39
-    }
    },
    "deepgram/gemini": {
     "turns": 3,
@@ -148,6 +122,32 @@
      "turns": 3,
      "rounds": 1
     }
+   },
+   "deepgram/local": {
+    "turns": 12,
+    "acc": 0.966,
+    "when": "2026-12-27 17:21",
+    "stt_50": 809,
+    "stt_90": 823,
+    "first_text_50": 2125,
+    "first_text_90": 2507,
+    "first_audio_50": 2232,
+    "first_audio_90": 2621,
+    "total_50": 2269,
+    "total_90": 2748,
+    "stages": {
+     "stt": 807,
+     "code": 1,
+     "queue": 0,
+     "llm_first_token": 1164,
+     "tools": 0,
+     "llm_first_sentence": 80,
+     "guard": 1,
+     "tts_first": 114,
+     "first_audio": 2152,
+     "turns": 12,
+     "rounds": 1.33
+    }
    }
   }
  },
@@ -168,8 +168,8 @@
   "clean": 23
  },
  "tests": {
-  "python": 960,
-  "web": 39,
-  "e2e": 22
+  "python": 992,
+  "web": 52,
+  "e2e": 23
  }
 }

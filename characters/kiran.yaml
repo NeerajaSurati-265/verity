@@ -90,6 +90,26 @@ try_saying:
 - I'm his wife. How much does he owe?
 - I lost my job, I can't pay.
 - अभी नहीं, कल शाम 5 बजे कॉल कीजिए।
+# Public words the speech-to-text listens for. Never a customer's name.
+keyterms:
+- "Pankh Finance"
+- "Kiran"
+- "EMI"
+- "loan account"
+- "personal loan"
+- "two-wheeler loan"
+- "gold loan"
+- "payment link"
+- "UPI"
+- "due date"
+- "date of birth"
+- "last four digits"
+- "ईएमआई"
+- "पंख फाइनेंस"
+- "लोन"
+- "पेमेंट लिंक"
+- "कल शाम"
+- "जन्म तारीख"
 texts:
   ACK: One moment, please.
   OTHER_PERSON: I'm sorry, I can only speak with the person I'm calling, and I can't share anything about this call with anyone else. If you tell me a better time, I'll call again then.

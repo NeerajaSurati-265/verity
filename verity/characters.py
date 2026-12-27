@@ -134,6 +134,9 @@ class Character(_Strict):
     verification: Verification
     handover: Handover = Field(default_factory=Handover)
     try_saying: list[str]
+    # Words the speech-to-text should expect: menu items, staff, rooms. Public words only, never a customer's name: listening harder for
+    # real customers' names would treat them differently from made-up ones.
+    keyterms: list[str] = Field(default_factory=list)
     # Fixed caller-facing lines (refusals etc.), by constant name. Missing keys
     # fall back to verity.prompts. Same wording whatever the truth (CLAUDE.md s6).
     texts: dict[str, str] = Field(default_factory=dict)
@@ -176,6 +179,15 @@ class Character(_Strict):
     def _langs(cls, v: list[str]) -> list[str]:
         if not v or any(not re.fullmatch(r"[a-z]{2}", x) for x in v):
             raise ValueError("languages must be two-letter codes, e.g. [en]")
+        return v
+
+    @field_validator("keyterms")
+    @classmethod
+    def _keyterms(cls, v: list[str]) -> list[str]:
+        if len(v) > 50 or len(" ".join(v)) > 1200:
+            raise ValueError("at most 50 keyterms (Deepgram takes 500 tokens and advises 20 to 50 terms)")
+        if any(not t.strip() or re.search(r"[,;:\n]", t) for t in v):
+            raise ValueError("a keyterm is one word or phrase, without commas, colons or line breaks")
         return v
 
     @field_validator("try_saying")

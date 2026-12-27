@@ -1,0 +1,124 @@
+{
+ "synthetic voice": {
+  "measured": "2026-12-27",
+  "phrases": 9,
+  "Whisper small.en (your last test)": {
+   "words_right": 0.753,
+   "exact": 1,
+   "wrong": {
+    "1": [
+     "paneer tikka -> panel thicker",
+     "garlic knots -> cardigan molds"
+    ],
+    "2": [
+     "masala -> mezzola"
+    ],
+    "3": [
+     "meenakshi iyer -> minachi ayo"
+    ],
+    "4": [
+     "dev malhotra -> dhirmal haptra"
+    ],
+    "5": [
+     "(nothing) -> of"
+    ],
+    "6": [
+     "(nothing) -> details"
+    ],
+    "8": [
+     "is -> it's",
+     "kavita nair free -> tavidan nafri"
+    ],
+    "9": [
+     "(nothing) -> the",
+     "(nothing) -> of"
+    ]
+   }
+  },
+  "Whisper + keyterms (backup now)": {
+   "words_right": 0.831,
+   "exact": 1,
+   "wrong": {
+    "1": [
+     "knots -> mousse"
+    ],
+    "2": [
+     "a -> (missing)",
+     "a -> (missing)"
+    ],
+    "3": [
+     "meenakshi iyer -> minachi aayu"
+    ],
+    "4": [
+     "dev malhotra -> dhirmal haptra"
+    ],
+    "5": [
+     "(nothing) -> of"
+    ],
+    "6": [
+     "(nothing) -> details"
+    ],
+    "8": [
+     "kavita -> tavid"
+    ],
+    "9": [
+     "(nothing) -> the",
+     "(nothing) -> of"
+    ]
+   }
+  },
+  "Deepgram, old settings": {
+   "words_right": 0.814,
+   "exact": 2,
+   "wrong": {
+    "1": [
+     "paneer tikka -> pannier thicker"
+    ],
+    "2": [
+     "masala -> mazor"
+    ],
+    "3": [
+     "meenakshi iyer -> minachiaya"
+    ],
+    "4": [
+     "dev malhotra -> devmal hakta"
+    ],
+    "5": [
+     "(nothing) -> of"
+    ],
+    "8": [
+     "kavita nair -> david and neil"
+    ],
+    "9": [
+     "(nothing) -> the",
+     "(nothing) -> of"
+    ]
+   }
+  },
+  "Deepgram + keyterms (now)": {
+   "words_right": 0.809,
+   "exact": 3,
+   "wrong": {
+    "1": [
+     "paneer tikka -> pannier ticker"
+    ],
+    "3": [
+     "meenakshi iyer -> minachiaya"
+    ],
+    "4": [
+     "dev malhotra -> devmal hakta"
+    ],
+    "5": [
+     "(nothing) -> of"
+    ],
+    "8": [
+     "is doctor kavita nair -> इस डॉक्टर david and neil"
+    ],
+    "9": [
+     "(nothing) -> the",
+     "(nothing) -> of"
+    ]
+   }
+  }
+ }
+}

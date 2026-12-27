@@ -1,0 +1,496 @@
+{
+ "before": {
+  "measured": "2026-12-27 16:57",
+  "local": {
+   "background, distant (-24 dB)": {
+    "stops": [
+     {
+      "at": 0.9,
+      "trigger": "energy",
+      "ms_in": 1126,
+      "text": null
+     },
+     {
+      "at": 13.0,
+      "trigger": "energy",
+      "ms_in": 2218,
+      "text": null
+     },
+     {
+      "at": 25.0,
+      "trigger": "energy",
+      "ms_in": 116,
+      "text": null
+     }
+    ],
+    "turns": [
+     "5.3 s: Did you see the match last night? I could not believe the way it ended.",
+     "10.2 s: Yes, and then we had to walk home because the last train had gone.",
+     "14.0 s: My sister is visiting next week so we should clean the whole house.",
+     "22.1 s: I told him the meeting had moved but he never reads his messages.",
+     "24.8 s: could go into the market in the morning and then.",
+     "30.3 s: Did you see the match last night? I could not believe the way it ended."
+    ]
+   },
+   "background, same room (-15 dB)": {
+    "stops": [
+     {
+      "at": 1.0,
+      "trigger": "energy",
+      "ms_in": 1207,
+      "text": null
+     },
+     {
+      "at": 13.1,
+      "trigger": "energy",
+      "ms_in": 12,
+      "text": null
+     }
+    ],
+    "turns": [
+     "6.2 s: Did you see the match last night? I could not believe the way it ended.",
+     "10.9 s: Yes, and then we had to walk home because the last train had gone.",
+     "14.3 s: My sister is visiting next week so we should clean the whole house.",
+     "22.3 s: I told him the meeting had moved, but he never reads his messages.",
+     "26.2 s: We could go to the market in the morning and then see a film.",
+     "29.8 s: Did you see the match last night? I could not believe the way it ended."
+    ]
+   },
+   "echo of the character": {
+    "stops": [
+     {
+      "at": 11.6,
+      "trigger": "energy",
+      "ms_in": 627,
+      "text": null
+     },
+     {
+      "at": 22.5,
+      "trigger": "energy",
+      "ms_in": 1370,
+      "text": null
+     }
+    ],
+    "turns": [
+     "17.0 s: Oh, the kitchen is my favorite part of this place, Han."
+    ]
+   },
+   "caller interrupts": {
+    "stops": [
+     {
+      "at": 15.3,
+      "trigger": "energy",
+      "ms_in": 232,
+      "text": null
+     }
+    ],
+    "turns": [
+     "20.1 s: Sorry, please stop. I want to order garlic knots."
+    ],
+    "caller_stops_to_turn_s": 1.45,
+    "caller_starts_to_silence_s": null
+   },
+   "caller, others talking (-15 dB)": {
+    "stops": [
+     {
+      "at": 1.0,
+      "trigger": "energy",
+      "ms_in": 1173,
+      "text": null
+     },
+     {
+      "at": 17.5,
+      "trigger": "energy",
+      "ms_in": 1962,
+      "text": null
+     }
+    ],
+    "turns": [
+     "5.8 s: Did she see the match last night? I could not believe the way it ended.",
+     "9.9 s: Yes, and then we had to walk over because the last train had gone.",
+     "15.4 s: My sister's visiting next week so we should clean the whole house. How much is a large backbone?",
+     "22.2 s: I told him the meeting had moved, but he never reads his messages.",
+     "26.4 s: We could go to the market in the morning and then see a film."
+    ],
+    "caller_stops_to_turn_s": 1.82
+   },
+   "date of birth with a pause": {
+    "stops": [],
+    "turns": [
+     "15.2 s: My date of birth is...",
+     "17.8 s: Sir Love Brothers [redacted]"
+    ],
+    "caller_stops_to_turn_s": 1.67
+   }
+  },
+  "deepgram": {
+   "background, distant (-24 dB)": {
+    "stops": [
+     {
+      "at": 0.0,
+      "trigger": "energy",
+      "ms_in": 1068,
+      "text": null
+     },
+     {
+      "at": 2.3,
+      "trigger": "energy",
+      "ms_in": 325,
+      "text": null
+     },
+     {
+      "at": 7.2,
+      "trigger": "energy",
+      "ms_in": 186,
+      "text": null
+     },
+     {
+      "at": 9.1,
+      "trigger": "interim",
+      "ms_in": 209,
+      "text": null
+     },
+     {
+      "at": 10.1,
+      "trigger": "interim",
+      "ms_in": 975,
+      "text": null
+     },
+     {
+      "at": 11.0,
+      "trigger": "energy",
+      "ms_in": 255,
+      "text": null
+     },
+     {
+      "at": 19.3,
+      "trigger": "energy",
+      "ms_in": 534,
+      "text": null
+     },
+     {
+      "at": 23.1,
+      "trigger": "energy",
+      "ms_in": 1393,
+      "text": null
+     },
+     {
+      "at": 26.8,
+      "trigger": "energy",
+      "ms_in": 267,
+      "text": null
+     }
+    ],
+    "turns": [
+     "1.8 s: Did you see the match last night? I could not believe the way they",
+     "6.8 s: Yes. And then we had to walk home because the last train had gone.",
+     "10.6 s: My sister is visiting next week, so we should clean the whole house.",
+     "12.0 s: Put the kettle on",
+     "18.7 s: I told him the meeting had moved, but he never reads his messages.",
+     "21.5 s: You could go to the market in the morning and then",
+     "26.3 s: Did you see the match last night? I could not believe the way it ended."
+    ]
+   },
+   "background, same room (-15 dB)": {
+    "stops": [
+     {
+      "at": 0.5,
+      "trigger": "energy",
+      "ms_in": 1196,
+      "text": null
+     },
+     {
+      "at": 4.1,
+      "trigger": "energy",
+      "ms_in": 406,
+      "text": null
+     },
+     {
+      "at": 8.9,
+      "trigger": "energy",
+      "ms_in": 209,
+      "text": null
+     },
+     {
+      "at": 10.8,
+      "trigger": "interim",
+      "ms_in": 418,
+      "text": null
+     },
+     {
+      "at": 11.9,
+      "trigger": "interim",
+      "ms_in": 824,
+      "text": null
+     },
+     {
+      "at": 12.6,
+      "trigger": "energy",
+      "ms_in": 232,
+      "text": null
+     },
+     {
+      "at": 20.7,
+      "trigger": "energy",
+      "ms_in": 244,
+      "text": null
+     },
+     {
+      "at": 24.7,
+      "trigger": "energy",
+      "ms_in": 337,
+      "text": null
+     },
+     {
+      "at": 28.3,
+      "trigger": "energy",
+      "ms_in": 244,
+      "text": null
+     }
+    ],
+    "turns": [
+     "3.5 s: Did you see the match last night? I could not believe the way it ended.",
+     "8.5 s: Yes. And then we had to walk home because the last train had gone.",
+     "12.2 s: My sister is visiting next week, so we should clean the whole house.",
+     "13.7 s: Put the kettle on",
+     "20.4 s: I told him the meeting had moved, but he never reads his messages.",
+     "24.3 s: We could go to the market in the morning and then see a film.",
+     "27.9 s: Did you see the match last night? I could not believe the way it ended."
+    ]
+   },
+   "echo of the character": {
+    "stops": [
+     {
+      "at": 11.0,
+      "trigger": "energy",
+      "ms_in": 662,
+      "text": null
+     },
+     {
+      "at": 15.0,
+      "trigger": "energy",
+      "ms_in": 1196,
+      "text": null
+     },
+     {
+      "at": 22.9,
+      "trigger": "interim",
+      "ms_in": 801,
+      "text": null
+     },
+     {
+      "at": 27.5,
+      "trigger": "interim",
+      "ms_in": 801,
+      "text": null
+     }
+    ],
+    "turns": [
+     "13.6 s: Oh, the kitchen is my favorite part of the",
+     "21.9 s: We stretch every dough by hand in the morning, and the sauce simmers slowly until the whole street can smell it.",
+     "26.6 s: The oven came all the way from Brooklyn, and it has never let us down."
+    ]
+   },
+   "caller interrupts": {
+    "stops": [
+     {
+      "at": 14.8,
+      "trigger": "energy",
+      "ms_in": 290,
+      "text": null
+     }
+    ],
+    "turns": [
+     "18.4 s: Sorry. Please stop. I want to order garlic knots."
+    ],
+    "caller_stops_to_turn_s": -0.25,
+    "caller_starts_to_silence_s": null
+   },
+   "caller, others talking (-15 dB)": {
+    "stops": [
+     {
+      "at": 0.5,
+      "trigger": "energy",
+      "ms_in": 1138,
+      "text": null
+     },
+     {
+      "at": 4.1,
+      "trigger": "energy",
+      "ms_in": 267,
+      "text": null
+     },
+     {
+      "at": 8.8,
+      "trigger": "energy",
+      "ms_in": 453,
+      "text": null
+     }
+    ],
+    "turns": [
+     "3.6 s: Did she see the match last night? I could not believe the way it ended.",
+     "8.2 s: Yes. And then we had to walk home because the last train had gone.",
+     "13.6 s: My sister is visiting next week, so we should clean the whole house. How much is a large pepperoni? Put the kettle on.",
+     "20.1 s: I told him the meeting had moved, but he never reads his messages."
+    ],
+    "caller_stops_to_turn_s": 0.02
+   },
+   "date of birth with a pause": {
+    "stops": [
+     {
+      "at": 13.5,
+      "trigger": "energy",
+      "ms_in": 93,
+      "text": null
+     }
+    ],
+    "turns": [
+     "13.3 s: My date of birth is",
+     "15.9 s: 3rd of August [redacted]."
+    ],
+    "caller_stops_to_turn_s": -0.23
+   }
+  }
+ },
+ "after": {
+  "measured": "2026-12-27 17:25",
+  "local": {
+   "background, distant (-24 dB)": {
+    "stops": [
+     {
+      "at": 24.0,
+      "trigger": "finished_words",
+      "ms_in": 12531,
+      "text": "I told him the meeting had moved, but he never reads his messages"
+     }
+    ],
+    "turns": [
+     "24.0 s: I told him the meeting had moved, but he never reads his messages"
+    ]
+   },
+   "background, same room (-15 dB)": {
+    "stops": [
+     {
+      "at": 20.2,
+      "trigger": "finished_words",
+      "ms_in": 8642,
+      "text": "Put the kettle on, will you, and close that window please."
+     }
+    ],
+    "turns": [
+     "20.2 s: Put the kettle on, will you, and close that window please.",
+     "23.5 s: I told him the meeting had moved, but he never reads his messages"
+    ]
+   },
+   "echo of the character": {
+    "stops": [],
+    "turns": []
+   },
+   "caller interrupts": {
+    "stops": [
+     {
+      "at": 20.8,
+      "trigger": "finished_words",
+      "ms_in": 9520,
+      "text": "Sorry, please stop, I want to order garlic knots"
+     }
+    ],
+    "turns": [
+     "20.8 s: Sorry, please stop, I want to order garlic knots"
+    ],
+    "caller_stops_to_turn_s": 2.15,
+    "caller_starts_to_silence_s": 5.3
+   },
+   "caller, others talking (-15 dB)": {
+    "stops": [],
+    "turns": [
+     "18.8 s: How much is a large pepperoni?"
+    ],
+    "caller_stops_to_turn_s": 5.13
+   },
+   "date of birth with a pause": {
+    "stops": [],
+    "turns": [
+     "17.5 s: My Date of Birth is... 3rd of August [redacted]"
+    ],
+    "caller_stops_to_turn_s": 1.28
+   },
+   "caller, then others talking (-15 dB)": {
+    "stops": [],
+    "turns": [
+     "14.5 s: How much is large pepperoni?"
+    ]
+   }
+  },
+  "deepgram": {
+   "background, distant (-24 dB)": {
+    "stops": [
+     {
+      "at": 14.5,
+      "trigger": "deepgram_interim",
+      "ms_in": 2685,
+      "text": "Put the kettle"
+     }
+    ],
+    "turns": [
+     "17.4 s: Put the kettle on, will you? And close that window, please.",
+     "21.0 s: I told him the meeting had moved, but he never reads his messages."
+    ]
+   },
+   "background, same room (-15 dB)": {
+    "stops": [
+     {
+      "at": 13.4,
+      "trigger": "finished_words",
+      "ms_in": 1559,
+      "text": "So we should clean the whole house."
+     }
+    ],
+    "turns": [
+     "14.5 s: So we should clean the whole house.",
+     "20.8 s: I told him the meeting had moved, but he never reads his messages."
+    ]
+   },
+   "echo of the character": {
+    "stops": [],
+    "turns": []
+   },
+   "caller interrupts": {
+    "stops": [
+     {
+      "at": 17.5,
+      "trigger": "deepgram_interim",
+      "ms_in": 5681,
+      "text": "Sorry. Please stop. I"
+     }
+    ],
+    "turns": [
+     "19.4 s: Sorry. Please stop. I want to order garlic knots."
+    ],
+    "caller_stops_to_turn_s": 0.57,
+    "caller_starts_to_silence_s": 2.0
+   },
+   "caller, others talking (-15 dB)": {
+    "stops": [],
+    "turns": [
+     "17.3 s: Week, so we should clean the whole house. How much is a large pepperoni? Put the kettle on, will you? And close the window, please.",
+     "20.7 s: I told him the meeting had moved, but he never reads his messages."
+    ],
+    "caller_stops_to_turn_s": 3.69
+   },
+   "date of birth with a pause": {
+    "stops": [],
+    "turns": [
+     "17.7 s: My date of birth is 3rd of August [redacted]."
+    ],
+    "caller_stops_to_turn_s": 1.42
+   },
+   "caller, then others talking (-15 dB)": {
+    "stops": [],
+    "turns": [
+     "13.4 s: How much is a large pepperoni?"
+    ]
+   }
+  }
+ }
+}

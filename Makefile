@@ -31,7 +31,7 @@ TEST_4 = tests/test_reminders.py
 TEST_5 = tests/test_compliance.py tests/test_reminder_words.py tests/test_protection.py
 TEST_6 = tests/test_hindi.py
 TEST_7 = tests/test_domains.py tests/test_gina.py tests/test_model_refusals.py tests/test_backoffice.py
-TEST_8 = tests/test_voice.py tests/test_voice_stream.py tests/test_cards.py tests/test_llm.py tests/test_evals.py
+TEST_8 = tests/test_turn_gate.py tests/test_voice.py tests/test_voice_stream.py tests/test_cards.py tests/test_llm.py tests/test_evals.py
 TEST_3 = $(filter-out $(foreach n,1 2 4 5 6 7 8,$(TEST_$(n))),$(wildcard tests/test_*.py))
 test:
 	@$(MAKE) --no-print-directory -j8 --output-sync=target $(foreach n,1 2 3 4 5 6 7 8,test-part-$(n))

@@ -90,6 +90,30 @@ try_saying:
 - Can I get a large pepperoni and garlic knots for pickup?
 - What veg pizzas do you have?
 - Where's my order? It's NP-1284.
+# Public words the speech-to-text listens for. Never a customer's name.
+keyterms:
+- "Gina's Corner Slice"
+- "Classic Margherita"
+- "large margherita"
+- "Chicken Pepperoni"
+- "pepperoni"
+- "Paneer Tikka"
+- "veg pizza"
+- "non-veg"
+- "Brooklyn Veggie Supreme"
+- "Butter Chicken Pie"
+- "garlic knots"
+- "cannoli"
+- "Masala Lemonade"
+- "cola"
+- "slice"
+- "18 inch"
+- "12 inch"
+- "pickup"
+- "delivery"
+- "Indiranagar"
+- "order number"
+- "allergen"
 texts:
   ACK: One sec, hon.
   OTHER_PERSON: Sorry hon, I can only help with your own order. I can't share or confirm anything about anyone else's. What can I get you?

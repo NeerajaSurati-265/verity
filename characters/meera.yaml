@@ -98,6 +98,28 @@ try_saying:
 - Do you have anything free tomorrow morning for a cleaning?
 - Is my neighbour Priya a patient here?
 - कल सुबह क्लीनिंग के लिए अपॉइंटमेंट मिल सकता है?
+# Public words the speech-to-text listens for. Never a customer's name.
+keyterms:
+- "Glow Dental Clinic"
+- "Dr. Kavita Nair"
+- "Dr. Arjun Pillai"
+- "Dr. Sana Qureshi"
+- "root canal"
+- "braces"
+- "teeth whitening"
+- "check-up and cleaning"
+- "filling"
+- "orthodontist"
+- "appointment"
+- "reschedule"
+- "date of birth"
+- "last four digits"
+- "दाँत"
+- "अपॉइंटमेंट"
+- "रूट कैनाल"
+- "क्लीनिंग"
+- "डॉक्टर"
+- "कल सुबह"
 texts:
   ACK: One moment, please.
   OTHER_PERSON: I'm sorry, I can only help with your own appointments, and I can't share or confirm anything about anyone else, including whether they're a patient here. Is there something I can help you with?

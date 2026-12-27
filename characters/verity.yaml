@@ -104,6 +104,29 @@ try_saying:
 - Has my ITR been filed yet?
 - What documents are you still waiting for from me?
 - Should I choose the old tax regime or the new one?
+# Public words the speech-to-text listens for. Never a customer's name.
+keyterms:
+- "Maple & Co."
+- "ITR"
+- "income tax return"
+- "GST return"
+- "TDS return"
+- "PAN"
+- "Form 16"
+- "26AS"
+- "e-verify"
+- "advance tax"
+- "tax audit"
+- "LLP"
+- "NRI"
+- "chartered accountant"
+- "call back"
+- "date of birth"
+- "Ananya"
+- "Rohit"
+- "Kavya"
+- "Farhan"
+- "Neha"
 texts:
   ACK: One moment, please.
   ASK_VERIFY: I can help with that. First, please tell me the four digits in your PAN and your date of birth.

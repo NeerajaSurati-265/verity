@@ -1,7 +1,19 @@
-/** Energy-based voice activity detection on 16 kHz frames. Pure logic, so it is unit-tested.
- *  start: speech begins (also used for barge-in); end: the caller stopped; drop: it was only a click or a cough. */
-export interface VadOptions { threshold: number; startFrames: number; endMs: number; frameMs: number; minSpeechMs: number }
-export const DEFAULT_VAD: VadOptions = { threshold: 0.018, startFrames: 3, endMs: 700, frameMs: 20, minSpeechMs: 250 };
+/** Loudness-based voice activity detection. Pure logic, so it is unit-tested.
+ *  start: speech begins; end: the caller stopped; drop: it was only a click or a cough.
+ *  It opens the microphone only. It never stops the character: the server does that, once it has real words.
+ *
+ *  Loudness is judged against the caller's own voice, not only against a fixed level: people further away are quieter than the person
+ *  at the microphone, so they neither open it nor keep a finished turn open. */
+export interface VadOptions {
+  threshold: number;      // never open below this
+  startRatio: number;     // open at this share of the caller's usual loudness (0.35 = 9 dB below it)
+  stayRatio: number;      // and stay open above this share, so soft word endings are kept
+  halfLifeMs: number;     // how fast "usual loudness" is forgotten, for a caller who leans back
+  startFrames: number; endMs: number; frameMs: number; minSpeechMs: number;
+}
+export const DEFAULT_VAD: VadOptions = { threshold: 0.018, startRatio: 0.35, stayRatio: 0.2, halfLifeMs: 60000, startFrames: 4, endMs: 700, frameMs: 20, minSpeechMs: 250 };
+/** For levels measured before the browser's automatic gain, which are lower. */
+export const RAW_THRESHOLD = 0.01;
 
 export type VadEvent = "start" | "end" | "drop" | null;
 
@@ -15,30 +27,47 @@ export class Vad {
   private loud = 0;
   private quietMs = 0;
   private speechMs = 0;
-  speaking = false;
   private noise = 0.005;
+  private low = Infinity;                 // quietest frame of this second, and of the one before
+  private lastLow = 0;
+  private lowMs = 0;
+  private smooth = 0;
+  usual = 0;                              // the caller's usual loudness; 0 = not heard yet
+  speaking = false;
   constructor(private o: VadOptions = DEFAULT_VAD) {}
 
-  /** Feed one frame's RMS level; returns an event when the state changes. */
-  push(level: number): VadEvent {
-    const thr = Math.max(this.o.threshold, this.noise * 3);
-    if (!this.speaking) this.noise = this.noise * 0.95 + level * 0.05;   // track background noise
-    if (level > thr) {
+  /** Feed one frame's loudness. `learn` is false while the character talks: her voice in the room is not the caller's. */
+  push(level: number, learn = true): VadEvent {
+    const o = this.o;
+    this.usual *= Math.pow(0.5, o.frameMs / o.halfLifeMs);
+    // Speech has gaps, a fan has none: the quietest moment of the last seconds is the room's noise, also during speech.
+    this.low = Math.min(this.low, level);
+    if ((this.lowMs += o.frameMs) >= 1000) { this.lastLow = this.low; this.low = Infinity; this.lowMs = 0; }
+    if (!this.speaking) this.noise = this.noise * 0.95 + level * 0.05;
+    const noise = this.speaking ? Math.max(this.noise, Math.min(this.lastLow, this.low)) : this.noise;
+    const start = Math.max(o.threshold, noise * 3, this.usual * o.startRatio);
+    const stay = Math.max(o.threshold * 0.7, noise * 2, this.usual * o.stayRatio);
+    if (level > (this.speaking ? stay : start)) {
       this.loud++;
       this.quietMs = 0;
-      if (this.speaking) this.speechMs += this.o.frameMs;
-      if (!this.speaking && this.loud >= this.o.startFrames) {
+      if (this.speaking) {
+        this.speechMs += o.frameMs;
+        this.smooth += (level - this.smooth) * 0.1;
+        if (learn && this.speechMs >= o.minSpeechMs) this.usual = Math.max(this.usual, this.smooth);
+      } else if (this.loud >= o.startFrames) {
         this.speaking = true;
-        this.speechMs = this.loud * this.o.frameMs;
+        this.lastLow = 0; this.low = Infinity; this.lowMs = 0;
+        this.smooth = level;
+        this.speechMs = this.loud * o.frameMs;
         return "start";
       }
     } else {
-      this.loud = 0;
+      this.loud = this.speaking ? 0 : Math.max(0, this.loud - 1);      // a dip between two syllables is not a new beginning
       if (this.speaking) {
-        this.quietMs += this.o.frameMs;
-        if (this.quietMs >= this.o.endMs) {
+        this.quietMs += o.frameMs;
+        if (this.quietMs >= o.endMs) {
           this.speaking = false;
-          const long = this.speechMs >= this.o.minSpeechMs;
+          const long = this.speechMs >= o.minSpeechMs;
           this.speechMs = 0;
           return long ? "end" : "drop";
         }
@@ -46,6 +75,9 @@ export class Vad {
     }
     return null;
   }
+
+  /** Forget the open utterance, keep what was learnt about the room and the caller. */
+  close(): void { this.speaking = false; this.loud = 0; this.quietMs = 0; this.speechMs = 0; }
 }
 
 /** Float32 [-1, 1] -> little-endian 16-bit PCM. */
@@ -125,12 +157,20 @@ export function resampleTo16k(input: Float32Array, rate: number): Float32Array {
 export class Segmenter {
   private vad: Vad;
   private ring: Float32Array[] = [];
-  constructor(private rate: number, private preRollMs = 300, o: VadOptions = DEFAULT_VAD) { this.vad = new Vad(o); }
+  private o: VadOptions;
+  constructor(private rate: number, private preRollMs = 300, o: VadOptions = DEFAULT_VAD) { this.o = { ...o }; this.vad = new Vad(this.o); }
+  get usual() { return this.vad.usual; }
+  set usual(v: number) { this.vad.usual = v; }
+  /** Use another opening level (the loudness meter without automatic gain has its own). */
+  threshold(v: number) { this.o = { ...this.o, threshold: v }; this.vad = new Vad(this.o); }
   get speaking() { return this.vad.speaking; }
 
-  push(frame: Float32Array): { event: VadEvent; audio: Float32Array[] } {
+  /** `level`: the frame's loudness, when it is measured elsewhere. */
+  push(frame: Float32Array, level = rms(frame), learn = true): { event: VadEvent; audio: Float32Array[] } {
     const was = this.vad.speaking;
-    const event = this.vad.push(rms(frame));
+    const ms = (frame.length * 1000) / this.rate;       // the browser's frames are 21 to 23 ms, not 20: count real time
+    if (Math.abs(ms - this.o.frameMs) > 0.01) { this.o.frameMs = ms; }
+    const event = this.vad.push(level, learn);
     if (was) return { event, audio: event === "drop" ? [] : [frame] };
     this.ring.push(frame);
     while ((this.ring.length - 1) * frame.length * 1000 >= this.preRollMs * this.rate) this.ring.shift();
@@ -140,10 +180,10 @@ export class Segmenter {
     return { event, audio };
   }
 
-  /** Muted in the middle of a sentence: forget it. True if an utterance was open. */
+  /** Muted, or the intro began, in the middle of a sentence: forget it. True if an utterance was open. */
   reset(): boolean {
     const open = this.vad.speaking;
-    this.vad = new Vad();
+    this.vad.close();
     this.ring = [];
     return open;
   }

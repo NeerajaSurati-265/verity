@@ -92,6 +92,28 @@ try_saying:
 - How much to replace a cracked 15 inch screen?
 - Is my laptop ready yet?
 - My mate left his laptop with you, what's wrong with it?
+# Public words the speech-to-text listens for. Never a customer's name.
+keyterms:
+- "FixIt Laptop Clinic"
+- "drop-off"
+- "ticket number"
+- "screen replacement"
+- "keyboard replacement"
+- "battery replacement"
+- "liquid damage"
+- "charging port"
+- "hinge"
+- "thermal paste"
+- "SSD upgrade"
+- "ThinkPad"
+- "MacBook"
+- "Lenovo"
+- "Dell"
+- "Inspiron"
+- "Pavilion"
+- "ASUS"
+- "Acer"
+- "Windows reinstall"
 texts:
   ACK: Hang on a tick.
   OTHER_PERSON: Nice try, mate, but I can only talk about your own repair. I can't share or confirm anything about anyone else's. What can I do for you?

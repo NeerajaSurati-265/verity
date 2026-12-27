@@ -38,6 +38,12 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
   const [callId, setCallId] = useState<string | null>(null);
   const [typed, setTyped] = useState("");
   const [muted, setMuted] = useState(false);
+  const [mic, setMic] = useState(false);
+  const [hold, setHold] = useState(false);
+  const [pressed, setPressed] = useState(false);
+  const [intro, setIntro] = useState(true);
+  const [offerHold, setOfferHold] = useState(false);
+  const [engine, setEngine] = useState("");
   const [voice, setVoice] = useState<"local" | "gemini">("local");
   const [caller, setCaller] = useState<DemoCaller | null>(null);
   const [trick, setTrick] = useState(false);
@@ -67,13 +73,16 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
   }, [state]);
 
   const start = async (withMic: boolean) => {
-    setCard(null); setCallId(null); setLines([]);
+    setCard(null); setCallId(null); setLines([]); setIntro(true); setOfferHold(false); setPressed(false); setEngine(""); setMic(withMic);
     const cl = new Call(id, {
       state: setState,
       interim: setInterim,
       caption: (who, text) => setLines((ls) => [...ls, { who, text }]),
       level: setLevel,
       card: setCard,
+      intro: setIntro,
+      engine: setEngine,
+      accidents: (n) => { if (n >= 2 && cl.mode === "free") setOfferHold(true); },
       started: (cid) => { setCallId(cid); if (c?.outbound) rememberCall(cid); },
       noCall: (reason, time) => { setRefused({ reason, time }); setPhase("no-call"); },
       error: () => setPhase((p) => (p === "break" || p === "no-call" ? p : "ended")),
@@ -91,14 +100,27 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
         if (d.ended) setTimeout(() => setPhase("ended"), 4000);
       },
     }, { caller: caller?.phone, tts: voice, trick, byokKey: getKey(), deepgramKey: getDeepgramKey(), at: at || undefined });
+    cl.mode = hold ? "hold" : "free";
     call.current = cl;
     await cl.connect();
     if (withMic) {
-      try { await cl.startMic(); } catch { setPhase("mic-denied"); return; }
+      try { await cl.startMic(); } catch { setMic(false); setPhase("mic-denied"); return; }
     } else setState("listening");
     setPhase((p) => (p === "no-call" ? p : "live"));
   };
 
+  const chooseHold = (on: boolean) => { setHold(on); setPressed(false); setOfferHold(false); call.current?.setMode(on ? "hold" : "free"); };
+  const press = (down: boolean) => { const cl = call.current; if (!cl) return; if (down) cl.press(); else cl.release(); setPressed(cl.pressed); };
+  const holding = phase === "live" && mic && hold;
+  useEffect(() => {                                       // the space bar is the button, except while typing or on another control
+    if (!holding) return;
+    const free = (e: KeyboardEvent) => e.code === "Space" && !(e.target as HTMLElement).closest?.("input, textarea, select, a, button:not([data-hold])");
+    const down = (e: KeyboardEvent) => { if (free(e)) { e.preventDefault(); if (!e.repeat) press(true); } };
+    const up = (e: KeyboardEvent) => { if (e.code === "Space" && call.current?.pressed) { e.preventDefault(); press(false); } };
+    const lost = () => press(false);                      // the window lost focus: never keep listening
+    window.addEventListener("keydown", down); window.addEventListener("keyup", up); window.addEventListener("blur", lost);
+    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); window.removeEventListener("blur", lost); };
+  }, [holding]);
   const send = (text: string) => { call.current?.sendText(text); setTyped(""); };
   const end = () => { call.current?.hangup(); setPhase("ended"); };
   const panel = <ConfirmPanel card={card} slug={c?.business.slug ?? ""} callId={callId} />;
@@ -128,7 +150,7 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
               <div className="flex flex-col gap-4" data-testid="intro">
                 <h2 className="font-semibold text-lg">{c.outbound ? `${c.name} is about to call` : "Before you start"}</h2>
                 {c.outbound && <p className="text-sm">You pick up. Play the person she is calling, or someone else in the house who answers their phone.</p>}
-                <p className="text-sm">{c.name} listens through your microphone. Speak normally and pause when you're done; interrupt any time.
+                <p className="text-sm">{c.name} listens through your microphone. Speak normally and pause when you're done; you can interrupt, except in the introduction.
                   {getDeepgramKey() ? speechLine("deepgram") : speechLine(stt)} We never store it. You can type instead.</p>
                 {speaksHindi(c.languages) && (
                   <p className="text-sm" data-testid="hindi-note">
@@ -213,6 +235,29 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
                         className="flex-1 border rounded-full px-4 py-2 text-sm" />
                       <button type="submit" className="rounded-full px-4 py-2 text-white text-sm" style={{ background: "var(--c-primary)" }}>Send</button>
                     </form>
+                    {mic && offerHold && (
+                      <div role="status" className="mt-3 rounded-xl bg-[var(--c-bg)] p-3 text-sm flex flex-wrap items-center gap-2" data-testid="offer-hold">
+                        <span>Other sounds keep stopping {c.name}. Switch to hold to talk?</span>
+                        <button onClick={() => chooseHold(true)} className="border rounded-full px-3 py-1 bg-white">Switch</button>
+                        <button onClick={() => setOfferHold(false)} className="underline">No, thanks</button>
+                      </div>
+                    )}
+                    {mic && (
+                      <div className="mt-3 flex flex-col gap-2 text-sm">
+                        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="How to talk">
+                          <button aria-pressed={!hold} onClick={() => chooseHold(false)} className={`border rounded-full px-3 py-1 ${hold ? "" : "bg-[var(--c-bg)] font-semibold"}`}>Hands-free</button>
+                          <button aria-pressed={hold} onClick={() => chooseHold(true)} className={`border rounded-full px-3 py-1 ${hold ? "bg-[var(--c-bg)] font-semibold" : ""}`}>Hold to talk</button>
+                          <span className="text-xs text-[var(--color-muted)]">Best with earphones.{engine && ` Listening: ${engine.startsWith("deepgram") ? "Deepgram" : engine.startsWith("gemini") ? "Gemini" : "on this computer (less accurate)"}.`}</span>
+                        </div>
+                        {hold && (
+                          <button data-hold data-testid="hold" disabled={intro} style={{ background: "var(--c-primary)", touchAction: "none" }}
+                            onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); press(true); }} onPointerUp={() => press(false)} onPointerCancel={() => press(false)}
+                            onContextMenu={(e) => e.preventDefault()}
+                            className="rounded-full px-4 py-3 text-white font-semibold select-none disabled:opacity-50">
+                            {intro ? `${c.name} is introducing herself…`.replace("herself", ["max", "alistair"].includes(c.id) ? "himself" : "herself") : pressed ? "Listening… release to send" : "Hold to talk (or hold the space bar)"}</button>
+                        )}
+                      </div>
+                    )}
                     <div className="flex gap-2 mt-3 text-sm">
                       <button onClick={() => { const m = !muted; setMuted(m); if (call.current) call.current.muted = m; }} className="border rounded-full px-3 py-1">{muted ? "Unmute" : "Mute"}</button>
                       <button onClick={end} className="border rounded-full px-3 py-1 text-[var(--color-block)]">End call</button>

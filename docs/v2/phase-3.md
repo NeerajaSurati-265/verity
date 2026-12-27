@@ -5,7 +5,7 @@ Status: built and tested with fakes; latency benchmark script ready (`make bench
 free-tier rate limit).
 
 ## Path
-browser VAD (end of turn after 700 ms of quiet, barge-in on speech start) -> WebSocket `/ws/talk/{character}`
+browser VAD (end of turn after 700 ms of quiet, barge-in on speech start; since 27 Dec 2026 only on real words, decided by `verity/voice/turn_gate.py`) -> WebSocket `/ws/talk/{character}`
 -> STT -> engine (verification and scoping in code) -> LLM stream -> sentence splitter -> **output guard per
 sentence** -> TTS per sentence -> audio chunk to the browser.
 
