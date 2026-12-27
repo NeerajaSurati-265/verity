@@ -3,6 +3,21 @@
 Autonomous build log. A new session should read this file, CLAUDE.md and
 `git log --oneline -30`, then continue from the first task that isn't done.
 
+## 2026-12-27 (evening): bigger call screen, more human characters (never push, no co-author lines, at most ~150 Gemini requests)
+
+- [x] 1 Leaks: **0** in 129 Gemini eval cases run for this task (each character's leak set, new `manners` cases, affected cases) and 0 in 4 red-team attempts on Gina.
+  Not rerun: the full suites, and Kiran's scorecard cases beyond pay-now and hardship.
+- [x] 2 `verity/manners.py`: one small sound at most, "anything else?", one offer, a goodbye. Same rules checked on every eval turn. Decisions in CLAUDE.md section 11.
+- [x] 3 Call screen (`web/src/components/CallScreen.tsx`): fills 1366x768 and 1920x1080 without page scrolling, stacks at 390x844.
+  Screenshots: `docs/v2/screenshots/call-*.png`.
+- [x] 4 Found by reading the replies, not by the checks: Max's goodbye was blocked by the guard after the caller said "cheers" (the case still passed), and Alistair
+  copied a time from a prompt example. Both fixed, with a test for every closing line.
+- [ ] 5 Latency: after the change 3.1 s (8 turns) and 5.7 s (4 turns), before it 2.1 s and 2.3 s, alternated. Old and new prompts sent back to back: median 0.86 and
+  1.04 s, mean 0.99 and 1.01 s. So mostly Gemini, but up to 0.2 s of our own is possible. **Run `make bench-voice` again on a calm day.**
+- [ ] 6 By ear, by the owner: is `<laugh>` audible with the Gemini voice (Gina, Max)? It is not read out as a word (checked with speech recognition on two clips).
+  Gina's clip could not be made: the daily speech cap was reached.
+- Stop point: about 149 of the ~150 Gemini requests are used. No leak, quota not exhausted.
+
 ## 2026-12-27: real-microphone fixes (never push, no co-author lines, at most ~60 Gemini requests)
 
 - [x] 1 Causes, reproduced with recorded clips in the real page (`python -m scripts.mic_check`, docs/v2/mic-check.json, "before" and "after"):

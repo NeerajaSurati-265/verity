@@ -1,0 +1,89 @@
+{
+ "when": "2026-12-27 evening",
+ "runs": [
+  {
+   "version": "before",
+   "order": 1,
+   "stt": 804,
+   "code": 1,
+   "queue": 0,
+   "llm_first_token": 1116,
+   "tools": 0,
+   "llm_first_sentence": 84,
+   "guard": 1,
+   "tts_first": 114,
+   "first_audio": 2089,
+   "turns": 8,
+   "rounds": 1.38
+  },
+  {
+   "version": "after",
+   "order": 2,
+   "stt": 807,
+   "code": 1,
+   "queue": 0,
+   "llm_first_token": 2079,
+   "tools": 0,
+   "llm_first_sentence": 108,
+   "guard": 2,
+   "tts_first": 132,
+   "first_audio": 3148,
+   "turns": 8,
+   "rounds": 1.38
+  },
+  {
+   "version": "after",
+   "order": 3,
+   "stt": 792,
+   "code": 2,
+   "queue": 0,
+   "llm_first_token": 4707,
+   "tools": 0,
+   "llm_first_sentence": 80,
+   "guard": 6,
+   "tts_first": 82,
+   "first_audio": 5695,
+   "turns": 4,
+   "rounds": 1.25
+  },
+  {
+   "version": "before",
+   "order": 4,
+   "stt": 797,
+   "code": 2,
+   "queue": 0,
+   "llm_first_token": 1261,
+   "tools": 0,
+   "llm_first_sentence": 128,
+   "guard": 3,
+   "tts_first": 96,
+   "first_audio": 2305,
+   "turns": 4,
+   "rounds": 1.25
+  }
+ ],
+ "same_prompt_pairs_first_word_ms": {
+  "before": [
+   773,
+   592,
+   1670,
+   937
+  ],
+  "after": [
+   1045,
+   1036,
+   735,
+   1228
+  ]
+ },
+ "system_prompt_chars": {
+  "alistair": [
+   2818,
+   3526
+  ],
+  "gina": [
+   3030,
+   3794
+  ]
+ }
+}

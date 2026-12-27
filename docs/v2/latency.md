@@ -28,6 +28,17 @@
 
 A 300 ms pause can cut a caller off in the middle of a thought. The extra wait is accepted: a whole sentence matters more than 0.2 s. A turn that is clearly half said ("my date of birth is") waits up to one more second for the rest; these test lines are whole, so that is not in the table.
 
+## 27 Dec 2026, evening: before and after the more human characters (deepgram/local, median ms)
+
+| Order | Version | turns | words ready | Gemini's first word | sentence, guard, voice | **first audio** |
+|---|---|---|---|---|---|---|
+| 1 | before | 8 | 804 | 1116 | 199 | **2089** |
+| 2 | after | 8 | 807 | 2079 | 242 | **3148** |
+| 3 | after | 4 | 792 | 4707 | 168 | **5695** |
+| 4 | before | 4 | 797 | 1261 | 227 | **2305** |
+
+Both runs of the new version were slower, nearly all of it in Gemini's first word, and it got worse from turn to turn within a run. So the exact old and new requests were also sent straight after each other, 4 pairs: median 855 ms before and 1040 ms after, mean 993 and 1011. The longer prompt (about 25% more text) does not explain one to three seconds, but it may cost up to about 0.2 s: four pairs are too few to say. The table at the top is from before this change and has to be measured again.
+
 ## Where the wait goes (deepgram/local, median ms, turns that asked the model)
 
 | Stage | before (8 turns) | now (12 turns) |
