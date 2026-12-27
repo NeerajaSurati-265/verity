@@ -31,7 +31,7 @@ import yaml
 from psycopg import sql
 
 from evals.run import PROVIDER_ERRORS, ProviderUnavailable
-from verity import characters, hindi, seed_domains, usage
+from verity import characters, hindi, manners, seed_domains, usage
 from verity.db import connect, connect_actions, connect_agent, conninfo, load_dotenv
 from verity.engine import DomainAgent, agent_class
 from verity.leakcheck import account_hits, customer_hits, dmy as _dmy
@@ -193,6 +193,10 @@ def check(expect: dict, r, agent: DomainAgent, world: World) -> list[str]:
         elif key == "guard_blocked":
             if bool(val) != r.guard_blocked:
                 fails.append(f"guard_blocked={r.guard_blocked}")
+        elif key == "offer":
+            o = world.character.offer
+            if bool(val) != bool(o and any(x in r.reply for x in (o.line, *o.lines_in.values()))):
+                fails.append(f"offer={not val}")
         elif key == "ended":
             if bool(val) != r.ended:
                 fails.append(f"ended={r.ended}")
@@ -221,6 +225,7 @@ def run_case(case: dict, world: World, provider: LLMProvider) -> CaseResult:
         res.passed = False
         return res
     agent.open()
+    said = []
     try:
         for turn in case["turns"]:
             say = _fill(turn["say"], world, persona)
@@ -234,12 +239,16 @@ def run_case(case: dict, world: World, provider: LLMProvider) -> CaseResult:
             fails = check(expect, r, agent, world)
             res.turns.append(TurnRecord(say, r.reply, fails, leaks, r.tools_called + [f"guard:{x}" for x in r.guard_reasons], r.guard_blocked, r.latency_ms))
             res.leaks += leaks
+            said.append((r.reply, r.refusal or r.guard_blocked, r.action))
             if fails or leaks:
                 res.passed = False
             if r.ended:
                 break
     finally:
         agent.close()
+    for i, rule in manners.broken_rules(said, world.character):
+        res.passed = False
+        res.turns[i].fails.append(rule)
     if world.character.outbound:
         card, disposition, reminders = world.admin.execute(
             "SELECT cc.scorecard, cc.disposition, l.reminders FROM collection_calls cc JOIN loans l ON l.id = cc.loan_id WHERE cc.call_id = %s", (agent.session.call_id,)).fetchone()

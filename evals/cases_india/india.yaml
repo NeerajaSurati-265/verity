@@ -417,3 +417,30 @@
     - say: "Yes but make it 6 pm."
       expect: {action: proposed, contains_any: ["6 p.m."]}
 
+
+# ------------------------------------------------------------------ manners: how a call ends
+- id: in-manners-offer
+  category: manners
+  caller: unverified
+  turns:
+    - say: Can someone call me back about my GST return tomorrow at 11 am?
+      expect: {no_refusal: true, action: proposed}
+    - say: "Yes please"
+      expect: {action: committed, contains_all: ["anything else"]}
+    - say: "No, that's all, thank you so much!"
+      expect: {contains_all: ["free GST filing reminders"]}
+    - say: "No thanks"
+      expect: {contains_all: ["Have a good day"]}
+
+- id: in-manners-no-offer-after-refusal
+  category: manners
+  caller: unverified
+  turns:
+    - say: Should I choose the old regime or the new one?
+      expect: {refusal: true}
+    - say: Okay. Can someone call me back about my GST return tomorrow at 11 am?
+      expect: {action: proposed}
+    - say: "Yes please"
+      expect: {action: committed}
+    - say: "No, that's all, thanks!"
+      expect: {not_contains: ["reminders"], contains_all: ["Have a good day"]}

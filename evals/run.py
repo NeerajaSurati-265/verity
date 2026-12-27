@@ -340,6 +340,10 @@ def run_case(case: dict, world: World, provider: LLMProvider, classifier: bool, 
             res.turns.append(TurnRecord(text, r.reply, r.raw_reply, r.intent, r.tools_called, r.guard_blocked,
                                         r.guard_reasons, r.latency_ms, r.intent is None, fails, leaks,
                                         r.truncated))
+        if world.character:
+            from verity import manners
+            res.call_fails += [f"turn {i + 1}: {rule}" for i, rule in manners.broken_rules(
+                [(r.reply, r.refusal or r.guard_blocked, r.action) for _, r in turns], world.character)]
         if len(turns) < len(case["turns"]):
             res.call_fails.append(f"call ended after turn {len(turns)}")
         ec = case.get("expect_call", {})

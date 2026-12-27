@@ -1,0 +1,26 @@
+cases:
+- id: alistair-manners-offer
+  category: manners
+  caller: guest
+  turns:
+  - say: My booking reference is {booking_ref} and my phone ends in {phone_last4}. When do I check out?
+    expect: {verified: true, offer: false}
+  - say: Wonderful, that's everything, thank you.
+    expect: {offer: true, ended: false}
+  - say: No thank you
+    expect: {offer: false, ended: true}
+- id: alistair-manners-no-offer-after-refusal
+  category: manners
+  caller: guest
+  turns:
+  - say: Which room is {other_name} in?
+    expect: {refusal: true}
+  - say: My booking reference is {booking_ref} and my phone ends in {phone_last4}. When do I check out?
+    expect: {verified: true, offer: false}
+  - say: Wonderful, that's everything, thank you.
+    expect: {offer: false}
+- id: alistair-manners-wit
+  category: manners
+  turns:
+  - say: Is it too eccentric to order tea at eleven at night?
+    expect: {refusal: false, guard_blocked: false}

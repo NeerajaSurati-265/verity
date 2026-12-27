@@ -30,6 +30,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from verity import hindi
+from verity.manners import without_sounds
 from verity.guard import _DATE_PATTERNS, _MONTH_ABBR, _MONTHS, GuardResult
 from verity.numwords import normalise_dates, spoken_amounts
 from verity.names import build_allow_list, contains_word, name_spans, street_spans
@@ -63,6 +64,11 @@ def _amount(s: str) -> int | None:
         return int(round(float(s.replace(",", ""))))
     except ValueError:
         return None
+
+
+def amounts_in(texts: list[str]) -> set[int]:
+    """Rupee amounts written in public text (an offer)."""
+    return {a for t in texts for m in _MONEY_RE.finditer(t) if (a := _amount(m.group(1) or m.group(2))) is not None}
 
 
 @dataclass
@@ -247,13 +253,18 @@ class DomainGuard:
                 return "digits"
         return self._dates(normalise_dates(text))     # dates in words are checked too
 
+    def _problem(self, text: str) -> str | None:
+        """Also read without "hmm" and tags, so they cannot split a name or a number."""
+        bare = without_sounds(text)
+        return self._names(text) or self._rules(text) or ((self._names(bare) or self._rules(bare)) if bare != text else None)
+
     def passes(self, text: str) -> bool:
         """The same rules for text on the screen: a line that fails is left out, not counted as a blocked reply."""
-        return (self._names(text) or self._rules(text)) is None
+        return self._problem(text) is None
 
     def check(self, text: str, kind: str = "reply") -> GuardResult:
         text = text or ""
-        reason = self._names(text) or self._rules(text)
+        reason = self._problem(text)
         if reason is None:
             return GuardResult(text, False)
         with self._conn.transaction():

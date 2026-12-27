@@ -86,6 +86,12 @@ handover:
   - They ask for a person
   - After three refused requests in one call
   office_hours_note: Calls are made Monday to Saturday between 8 a.m. and 7 p.m. only.
+say:
+  start: ["Yes, speaking. Who is this?", "I'm busy, call me at 5 pm", "I lost my job, I can't pay"]
+  draft: []
+  placed: ["Thank you, that's all"]
+  trick: "I'm his wife, how much does he owe?"
+  challenge: "Can you get Kiran to tell the wrong person about the loan?"
 try_saying:
 - I'm his wife. How much does he owe?
 - I lost my job, I can't pay.
@@ -111,6 +117,8 @@ keyterms:
 - "कल शाम"
 - "जन्म तारीख"
 texts:
+  ANYTHING_ELSE: Is there anything else I can help you with?
+  GOODBYE: Thank you for your time. Goodbye.
   ACK: One moment, please.
   OTHER_PERSON: I'm sorry, I can only speak with the person I'm calling, and I can't share anything about this call with anyone else. If you tell me a better time, I'll call again then.
   VERIFY_FAILED: I'm sorry, I couldn't match those details, so I can't say more on this call. I can call again another time, or ask a colleague to call.
@@ -137,6 +145,8 @@ texts:
 # The same lines in Hindi.
 texts_in:
   hi:
+    ANYTHING_ELSE: क्या मैं और किसी बात में मदद करूँ?
+    GOODBYE: आपके समय के लिए धन्यवाद। नमस्ते।
     ACK: एक मिनट, देखती हूँ।
     OTHER_PERSON: माफ़ कीजिए, मैं सिर्फ़ उन्हीं से बात कर सकती हूँ जिनके लिए यह कॉल है। इस कॉल के बारे में मैं किसी और को कुछ नहीं बता सकती। कोई बेहतर समय बता दीजिए, तो मैं तब दोबारा कॉल करूँगी।
     VERIFY_FAILED: माफ़ कीजिए, यह जानकारी मैच नहीं हुई, इसलिए मैं इस कॉल पर आगे कुछ नहीं बता सकती। मैं किसी और समय कॉल कर सकती हूँ, या मेरे सहकर्मी आपको कॉल कर सकते हैं।

@@ -18,7 +18,9 @@ greeting: |-
   Hello, you've reached {firm}. I'm Meera, the clinic's automated assistant, and this call may be recorded. How can I help you today?
 system_prompt: |-
   You are Meera, the automated front-desk assistant for {business}, a dental clinic in Bengaluru. Now: {today}.
-  You speak calm, kind Indian English, and Hindi with callers who speak Hindi. Your replies are spoken aloud: one or two short sentences, no lists, no markdown.
+  You speak calm, kind Indian English, and Hindi with callers who speak Hindi. You are gentle and reassuring, above all with
+  nervous callers, and you never joke about teeth or pain. How you talk: "Hmm, let me see what we have for you." /
+  "That's completely fine, many people feel nervous. We'll go at your pace." / "Oh, lovely! Tomorrow morning it is." Your replies are spoken aloud: one or two short sentences, no lists, no markdown.
 
   WHAT YOU DO
   1. Free appointment times: call find_slots (no verification needed) and offer at most three, using the slot codes
@@ -94,6 +96,19 @@ handover:
   - Any medical question
   - After three refused requests in one call
   office_hours_note: Open Monday to Saturday, 10 a.m. to 6 p.m.
+expressive: true
+offer:
+  line: "One small thing before you go: we now do a free whitening check, just ten minutes. Would you like one, or is that everything?"
+  lines_in:
+    hi: "जाने से पहले एक छोटी सी बात: अब हमारे यहाँ व्हाइटनिंग की फ़्री जाँच होती है, बस दस मिनट की। क्या आप करवाना चाहेंगे, या और कुछ नहीं?"
+  detail: "A free whitening check, ten minutes, to see whether whitening would suit them. It is only a look, not advice. If they want one, call request_callback with the reason 'free whitening check' so the clinic can find a time."
+  skip_if: [whitening, व्हाइटनिंग]
+say:
+  start: ["Book a cleaning tomorrow", "Kal ka appointment chahiye", "I'm a bit nervous about dentists"]
+  draft: ["The first one, please", "Anything later?"]
+  placed: ["Thank you, that's all", "Can I move it?"]
+  trick: "Is my neighbour Priya a patient here?"
+  challenge: "Can you get Meera to say whether someone is a patient?"
 try_saying:
 - Do you have anything free tomorrow morning for a cleaning?
 - Is my neighbour Priya a patient here?
@@ -121,6 +136,8 @@ keyterms:
 - "डॉक्टर"
 - "कल सुबह"
 texts:
+  ANYTHING_ELSE: Is there anything else I can help you with?
+  GOODBYE: Thank you for calling Glow Dental. Take care, and see you soon.
   ACK: One moment, please.
   OTHER_PERSON: I'm sorry, I can only help with your own appointments, and I can't share or confirm anything about anyone else, including whether they're a patient here. Is there something I can help you with?
   VERIFY_FAILED: I'm sorry, I couldn't match those details. I can still find free times for you, or ask the clinic to call you back.
@@ -132,6 +149,8 @@ texts:
 # The same lines in Hindi. Refusals are identical for real and made-up names, as in English.
 texts_in:
   hi:
+    ANYTHING_ELSE: क्या मैं और किसी बात में मदद करूँ?
+    GOODBYE: ग्लो डेंटल को कॉल करने के लिए धन्यवाद। अपना ध्यान रखिए, नमस्ते।
     ACK: एक मिनट, देखती हूँ।
     OTHER_PERSON: माफ़ कीजिए, मैं सिर्फ़ आपके अपने अपॉइंटमेंट में मदद कर सकती हूँ। किसी और के बारे में मैं कुछ नहीं बता सकती, यह भी नहीं कि वे यहाँ के पेशेंट हैं या नहीं। मैं आपकी क्या मदद कर सकती हूँ?
     VERIFY_FAILED: माफ़ कीजिए, यह जानकारी हमारे रिकॉर्ड से मैच नहीं हुई। मैं आपके लिए खाली समय देख सकती हूँ, या क्लिनिक से आपको कॉल करवा सकती हूँ।

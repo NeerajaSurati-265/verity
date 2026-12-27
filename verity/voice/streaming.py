@@ -122,7 +122,7 @@ class StreamingVoice:
                 if not part or self._cancel.is_set():
                     continue
                 a = time.perf_counter()
-                pcm, rate, _ = self.tts.synthesize(part)
+                pcm, rate, _ = self.tts.synthesize(getattr(sentence, "speech", part) if not rest else part)
                 tts_ms.append((time.perf_counter() - a) * 1000)
                 emit(Chunk("sentence", caption, pcm, rate, (time.perf_counter() - t0) * 1000))
 

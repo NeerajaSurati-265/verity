@@ -98,7 +98,8 @@ def build_allow_list(extra: Iterable[str] = ()) -> frozenset[str]:
     toks = set()
     for phrase in extra:
         toks.update(t for t in _tokens(phrase.lower()))
-    return common_words() | frozenset(toks)
+    from verity.manners import FILLER_WORDS       # "Umm, is my order ready?" is not about a person called Umm
+    return common_words() | FILLER_WORDS | frozenset(toks)
 
 
 _TOKEN_RE = re.compile(r"[a-z][a-z'\-]*")

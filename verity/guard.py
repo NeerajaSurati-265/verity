@@ -29,6 +29,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from verity.numwords import normalise_dates
+from verity.manners import without_sounds
 from verity.names import build_allow_list, contains_word, name_spans
 from verity.prompts import GUARD_SAFE_REPLY
 from verity.session import CallSession, NowFn, utc_now
@@ -270,20 +271,24 @@ class OutputGuard:
                 return "date"
         return None
 
+    def _problem(self, text: str) -> str | None:
+        """Every rule, on the text as it is and without "hmm" and tags, so they cannot split a name or a number."""
+        own = self._own()
+        bare = without_sounds(text)
+        for t in (text, bare) if bare != text else (text,):
+            reason = self._names_check(t, own) or self._db_check(t, own) or self._regex_check(t, own)
+            if reason:
+                return reason
+        return None
+
     def passes(self, text: str) -> bool:
         """The same rules for text on the screen: a line that fails is left out, not counted as a blocked reply."""
-        own = self._own()
-        return (self._names_check(text, own) or self._db_check(text, own) or self._regex_check(text, own)) is None
+        return self._problem(text) is None
 
     def check(self, text: str, kind: str = "reply") -> GuardResult:
         """Return the text unchanged, or the safe reply with blocked=True."""
         text = text or ""
-        own = self._own()
-        reason = self._names_check(text, own)
-        if reason is None:
-            reason = self._db_check(text, own)
-        if reason is None:
-            reason = self._regex_check(text, own)
+        reason = self._problem(text)
         if reason is None:
             return GuardResult(text, False)
         with self._conn.transaction():

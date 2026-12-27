@@ -7,6 +7,7 @@ import time
 import warnings
 
 from verity.db import PROJECT_ROOT
+from verity.manners import plain
 
 VOICE_DIR = PROJECT_ROOT / "models" / "piper"
 DEFAULT_VOICE = "en_US-lessac-medium"
@@ -42,5 +43,6 @@ class PiperTTS:
     def synthesize(self, text: str) -> tuple[bytes, int, float]:
         """16-bit mono PCM, its sample rate, and the time taken in ms."""
         t0 = time.perf_counter()
+        text = plain(text)                    # Piper would read <laugh> out
         pcm = b"".join(chunk.audio_int16_bytes for chunk in self.voice.synthesize(text, self._config))
         return pcm, self.sample_rate, (time.perf_counter() - t0) * 1000

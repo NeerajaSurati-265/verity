@@ -27,10 +27,10 @@ from zoneinfo import ZoneInfo
 import psycopg
 from psycopg.types.json import Jsonb
 
-from verity import actions, hindi, prompts
+from verity import actions, hindi, manners, prompts
 from verity.characters import Character
 from verity.classifier import INJECTION, INTERNALS_RX, OTHER_PERSON_RX, self_names
-from verity.domain_guard import DomainGuard
+from verity.domain_guard import DomainGuard, amounts_in
 from verity.domains import domain_for
 from verity.domains.base import extract_factors, fn_schema
 from verity.llm import LLMError, LLMProvider, LLMQuotaError, LLMTransientError
@@ -114,6 +114,8 @@ DEFAULT_TEXTS = {
     "ASK_VERIFY": "Happy to check that. First I need {factors}.",
     "NEED_MORE": "Thanks. I also need {factors}.",
     "CALL_ENDED": prompts.CALL_ENDED,
+    "ANYTHING_ELSE": "Anything else I can help with?",
+    "GOODBYE": "Thanks for calling. Goodbye.",
 }
 
 
@@ -147,6 +149,7 @@ class DomainTurn:
 
 class DomainAgent:
     GUARD = DomainGuard
+    _releasing = False
 
     def __init__(self, conn: psycopg.Connection, character: Character, caller_number: str,
                  provider: LLMProvider, now_fn: NowFn = utc_now, actions_conn: psycopg.Connection | None = None,
@@ -170,9 +173,10 @@ class DomainAgent:
         self.speaks_hindi = "hi" in character.languages
         self.lang = "en"                   # follows the caller, turn by turn
         self.domain = domain_for(character.business.kind)(conn, self.firm_id, self.session, now_fn, self.tz)
-        self.guard = self.GUARD(conn, self.session, self.domain.public_text() + [self._open_hours(), self.firm_name, character.display_name,
+        offer = [character.offer.line, *character.offer.lines_in.values(), character.offer.detail] if character.offer else []
+        self.guard = self.GUARD(conn, self.session, self.domain.public_text() + offer + [self._open_hours(), self.firm_name, character.display_name,
                                                                                  character.system_prompt],
-                                 self.domain.public_amounts(), now_fn, self.firm_phone, tz, self.text("GUARD_SAFE"))
+                                 self.domain.public_amounts() | amounts_in(offer), now_fn, self.firm_phone, tz, self.text("GUARD_SAFE"))
         self.guard.takes_addresses = self.domain.TAKES_ADDRESSES
         self.guard.not_people = self.domain.not_people
         self._on_sentence: Callable[[str], None] | None = None
@@ -185,6 +189,10 @@ class DomainAgent:
         self._held: dict[str, str] = {}
         self._actions_done = 0
         allowed = set(character.tools)
+        self.manners = manners.Manners(character)
+        self._light: str | None = None     # "Hmm, let me see." waits for what follows: it must not lead into a refusal
+        self._kind = ""                    # the action this turn committed
+        self._heard = ""
         self.tools = [t for t in self.domain.tool_schemas() + HANDOVER_TOOLS if t["function"]["name"] in allowed]
 
     # ---------------------------------------------------------------- helpers
@@ -217,7 +225,7 @@ class DomainAgent:
             business=self.firm_name, today=f"{now.strftime('%A')} {now.day} {now.strftime('%B %Y')}, "
                                            f"{now.strftime('%H:%M')} local time",
             facts=self.domain.public_facts() + self._open_hours(), other_person=self.text("OTHER_PERSON"),
-            factors=", ".join(FACTOR_LABELS[f] for f in self.domain.FACTORS)) + "\n\n" + state + (
+            factors=", ".join(FACTOR_LABELS[f] for f in self.domain.FACTORS)) + self.manners.prompt(self._heard) + "\n\n" + state + (
                 HINDI_NOTE if self.lang == "hi" else "\n\nLANGUAGE: reply in English." if self.speaks_hindi else "")
 
     def _open_hours(self) -> str:
@@ -258,7 +266,11 @@ class DomainAgent:
         t0 = time.perf_counter()
         self._on_sentence = on_sentence
         self._t0 = t0
+        self._kind, self._light, self._heard = "", None, text or ""
+        self.manners.heard(text)
+        handed = self.handovers
         r = self._respond((text or "").strip()[:2000])
+        self.manners.after(r, kind=self._kind, failed=self.handovers > handed or any(n == "verify_caller" and not o.get("verified") for n, o in r.tool_results))
         self._show_card()
         r.latency_ms = (time.perf_counter() - t0) * 1000
         if on_sentence is not None and not r.streamed:
@@ -330,6 +342,10 @@ class DomainAgent:
                 self.transcript.append(("caller", text))
                 return self._finish(r, text, self.text("CONFIRM_DROPPED"))
             # A "no" with a change ("make that two") goes on to the LLM below.
+
+        # 1b. "Thanks", "no, that's all", "bye": the end of the call is code's job, unless something is still being put together.
+        if (done := self._closing(r, said, last_agent)) is not None:
+            return done
 
         # 2. Verification answers, found and hidden by code.
         asked = bool(re.search(r"last (?:4|four)|digits", last_agent, re.I))
@@ -439,6 +455,23 @@ class DomainAgent:
 
         return self._llm_turn(r, llm_text, pre)
 
+    def _closing(self, r: DomainTurn, text: str, last_agent: str) -> DomainTurn | None:
+        card = self.card()
+        if self.domain.pending is not None or r.action == "declined" or self._held or (card and card["state"] == "draft"):
+            return None                                   # "that's all" can also mean "now place the order"
+        line = self.manners.closing_line(text, last_agent, self.lang)
+        if line is None:
+            return None
+        self.session.record_caller_turn(text, set())
+        self.transcript.append(("caller", text))
+        r = self._finish(r, text, self.manners.offer_line(self.lang) if line == "OFFER" else self.text(line))
+        with self.conn.transaction():
+            self._audit("closing", {"line": line.lower()}, "said")
+        if line == "GOODBYE":
+            r.ended = True
+            self.session.close(self.conn, self.now)
+        return r
+
     def _own_name_forms(self, text: str, names: set[str], last_agent: str) -> set[str]:
         """Names the caller gives as their own, judged from the words around them and never from the database."""
         t = text.replace("\u2019", "'")
@@ -530,7 +563,9 @@ class DomainAgent:
                 if r.first_sentence_ms is None:
                     self._stage(r, "tools", (time.perf_counter() - t_tools) * 1000)
                 if d.pending is not None or needs_verify:
+                    self._light = None                  # a read-back or a check starts without a "hmm"
                     break
+                self._say_light(r, spoken)              # "Umm, let me check." while the answer is on its way
         except LLMTransientError as e:
             r.error = "llm_quota" if isinstance(e, LLMQuotaError) else "llm_transient"
             r.quota_out = getattr(e, "daily", False)
@@ -550,6 +585,8 @@ class DomainAgent:
         elif not (reply or "").strip():
             reply = self.text("NO_INFO")
         r.raw_reply = reply
+        if r.error is None and d.pending is None and guard:
+            reply = self.manners.tidy_reply(reply)
         if r.error is None and d.pending is None and guard:
             const = self._said_refusal(reply)
             if const:
@@ -621,6 +658,7 @@ class DomainAgent:
         if not resp.tool_calls and not resp.safety_blocked:
             for sent in split.flush():
                 self._speak(r, spoken, sent)
+            self._say_light(r, spoken)
         return resp
 
     @staticmethod
@@ -631,7 +669,20 @@ class DomainAgent:
         if r.guard_blocked or r.refusal:
             return
         t0 = time.perf_counter()
+        light, self._light = self._light, None
+        said, sound = self.manners.tidy(sentence, first=not spoken and light is None)
+        if not re.search(r"\w", said):
+            self._light = light
+            return
+        if sound and light is None and len(said.split()) <= 6 and not self._releasing:
+            self._light = sentence
+            return
+        sentence = said
         const = self._said_refusal(sentence)
+        if light is not None and not const and not manners.grave(sentence):      # what follows is an ordinary answer: say both
+            opening, _ = self.manners.tidy(light, first=True)
+            sentence = manners.Said(f"{opening} {said}")
+            sentence.speech = f"{opening.speech} {said}"
         if const:                                 # speak the constant once; the rest of the model's reply is dropped
             r.refusal, sentence = True, const
         else:
@@ -645,6 +696,12 @@ class DomainAgent:
             self._stage(r, "guard", (time.perf_counter() - t0) * 1000)
             r.first_sentence_ms = (time.perf_counter() - self._t0) * 1000
         self._on_sentence(sentence)
+
+    def _say_light(self, r: DomainTurn, spoken: list[str]) -> None:
+        if self._light is not None:
+            light, self._light, self._releasing = self._light, None, True
+            self._speak(r, spoken, light)
+            self._releasing = False
 
     def _end_stream(self, r: DomainTurn, spoken: list[str], reply: str | None, needs_verify: bool) -> DomainTurn:
         """After streamed sentences: a code read-back (if a tool proposed an action) is spoken too."""
@@ -685,13 +742,17 @@ class DomainAgent:
             self._handover(f"{pending.kind} did not go through", urgent=False)
             r.action = "failed"
             return self._finish(r, text, self.text("ACTION_FAILED"), guard=False)
-        r.action = "committed"
+        r.action, self._kind = "committed", pending.kind
         r.tools_called.append(f"commit:{pending.kind}")
         r.tool_results.append((f"commit:{pending.kind}", out))
         self.guard.allow_result(out)
         self.domain.card.committed(pending.kind, self.domain.card_ref(pending.kind, out["record"]))
         self._show_card()
-        return self._finish(r, text, self.domain.confirmation_text(pending, out))
+        ask = f" {self.text('ANYTHING_ELSE')}" if self._asks_more() else ""
+        return self._finish(r, text, self.domain.confirmation_text(pending, out) + ask)
+
+    def _asks_more(self) -> bool:
+        return self.manners.ends_calls
 
     def _handover(self, reason: str, urgent: bool, force: bool = False) -> None:
         if self.handovers >= MAX_HANDOVERS and not force:
