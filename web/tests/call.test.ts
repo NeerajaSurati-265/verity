@@ -118,6 +118,13 @@ describe("hold to talk", () => {
     mic(0.3, 50);
     expect(ws.sent).toHaveLength(n);
   });
+  it("a tap is dropped instead of becoming a turn", async () => {
+    const c = await start();
+    c.setMode("hold"); c.press(); mic(0.3, 2); c.release(true);
+    expect(kinds().at(-1)).toBe("speech_drop");
+    expect(kinds()).not.toContain("speech_end");
+    expect(c.state).toBe("listening");
+  });
   it("cannot be pressed during the intro", async () => {
     const c = await start({}, true);
     c.setMode("hold"); c.press(); mic(0.3, 5);

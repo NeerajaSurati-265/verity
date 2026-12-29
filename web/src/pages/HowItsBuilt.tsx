@@ -27,7 +27,7 @@ export function HowItsBuilt() {
 
         <H id="stack">What it runs on</H>
         <ul className="mt-3 grid gap-2 max-w-[68ch] list-disc pl-5">
-          <li><b>Listening:</b> Deepgram Nova-3 set to Indian English, streamed while you talk, or Whisper on our own server. If Deepgram fails,
+          <li><b>Listening:</b> Deepgram Nova-3 set to Indian English, streamed while you hold the button and talk, or Whisper on our own server. If Deepgram fails,
             Whisper takes over in the middle of the call. Deepgram is told not to train on the audio, and we store none.</li>
           <li><b>Thinking:</b> Google Gemini Flash-Lite with tool calling, or a local model through Ollama.</li>
           <li><b>Speaking:</b> Piper on our own server, or Gemini voices. Verity, Meera and Kiran use Gemini voices that Google lists as Indian English.</li>
@@ -151,7 +151,7 @@ function Latency() {
             </div>);
         })}
       </div>
-      <p className="mt-3 text-xs text-[var(--color-muted)]">Synthetic caller audio on a laptop without a graphics card, model {l.model}, {l.started}.</p>
+      <p className="mt-3 text-xs text-[var(--color-muted)]">Synthetic caller audio on a laptop without a graphics card, model {l.model}, {l.started}. Measured hands-free, where a short silence ended the turn. The site now uses hold to talk: letting go of the button ends it.</p>
     </div>
   );
 }

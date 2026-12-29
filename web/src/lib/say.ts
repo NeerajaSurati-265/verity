@@ -37,7 +37,8 @@ export function statusLine(n: Now): string {
   if (n.pressed || ((n.hearing || n.interim) && n.state !== "thinking")) return "Listening…";
   if (n.state === "talking") return `${n.name} is talking`;
   if (n.state === "thinking") return `${n.name} is thinking…`;
+  if (n.mic && n.hold && n.intro) return "One moment…";
   if (n.mic && n.muted) return "You are muted";
-  if (n.mic && n.hold && !n.intro) return "Hold to talk";
+  if (n.mic && n.hold) return "Hold to talk";
   return "Your turn";
 }

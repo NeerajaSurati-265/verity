@@ -25,7 +25,7 @@ describe("what to say next follows the call", () => {
 describe("the status line says whose turn it is", () => {
   const cases: [Partial<Now>, string][] = [
     [{}, "Your turn"], [{ hearing: true }, "Listening…"], [{ interim: "two large" }, "Listening…"], [{ state: "thinking" }, "Gina is thinking…"],
-    [{ state: "talking" }, "Gina is talking"], [{ hold: true }, "Hold to talk"], [{ hold: true, pressed: true }, "Listening…"], [{ muted: true }, "You are muted"], [{ ended: true }, "Call ended"],
+    [{ state: "talking" }, "Gina is talking"], [{ hold: true }, "Hold to talk"], [{ hold: true, intro: true }, "One moment…"], [{ hold: true, pressed: true }, "Listening…"], [{ muted: true }, "You are muted"], [{ ended: true }, "Call ended"],
   ];
   it.each(cases)("%o -> %s", (n, line) => expect(statusLine({ ...now, ...n })).toBe(line));
 });

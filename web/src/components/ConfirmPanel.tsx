@@ -20,7 +20,7 @@ export function ConfirmPanel({ card, slug, callId }: { card: Card | null; slug: 
   return (
     <motion.section layout={still ? false : "position"} initial={still ? false : { opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }}
       aria-label={`${card.title}: ${card.status}`} data-testid="confirm-panel" data-state={card.state}
-      className={`rounded-2xl bg-white border-2 p-4 text-sm ${LOOK[card.state]} max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-30 max-lg:rounded-b-none max-lg:shadow-2xl max-lg:max-h-[55vh] max-lg:overflow-y-auto`}>
+      className={`rounded-2xl bg-white border-2 p-4 text-sm ${LOOK[card.state]} max-lg:fixed max-lg:inset-x-0 max-lg:bottom-[var(--bar,0px)] max-lg:z-30 max-lg:rounded-b-none max-lg:shadow-2xl max-lg:max-h-[55vh] max-lg:overflow-y-auto`}>
       <button onClick={() => setOpen(!open)} aria-expanded={open} className="w-full flex items-center gap-2 text-left">
         <span className="font-semibold flex-1">{card.title}</span>
         <motion.span key={card.status} role="status" initial={still ? false : { scale: 0.7 }} animate={{ scale: 1 }}

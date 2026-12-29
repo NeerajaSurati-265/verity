@@ -110,7 +110,7 @@ ok = hmac.compare_digest(want, v1) and abs(time.time() - t) <= 300`}</Code>
 
       <H id="arch">Architecture</H>
       <div className="grid gap-2 text-sm" aria-label="Architecture diagram">
-        {["Browser or widget: microphone, voice activity detection, barge-in",
+        {["Browser or widget: hold a button to talk, or type; either one stops the receptionist mid-sentence",
           "WebSocket /ws/talk: speech to text (Deepgram, local Whisper or Gemini)",
           "Engine: verification and scoping in code, refusal rules, tools, then the LLM (Gemini or local Ollama)",
           "Output guard on every sentence, then text to speech (local Piper or Gemini)",

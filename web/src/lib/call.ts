@@ -307,9 +307,11 @@ export class Call {
     this.control("speech_start", { hold: true });
     this.setState("listening");
   }
-  release() {
+  /** `tap`: too short to hold a word. It is dropped, not sent as a turn. */
+  release(tap = false) {
     if (!this.pressed) return;
     this.pressed = false;
+    if (tap) { this.control("speech_drop"); this.setState("listening"); return; }
     this.sendAudio(this.down!.flush());
     this.control("speech_end");
     this.setState("thinking");

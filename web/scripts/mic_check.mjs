@@ -1,4 +1,5 @@
 // One call in Chromium with a WAV file as the microphone (used by scripts/mic_check.py).
+// It tests hands-free listening, so set HANDS_FREE to true in web/src/lib/flags.ts and rebuild first.
 //   node web/scripts/mic_check.mjs <base url> <clip.wav> <seconds> [<type at s>] [<text>]
 import { chromium } from "@playwright/test";
 const [base, clip, seconds, typeAt, text] = process.argv.slice(2);

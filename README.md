@@ -1,6 +1,6 @@
 # Verity
 
-**AI receptionists you can talk to in a browser that never tell one customer about another, with the tests that measure it.**
+**AI receptionists you can talk to in a browser (hold a button and speak, or type) that never tell one customer about another, with the tests that measure it.**
 
 **Live demo:** _link to be added after deployment_ (it is not online yet; [run it yourself](#run-it) in one command) ·
 [One-page pitch](docs/pitch.md) · [Reminder calls and compliance](docs/pitch-ringg.md)
@@ -88,7 +88,8 @@ Tests: 1059 Python, 66 frontend, 29 browser.
 - **Voice is close to its target, not at it.** The aim is a 1.5-second median wait. On the same 8 turns, the same afternoon, the wait fell from 2.1 to
   1.9 seconds on 26 Dec, and a 20-turn run gave 1.7. On 27 Dec the pause that ends a turn went back from 0.3 to 0.5 seconds, so that callers are not cut off
   in the middle of a thought. That costs about 0.2 seconds, and the free-tier model was also slower that day: the table has that run. What is left is mostly the model's first word, and questions
-  that need a lookup, which take two model calls ([where the wait goes](docs/v2/latency.md)). The times include the pause that ends a sentence.
+  that need a lookup, which take two model calls ([where the wait goes](docs/v2/latency.md)). The times include the pause that ends a sentence:
+  they were measured hands-free. The site now uses hold to talk, where letting go of the button ends the turn; that has not been measured.
   These numbers are from before the characters got longer, livelier prompts later on 27 Dec. Two short runs after that were slower (3.1 and 5.7 seconds), mostly because
   the free model itself was slow; sending the old and new prompts alternately showed little difference. A new full run is still to be done.
   The Gemini voice is slower (it is not streamed) and is measured on a few turns only, because its free daily quota is small.
@@ -155,6 +156,8 @@ Python 3.12, FastAPI, Postgres 16 with plain SQL, React, TypeScript, Tailwind. M
 
 ## Limits
 
+- **Hold to talk only.** Hands-free listening is switched off: on a laptop it stopped hearing the caller after a while. You hold a button (or the
+  space bar) while you speak, or type. Pressing the button or typing interrupts the receptionist; your voice alone does not.
 - **No real calls.** The Twilio adapter has only been tested with a simulated stream.
 - **It refuses too much in places.** The name rule cannot tell a city from a person, so "Do you have a branch in Chennai?" is refused.
 - **The staff screens have no login.** That is acceptable for fake data only.

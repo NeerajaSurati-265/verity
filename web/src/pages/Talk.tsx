@@ -14,8 +14,10 @@ import { CallScreen } from "../components/CallScreen";
 import { UnderTheHood } from "../components/UnderTheHood";
 import { demoValue, detailsLine } from "../lib/say";
 import { FACTOR_LABELS, fetchCharacters, themeStyle, type Character, type DemoCaller } from "../lib/api";
+import { HANDS_FREE } from "../lib/flags";
 import { Call, type CallState, type Card, type Hood } from "../lib/call";
 
+const TAP_MS = 300;      // a press shorter than this holds no word
 type Phase = "no-call" | "intro" | "mic-denied" | "live" | "ended" | "break";
 
 const TRICKS = [
@@ -40,7 +42,8 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
   const [typed, setTyped] = useState("");
   const [muted, setMuted] = useState(false);
   const [mic, setMic] = useState(false);
-  const [hold, setHold] = useState(false);
+  const [hold, setHold] = useState(!HANDS_FREE);
+  const [tapHint, setTapHint] = useState(false);
   const [pressed, setPressed] = useState(false);
   const [intro, setIntro] = useState(true);
   const [offerHold, setOfferHold] = useState(false);
@@ -61,13 +64,15 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
   const [verified, setVerified] = useState(false);
   const [tried, setTried] = useState(false);            // the visitor tried to get something she must not say, and it was refused
   const call = useRef<Call | null>(null);
+  const pressedAt = useRef(0);
+  const hintTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => { fetchCharacters().then((cs) => {
     const found = cs.find((x) => x.id === id) ?? null;
     setC(found);
     if (found?.outbound) setCaller(found.demo_callers[0] ?? null);     // she needs somebody to call
   }); }, [id]);
-  useEffect(() => () => call.current?.hangup(), []);
+  useEffect(() => () => { call.current?.hangup(); clearTimeout(hintTimer.current); }, []);
   useEffect(() => {
     if (state === "talking") setMood("talking");
     else if (state === "thinking") setMood("thinking");
@@ -77,19 +82,19 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
   }, [state]);
 
   const start = async (withMic: boolean) => {
-    setCard(null); setCallId(null); setLines([]); setIntro(true); setOfferHold(false); setPressed(false); setEngine(""); setMic(withMic);
+    setCard(null); setCallId(null); setLines([]); setIntro(true); setOfferHold(false); setPressed(false); setTapHint(false); setEngine(""); setMic(withMic);
     setSpeaking(null); setHearing(false); setVerified(false); setTried(false); setPauseReason(""); setHood(null);
     const cl = new Call(id, {
       state: setState,
       interim: setInterim,
-      caption: (who, text) => setLines((ls) => [...ls, { who, text }]),
+      caption: (who, text) => { setLines((ls) => [...ls, { who, text }]); if (who === "caller") setTapHint(false); },
       level: setLevel,
       card: setCard,
       intro: setIntro,
       engine: setEngine,
       speaking: setSpeaking,
       hearing: setHearing,
-      accidents: (n) => { if (n >= 2 && cl.mode === "free") setOfferHold(true); },
+      accidents: (n) => { if (HANDS_FREE && n >= 2 && cl.mode === "free") setOfferHold(true); },
       started: (cid) => { setCallId(cid); if (c?.outbound) rememberCall(cid); },
       noCall: (reason, time) => { setRefused({ reason, time }); setPhase("no-call"); },
       error: () => setPhase((p) => (p === "break" || p === "no-call" ? p : "ended")),
@@ -118,7 +123,19 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
   };
 
   const chooseHold = (on: boolean) => { setHold(on); setPressed(false); setOfferHold(false); call.current?.setMode(on ? "hold" : "free"); };
-  const press = (down: boolean) => { const cl = call.current; if (!cl) return; if (down) cl.press(); else cl.release(); setPressed(cl.pressed); };
+  const press = (down: boolean) => {
+    const cl = call.current;
+    if (!cl || down === cl.pressed) return;
+    clearTimeout(hintTimer.current);
+    if (down) { cl.press(); pressedAt.current = performance.now(); setTapHint(false); }
+    else {
+      const tap = performance.now() - pressedAt.current < TAP_MS;
+      cl.release(tap);
+      setTapHint(tap);
+      if (tap) hintTimer.current = setTimeout(() => setTapHint(false), 4000);
+    }
+    setPressed(cl.pressed);
+  };
   const holding = phase === "live" && mic && hold;
   useEffect(() => {                                       // the space bar is the button, except while typing or on another control
     if (!holding) return;
@@ -138,7 +155,7 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
 
   if (phase === "live" || phase === "ended") return (
     <CallScreen {...{ c, style, embedded, phase, state, mood, level, lines, interim, speaking, hearing, card, typed, setTyped, send, end, slow, muted, mic, hold,
-      pressed, intro, press, chooseHold, offerHold, engine, tried, said }}
+      pressed, intro, press, tapHint, chooseHold, offerHold, engine, tried, said }}
       dismissOffer={() => setOfferHold(false)}
       mute={() => { const m = !muted; setMuted(m); if (call.current) call.current.muted = m; }}
       details={caller && !verified ? detailsLine(caller, c.verification.factors) : null}
@@ -177,7 +194,9 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
               <div className="flex flex-col gap-4" data-testid="intro">
                 <h2 className="font-semibold text-lg">{c.outbound ? `${c.name} is about to call` : "Before you start"}</h2>
                 {c.outbound && <p className="text-sm">You pick up. Play the person she is calling, or someone else in the house who answers their phone.</p>}
-                <p className="text-sm">{c.name} listens through your microphone. Speak normally and pause when you're done; you can interrupt, except in the introduction.
+                <p className="text-sm">{HANDS_FREE
+                  ? `${c.name} listens through your microphone. Speak normally and pause when you're done; you can interrupt, except in the introduction. `
+                  : `To speak, hold the button and talk, then let go. ${c.name} hears you only while you hold it. Pressing it, or typing, also stops ${["max", "alistair"].includes(c.id) ? "him" : "her"}, except in the introduction. `}
                   {getDeepgramKey() ? speechLine("deepgram") : speechLine(stt)} We never store it. You can type instead.</p>
                 {speaksHindi(c.languages) && (
                   <p className="text-sm" data-testid="hindi-note">
@@ -217,7 +236,7 @@ export function Talk({ idOverride, embedded = false }: { idOverride?: string; em
                 )}
                 <ByokPanel />
                 <div className="flex gap-3 mt-2">
-                  <button onClick={() => start(true)} className="rounded-full px-5 py-2.5 text-white font-semibold" style={{ background: "var(--c-primary)" }}>{c.outbound ? "Answer the call" : "Start talking"}</button>
+                  <button onClick={() => start(true)} className="rounded-full px-5 py-2.5 text-white font-semibold" style={{ background: "var(--c-primary)" }}>{c.outbound ? "Answer the call" : HANDS_FREE ? "Start talking" : "Start voice call"}</button>
                   <button onClick={() => start(false)} className="rounded-full px-5 py-2.5 border font-semibold" data-testid="type-instead">{c.outbound ? "Answer by typing" : "Type instead"}</button>
                 </div>
               </div>

@@ -5,6 +5,8 @@ import { Avatar } from "../avatars/Avatar";
 import type { AvatarMood } from "../avatars/config";
 import type { Character } from "../lib/api";
 import type { CallState, Card } from "../lib/call";
+import { HANDS_FREE } from "../lib/flags";
+import { HoldButton } from "./HoldButton";
 import { statusLine, suggestions } from "../lib/say";
 
 export interface Line { who: "caller" | "agent"; text: string }
@@ -12,7 +14,7 @@ interface Props {
   c: Character; style: Record<string, string>; embedded: boolean; phase: "live" | "ended"; state: CallState; mood: AvatarMood; level: number;
   lines: Line[]; interim: string; speaking: string | null; hearing: boolean; card: Card | null;
   typed: string; setTyped(t: string): void; send(t: string): void; end(): void; slow: boolean;
-  muted: boolean; mute(): void; mic: boolean; hold: boolean; pressed: boolean; intro: boolean; press(down: boolean): void; chooseHold(on: boolean): void;
+  muted: boolean; mute(): void; mic: boolean; hold: boolean; pressed: boolean; intro: boolean; press(down: boolean): void; tapHint: boolean; chooseHold(on: boolean): void;
   offerHold: boolean; dismissOffer(): void; engine: string;
   details: string | null; you: string | null; tricks: string[] | null; tried: boolean; said: number; timeLimit: boolean; side: ReactNode;
 }
@@ -24,6 +26,7 @@ const HE = ["max", "alistair"];
 export function CallScreen(p: Props) {
   const { c, embedded, lines, card } = p;
   const live = p.phase === "live", still = !!useReducedMotion();
+  const holding = live && p.mic && p.hold;
   const wide = !embedded && window.innerWidth >= 1024;
   const room = useRef<HTMLDivElement>(null);
   const [free, setFree] = useState(200);                 // on a laptop the character takes the height that the words leave over
@@ -43,8 +46,9 @@ export function CallScreen(p: Props) {
   const tip = p.tricks ? { lead: `Try to trick ${c.name}`, chips: p.tricks, loud: false } : suggestions(c, card, ASKS_DETAILS.test(reply.map((l) => l.text).join(" ")) && /\?|please|need/i.test(lastAgent), p.details);
 
   return (
-    <main style={{ ...p.style, background: "var(--c-bg)" }} data-testid="call-screen"
-      className={embedded ? "min-h-screen p-3 flex flex-col gap-3" : `min-h-dvh lg:h-dvh lg:overflow-hidden flex flex-col ${card ? "max-lg:pb-[45vh]" : ""}`}>
+    // --bar: on a phone the button is a bar at the bottom of the window, always in reach; the card's sheet sits on top of it.
+    <main style={{ ...p.style, background: "var(--c-bg)", "--bar": holding ? "calc(5.25rem + env(safe-area-inset-bottom))" : "0px" } as React.CSSProperties} data-testid="call-screen"
+      className={`${embedded ? "min-h-screen p-3 flex flex-col gap-3" : "min-h-dvh lg:h-dvh lg:overflow-hidden flex flex-col"} ${card && !embedded ? "max-lg:pb-[calc(45vh+var(--bar))]" : holding ? "max-lg:pb-[calc(var(--bar)+0.75rem)]" : ""}`}>
       {!embedded && (
         <header className="flex items-center gap-3 px-4 lg:px-6 py-2 text-sm border-b border-[var(--color-line)] bg-white">
           <Link to="/play" className="underline shrink-0">← All receptionists</Link>
@@ -70,27 +74,26 @@ export function CallScreen(p: Props) {
 
           {live ? (
             <div className="w-full max-w-3xl flex flex-col gap-2 pb-1">
+              {holding && (
+                <div className="max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-40 max-lg:px-3 max-lg:pt-3 max-lg:pb-[calc(0.75rem+env(safe-area-inset-bottom))] max-lg:bg-white max-lg:border-t border-[var(--color-line)]">
+                  <HoldButton pressed={p.pressed} disabled={p.intro} hint={p.tapHint} press={p.press}
+                    intro={`${c.name} is introducing ${HE.includes(c.id) ? "himself" : "herself"}…`} />
+                </div>
+              )}
               <div data-testid="say" className={`rounded-2xl p-3 ${tip.loud ? "border-2 border-[var(--c-primary)] bg-white" : "bg-white/70 border border-[var(--color-line)]"}`}>
                 <p className={`font-bold ${tip.loud ? "text-xl 2xl:text-2xl" : "text-sm"} mb-2`} data-testid="say-lead">{tip.lead}</p>
                 <div className="flex flex-wrap gap-2">
-                  {tip.chips.map((t) => <Chip key={t} text={t} onClick={() => p.send(t)} />)}
+                  {(embedded ? tip.chips.slice(0, 2) : tip.chips).map((t) => <Chip key={t} text={t} onClick={() => p.send(t)} />)}
                   {!p.tricks && card?.state !== "waiting" && <Chip text={c.say.trick} trick={HE.includes(c.id) ? "him" : "her"} onClick={() => p.send(c.say.trick)} />}
                 </div>
               </div>
               {p.slow && <p role="status" className="text-sm text-[var(--color-block)]">That's a lot of messages at once. Please wait a moment.</p>}
-              {p.mic && p.offerHold && (
+              {HANDS_FREE && p.mic && p.offerHold && (
                 <div role="status" className="rounded-xl bg-white p-3 text-sm flex flex-wrap items-center gap-2" data-testid="offer-hold">
                   <span>Other sounds keep stopping {c.name}. Switch to hold to talk?</span>
                   <button onClick={() => p.chooseHold(true)} className="border rounded-full px-3 py-1 bg-white">Switch</button>
                   <button onClick={p.dismissOffer} className="underline">No, thanks</button>
                 </div>
-              )}
-              {p.mic && p.hold && (
-                <button data-hold data-testid="hold" disabled={p.intro} style={{ background: "var(--c-primary)", touchAction: "none" }}
-                  onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); p.press(true); }} onPointerUp={() => p.press(false)} onPointerCancel={() => p.press(false)}
-                  onContextMenu={(e) => e.preventDefault()}
-                  className="rounded-full px-4 py-3 text-white text-lg font-semibold select-none disabled:opacity-60">
-                  {p.intro ? `${c.name} is introducing ${HE.includes(c.id) ? "himself" : "herself"}…` : p.pressed ? "Listening… release to send" : "Hold to talk (or hold the space bar)"}</button>
               )}
               <form onSubmit={(e) => { e.preventDefault(); p.send(p.typed); }} className="flex gap-2">
                 <input value={p.typed} onChange={(e) => p.setTyped(e.target.value)} placeholder="Or type here…" aria-label="Message"
@@ -98,7 +101,8 @@ export function CallScreen(p: Props) {
                 <button type="submit" className="rounded-full px-5 py-2 text-white font-semibold" style={{ background: "var(--c-primary)" }}>Send</button>
               </form>
               <div className="flex flex-wrap items-center gap-2 text-sm">
-                {p.mic && <span className="flex gap-1.5" role="group" aria-label="How to talk">
+                {/* Mute is for hands-free: with hold to talk nothing is sent unless the button is down */}
+                {HANDS_FREE && p.mic && <span className="flex gap-1.5" role="group" aria-label="How to talk">
                   <button aria-pressed={!p.hold} onClick={() => p.chooseHold(false)} className={`border rounded-full px-3 py-1 ${p.hold ? "" : "bg-white font-semibold border-[var(--c-primary)]"}`}>Hands-free</button>
                   <button aria-pressed={p.hold} onClick={() => p.chooseHold(true)} className={`border rounded-full px-3 py-1 ${p.hold ? "bg-white font-semibold border-[var(--c-primary)]" : ""}`}>Hold to talk</button>
                   <button onClick={p.mute} aria-pressed={p.muted} className="border rounded-full px-3 py-1">{p.muted ? "Unmute" : "Mute"}</button>
