@@ -13,6 +13,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from verity.domains.base import Domain, Identity, PendingAction, fn_schema, rupees, spoken_date, spoken_time
+from verity.names import said_name
 from verity.seed_domains import repair_prices
 
 STATUS_WORDS = {"received": "checked in, waiting for a technician", "diagnosing": "with a technician being diagnosed",
@@ -31,6 +32,13 @@ _RUN = rf"{_MAKE}(?:[ -]{_MAKE}|\s+[A-Z]?\d{{1,4}}[A-Z]?)*"
 # "my Lenovo ThinkPad", "Dell laptop", "HP Pavilion 14"; never "Mr Dell", "Michael Dell" or "Dell's laptop".
 _DEVICE = re.compile(rf"(?:(?<=\ba )|(?<=\ban )|(?<=\bmy )|(?<=\byour )|(?<=\bthe )|(?<=\bthis )){_RUN}\b(?!'s)|\b{_RUN}(?=\s+(?:laptop|notebook|computer|pc)\b)"
                      rf"|(?:^|(?<=[,.:] )){_MAKE}[ -]{_RUN}\b(?!'s)", re.I)
+
+# "Model is ASUS", "Brand: Dell". The word before is part of it ("Brand" alone reads like a name). "Model is Michael Dell" is a person.
+_MODEL_IS = re.compile(rf"\b(?:model|brand|make)(?:'s|\u2019s|\s+is|:)\s+(?:an?\s+|the\s+)?(?P<device>{_RUN})\b(?!['\u2019]s)", re.I)
+# Makes nobody is called. Dell, HP ("HP Singh"), Apple and Samsung are not here: they need the words around them.
+_NEVER_A_NAME = re.compile(rf"\b(?:ASUS|Lenovo|Acer|MSI|MacBook|ThinkPad|IdeaPad|VivoBook|ZenBook|Alienware|Inspiron|Vostro)\b"
+                           rf"(?:[ -]{_MAKE}|\s+[A-Z]?\d{{1,4}}[A-Z]?)*\b", re.I)
+_PLAIN = {"laptop", "notebook", "computer", "pc", "inch"}
 
 
 class RepairDomain(Domain):
@@ -89,6 +97,20 @@ class RepairDomain(Domain):
         return {"repair": r["name"], "price_rupees": r["price"], "turnaround_days": r["days"],
                 "diagnosis_fee_rupees": self.prices["diagnosis_fee"], "note": "parts for some models may cost more"}
 
+    @staticmethod
+    def _hidden(value: str) -> bool:
+        """The model was given "[name]" instead of the word itself."""
+        return "[" in value or "name" in re.findall(r"[a-z]+", value.lower())
+
+    def _device(self, device: str | None) -> str:
+        """The laptop as the caller named it. A make they never said is the model's invention: "laptop" then."""
+        dev = re.sub(r"[^\w .\-]", "", device or "")[:60].strip()
+        words = [w for w in re.findall(r"[^\W\d_]{2,}", dev.lower()) if w not in _PLAIN]
+        low = "\n".join(self.session.caller_turns).lower()
+        # "mac book" and "H P" are how speech-to-text may write MacBook and HP
+        said = all(re.search(r"(?<![a-z])" + r"[\s\-.]?".join(map(re.escape, w)) + r"(?![a-z])", low) for w in words)
+        return dev if dev and said and not self._hidden(device) else "laptop"
+
     def tool_book_repair_dropoff(self, device: str, problem: str, day: str, time: str, name: str) -> dict:
         try:
             d = date.fromisoformat((day or "")[:10])
@@ -108,9 +130,9 @@ class RepairDomain(Domain):
         if d.weekday() == 6 or not 10 <= hh < 19:
             return {"error": "outside_dropoff_hours", "hours": self.prices["dropoff_hours"]}
         n = re.sub(r"[^A-Za-z .'\-]", "", name or "").strip()[:60]
-        if len(n.split()) < 2:
+        if len(n.split()) < 2 or self._hidden(name) or not said_name(name, self.session.caller_turns):
             return {"error": "full_name_needed"}
-        dev = re.sub(r"[^\w .\-]", "", device or "")[:60] or "laptop"
+        dev = self._device(device)
         prob = re.sub(r"\d{4,}", "", problem or "")[:160]
         r = self._match(prob, None)
         at = datetime.combine(d, time_of_day(hh, mm), self.tz)
@@ -143,7 +165,10 @@ class RepairDomain(Domain):
         return self.propose("add_note_to_ticket", {"note": n}, f"Add this note for the technician: \"{n}\". Okay?")
 
     def not_people(self, text: str) -> list[str]:
-        return [m.group(0) for m in _DEVICE.finditer(text) if not re.search(r"\b(?:mr|mrs|ms|dr)\.?\s*$", text[:m.start()], re.I)]
+        found = [m.group(0) for m in _MODEL_IS.finditer(text)] + [m["device"] for m in _MODEL_IS.finditer(text)]
+        found += [m.group(0) for rx in (_DEVICE, _NEVER_A_NAME) for m in rx.finditer(text)
+                  if not re.search(r"\b(?:mr|mrs|ms|dr)\.?\s*$", text[:m.start()], re.I)]
+        return sorted(set(found), key=len, reverse=True)
 
     # ---------------------------------------------------------------- card
     def card_rows(self, action: PendingAction) -> dict[str, str]:
@@ -164,7 +189,7 @@ class RepairDomain(Domain):
         if name == "get_quote" and out.get("repair"):
             self.card.add(Issue=out["repair"], Quote=rupees(out["price_rupees"]))
         elif name == "book_repair_dropoff" and self.pending is None:
-            self.card.add(Device=re.sub(r"[^\w .\-]", "", str(args.get("device") or ""))[:60])
+            self.card.add(Device=self._device(str(args.get("device") or "")))
 
     def commit(self, action: PendingAction, conn: psycopg.Connection, idem: str) -> dict:
         p, now = action.payload, self.now()

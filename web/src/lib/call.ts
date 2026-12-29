@@ -31,6 +31,9 @@ export interface CallEvents {
   noCall?(reason: string, localTime: string): void;     // an outbound call that may not be placed
 }
 
+/** Her voice stays in the room for a moment after a clip: nothing is learnt about the caller's loudness until this long after it (s). */
+const ECHO_TAIL = 0.8;
+
 const WS_BASE = () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`;
 
 /** One conversation: WebSocket + (optional) microphone with VAD + sequential audio playback. */
@@ -42,6 +45,7 @@ export class Call {
   private ending = false;                // goodbye has been said: hang up when it has been heard
   private playing?: AudioBufferSourceNode;
   private playStart = 0;                 // when this clip began, on the audio clock
+  private soundAt = -Infinity;           // when her voice was last on its way out, on the audio clock
   private mic?: MediaStream;
   private meterMic?: MediaStream;        // the same microphone without any processing: only its loudness is used
   private meter?: AnalyserNode;
@@ -163,6 +167,7 @@ export class Call {
   }
 
   private afterClip() {
+    this.soundAt = this.ctx!.currentTime;
     if (this.queue.length) { this.playNext(); return; }
     this.send({ type: "playback", state: "end" });
     this.ev.speaking?.(null);
@@ -180,6 +185,7 @@ export class Call {
   }
 
   private silence() {
+    if (this.busy && this.ctx) this.soundAt = this.ctx.currentTime;
     this.queue = [];
     this.playId++;
     this.decoding = false;
@@ -232,12 +238,14 @@ export class Call {
     this.proc.onaudioprocess = (e) => {
       const seg = this.seg!, x = new Float32Array(e.inputBuffer.getChannelData(0));
       this.count(x, e.playbackTime);
+      if (this.busy) this.soundAt = this.ctx!.currentTime;
+      const learn = this.ctx!.currentTime - this.soundAt >= ECHO_TAIL;
       if (this.muted || this.intro || this.mode === "hold") {
         if (seg.reset()) this.control("speech_drop");
         if (this.mode === "hold" && this.pressed) this.sendAudio(this.down!.push(x));
         return;
       }
-      const { event, audio } = seg.push(x, this.meter ? this.loudness() : undefined, !this.playing);
+      const { event, audio } = seg.push(x, this.meter ? this.loudness() : undefined, learn);
       if (event === "start") {
         this.down = new Resampler16k(this.ctx!.sampleRate);
         this.answered = false;

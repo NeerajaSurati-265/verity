@@ -343,6 +343,9 @@ Target: ~150 scripted test conversations (text-level first, then a subset run as
 | 2026-12-27 | The evals check these rules on every turn of every case (`manners.broken_rules`), from the words said and not from the engine's own flags | The engine must not mark its own work |
 | 2026-12-27 | Small-talk words ("umm", "nah", "cheers", "mate") are never read as a person's name. "Lovely" is left out on purpose: it is a name in India | "Umm, is my order ready?" was refused, and Max's goodbye was blocked after a caller said "cheers" |
 | 2026-12-27 | The call fills the window from 1024 px up: character, conversation, and what is being arranged. The page never scrolls there; on a phone the parts are stacked. The page closes the call when the goodbye has been heard | Owner's request |
+| 2026-12-29 | Hands-free: the caller's loudness and the room's noise are learnt only when nothing has been playing, decoding or queued for 0.8 s, and never from an utterance that began before that | Live bug: her voice after a clip was learnt as the caller's loudness, and the caller was then too quiet to open the microphone |
+| 2026-12-29 | Domain engine: the history sent to the model starts at a caller turn, going back from the 30-message mark if needed | Live bug: from the 8th price question the history began between a tool call and its result, and Gemini rejected every request |
+| 2026-12-29 | Max: a make after "model is" / "brand is", and makes nobody is called (ASUS, Lenovo, Acer, MSI, MacBook, ThinkPad...), are not people; "Mr Dell", "Michael Dell", "HP Singh" and "Dell's laptop" still are. A booking name must have been said or spelled by the caller, and a laptop they never named is "laptop". A name spelled in answer to "your full name?" reaches the model on every domain character, never in a question or a turn about records | Live bug: "Drop-off of your name", booked under a name and a laptop nobody had said |
 
 ---
 

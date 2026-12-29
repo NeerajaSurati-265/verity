@@ -99,6 +99,29 @@ describe("other people in the room", () => {
     events(v, 0.3, 60, false);
     expect(v.usual).toBe(0);
   });
+  it("her voice, still in the room when learning starts again, does not make the caller too quiet to hear", () => {
+    const v = new Vad();
+    events(v, 0.001, 20);
+    events(v, 0.4, 40, false);                                       // she talks: an utterance opens, nothing is learnt
+    events(v, 0.4, 20, true);                                        // the tail of it, with learning on
+    events(v, 0.001, 60);
+    expect(v.usual).toBe(0);
+    expect(events(v, 0.1, 20)).toEqual(["start"]);                   // the caller, at a normal level
+    events(v, 0.1, 40);
+    expect(v.usual).toBeGreaterThan(0.09);                           // and is learnt
+  });
+  it("an utterance whose first loud frames came while learning was off teaches nothing", () => {
+    const v = new Vad();
+    events(v, 0.4, 2, false);
+    expect(events(v, 0.4, 40, true)).toEqual(["start"]);
+    expect(v.usual).toBe(0);
+  });
+  it("her voice is not taken for the noise of the room", () => {
+    const v = new Vad();
+    events(v, 0.001, 50);
+    for (let i = 0; i < 100; i++) events(v, i % 4 ? 0.017 : 0.001, 1, false);       // too quiet to open the microphone
+    expect(events(v, 0.03, 10)).toEqual(["start"]);
+  });
   it("a fan that starts does not hold the turn open for ever", () => {
     const v = new Vad();
     expect(events(v, 0.03, 400)).toContain("end");

@@ -32,28 +32,32 @@ export class Vad {
   private lastLow = 0;
   private lowMs = 0;
   private smooth = 0;
+  private own = false;                    // this utterance was heard with learning on, from its first loud frame
   usual = 0;                              // the caller's usual loudness; 0 = not heard yet
   speaking = false;
   constructor(private o: VadOptions = DEFAULT_VAD) {}
 
-  /** Feed one frame's loudness. `learn` is false while the character talks: her voice in the room is not the caller's. */
+  /** Feed one frame's loudness. `learn` is false while the character's voice may still be in the room: it is neither the caller's
+   *  loudness nor the room's noise, and an utterance it opened teaches nothing, also not after `learn` is true again. */
   push(level: number, learn = true): VadEvent {
     const o = this.o;
     this.usual *= Math.pow(0.5, o.frameMs / o.halfLifeMs);
     // Speech has gaps, a fan has none: the quietest moment of the last seconds is the room's noise, also during speech.
     this.low = Math.min(this.low, level);
     if ((this.lowMs += o.frameMs) >= 1000) { this.lastLow = this.low; this.low = Infinity; this.lowMs = 0; }
-    if (!this.speaking) this.noise = this.noise * 0.95 + level * 0.05;
+    if (!learn) this.own = false;
+    if (!this.speaking && learn) this.noise = this.noise * 0.95 + level * 0.05;
     const noise = this.speaking ? Math.max(this.noise, Math.min(this.lastLow, this.low)) : this.noise;
     const start = Math.max(o.threshold, noise * 3, this.usual * o.startRatio);
     const stay = Math.max(o.threshold * 0.7, noise * 2, this.usual * o.stayRatio);
     if (level > (this.speaking ? stay : start)) {
       this.loud++;
+      if (learn && !this.speaking && this.loud === 1) this.own = true;
       this.quietMs = 0;
       if (this.speaking) {
         this.speechMs += o.frameMs;
         this.smooth += (level - this.smooth) * 0.1;
-        if (learn && this.speechMs >= o.minSpeechMs) this.usual = Math.max(this.usual, this.smooth);
+        if (this.own && this.speechMs >= o.minSpeechMs) this.usual = Math.max(this.usual, this.smooth);
       } else if (this.loud >= o.startFrames) {
         this.speaking = true;
         this.lastLow = 0; this.low = Infinity; this.lowMs = 0;

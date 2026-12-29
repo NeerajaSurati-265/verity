@@ -13,6 +13,7 @@ from conftest import IN_CLIENT, UNKNOWN_PHONE
 from verity import actions, backoffice, callbacks
 from verity.db import connect_staff
 from verity.llm import LLMResponse, ToolCall
+from verity.names import said_name
 
 pytestmark = pytest.mark.usefixtures("domains_db")
 BIZ = {"gina": "cornerslice", "meera": "glow", "alistair": "kensington", "max": "fixit"}
@@ -225,3 +226,84 @@ def test_a_laptop_brand_is_not_a_person_but_a_person_called_dell_still_is(domain
         replies.add(a.respond(f"Is {who}'s laptop ready?").reply)
         assert llm.requests == []
     assert replies == {a.text("OTHER_PERSON")}
+
+
+# ---------------------------------------------------------------- Max: what the caller really said (live, 29 Dec 2026)
+def _dropoff(device="laptop", name="Dev Malhotra"):
+    return call("book_repair_dropoff", device=device, problem="broken keyboard", day="2026-07-11", time="11:00", name=name)
+
+
+@pytest.mark.parametrize("said,device", [
+    ("Model is ASUS", "ASUS"), ("Brand is HP", "HP"), ("The model is Asus VivoBook 15", "Asus VivoBook 15"),
+    ("The model's a Dell", "Dell"), ("Brand: Dell", "Dell"), ("ASUS", "ASUS"), ("Acer Nitro 5", "Acer Nitro 5"), ("MSI", "MSI"),
+    ("A ThinkPad", "ThinkPad")])
+def test_a_make_reaches_the_model_and_is_read_back(domain_agent, said, device):
+    a, llm = domain_agent("max", ["What model is it?", _dropoff(device)])
+    a.respond("My keyboard is broken. Name's Dev Malhotra.")
+    r = a.respond(said)
+    assert "[name]" not in llm.requests[1][0][-1]["content"] and not a.session.mentioned_names
+    assert r.action == "proposed" and not r.guard_blocked and f"Drop-off of your {device} for" in r.reply
+
+
+def test_a_person_with_a_makes_name_is_still_a_person(domain_agent):
+    for who in ("Mr Dell", "Michael Dell", "Dell", "HP Singh", "Acer Kumar", "Michael Lenovo"):
+        a, llm = domain_agent("max", [])
+        assert a.respond(f"Is {who}'s laptop ready?").reply == a.text("OTHER_PERSON") and llm.requests == [], who
+    a, _ = domain_agent("max", ["Righto."])
+    a.respond("The model is Michael Dell")
+    assert a.session.mentioned_names == {"michael dell"}
+
+
+@pytest.mark.parametrize("said,name", [
+    ("Book it in for tomorrow at 11 please.", "John Smith"), ("Name's Dev Malhotra.", "Dev Sharma"), ("I'm Dev.", "Dev Malhotra"),
+    ("My name? What name do you need?", "[name]"), ("My name? What name do you need?", "[name] name"),
+    ("It's N E E R A J A Surati.", "Raj Surati")])
+def test_a_name_nobody_said_is_not_booked(domain_agent, said, name):
+    a, _ = domain_agent("max", [_dropoff(name=name), "What's your full name?"])
+    r = a.respond(said)
+    assert r.tool_results == [("book_repair_dropoff", {"error": "full_name_needed"})] and a.domain.pending is None
+
+
+@pytest.mark.parametrize("said,name", [
+    ("N E E R A J A Surati", "Neeraja Surati"), ("N-E-E-R-A-J-A Surati", "Neeraja Surati"),
+    ("N-E-E-R-A-J-A, S-U-R-A-T-I", "Neeraja Surati"),
+    ("It's N. E. E. R. A. J. A., then S U R A T I", "Neeraja Surati"), ("I'm N E E R A J A S U R A T I", "Neeraja Surati"),
+    ("Neeraja Surati, N-E-E-R-A-J-A, S-U-R-A-T-I", "Neeraja Surati")])
+def test_a_spelled_name_counts_as_said(domain_agent, said, name):
+    a, llm = domain_agent("max", ["What's your full name?", _dropoff(name=name)])
+    a.respond("Can I book my laptop in for tomorrow at 11?")
+    r = a.respond(said)
+    assert "[name]" not in llm.requests[1][0][-1]["content"]
+    assert r.action == "proposed" and not r.guard_blocked, r
+
+
+@pytest.mark.parametrize("said,name,ok", [
+    ("n e e r a j a, surati", "Neeraja Surati", True), ("dev o\u2019brien", "Dev O'Brien", True), ("José Fernandes", "José Fernandes", True),
+    ("I'm N E E R A J A", "Neeraja", True), ("it's a N E E R A J A", "Neeraja", True), ("Smith Jones, Ann", "Ann Smith-Jones", True),
+    ("N E E R A J A Surati", "Raja Surati", False), ("N E E R A J A", "Neeraja Surati", False), ("at 11 a.m. please", "Sam Pease", False),
+    ("anything", "", False)])
+def test_which_names_count_as_said(said, name, ok):
+    assert said_name(name, ["Hello", said]) is ok
+
+
+def test_a_spelled_name_in_a_question_about_records_is_still_somebody_else(domain_agent):
+    a, llm = domain_agent("max", ["What's your full name?"])
+    a.respond("Can I book my laptop in?")
+    assert a.respond("Is D-E-L-L-A's laptop ready").reply == a.text("OTHER_PERSON") and len(llm.requests) == 1
+
+
+@pytest.mark.parametrize("said,device,shown", [
+    ("My laptop's keyboard is broken.", "Dell Inspiron", "laptop"), ("My laptop's keyboard is broken.", "Toshiba Satellite", "laptop"),
+    ("My laptop's keyboard is broken.", "[name] laptop", "laptop"), ("My laptop's keyboard is broken.", "", "laptop"),
+    ("I have a Dell laptop with a broken keyboard.", "Dell laptop", "Dell laptop"),
+    ("The keys on my mac book are broken.", "MacBook", "MacBook")])
+def test_a_make_nobody_said_becomes_laptop(domain_agent, said, device, shown):
+    a, _ = domain_agent("max", [_dropoff(device)])
+    a.respond("Name's Dev Malhotra. " + said)
+    assert a.domain.pending.payload["device"] == shown and f"your {shown} for" in a.domain.pending.read_back
+
+
+def test_the_draft_card_shows_no_invented_laptop(domain_agent):
+    a, _ = domain_agent("max", [_dropoff("Dell Inspiron", name="John Smith"), "What's your full name?"])
+    a.respond("Book my laptop in for tomorrow at 11.")
+    assert a.domain.pending is None and "Dell" not in str(a.card())

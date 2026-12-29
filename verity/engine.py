@@ -35,7 +35,7 @@ from verity.domains import domain_for
 from verity.domains.base import extract_factors, fn_schema
 from verity.llm import LLMError, LLMProvider, LLMQuotaError, LLMTransientError
 from verity.cards import snapshot
-from verity.names import RELATION, extract_names, street_spans
+from verity.names import RELATION, SPELLED, extract_names, street_spans
 from verity.session import CallSession, NowFn, utc_now
 
 MAX_ROUNDS = 4
@@ -233,7 +233,12 @@ class DomainAgent:
         return f"\nOPENING HOURS (public; tell anyone who asks): {note}" if note else ""
 
     def _context(self) -> list[dict]:
-        return [{"role": "system", "content": self._system()}] + self.messages[-30:]
+        # The last 30 messages, and back to where that caller turn began: a history that starts between a tool call
+        # and its result is rejected by Gemini.
+        start = max(0, len(self.messages) - 30)
+        while start > 0 and self.messages[start]["role"] != "user":
+            start -= 1
+        return [{"role": "system", "content": self._system()}] + self.messages[start:]
 
     def open(self) -> str:
         reply = self.character.greeting.format(firm=self.firm_name)
@@ -361,6 +366,8 @@ class DomainAgent:
                 for_names = for_names.replace(span, " , ")
         for span in d.not_people(redacted):   # "my Lenovo ThinkPad"
             for_names = for_names.replace(span, " , ")
+        if _ASKED_NAME.search(last_agent) and not about_records and "?" not in text and not _RELATIVE.search(text):
+            for_names = SPELLED.sub(" , ", for_names)      # "N-E-E-R-A-J-A": the caller spells their own name
         names = extract_names(for_names, self.guard.allow | hindi.roman_words() if self.speaks_hindi else self.guard.allow)
         mine = set(self_names(redacted))
         if a is not None:

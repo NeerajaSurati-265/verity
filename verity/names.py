@@ -200,6 +200,25 @@ _STREET_RE = re.compile(r"\b\d{1,4}[A-Za-z]?(?:/\d{1,4})?,?\s+(?:[A-Za-z][A-Za-z
                         r"(?:road|rd|street|st|lane|avenue|cross|main|marg|layout|colony|nagar)\b", re.I)
 
 
+# Single letters said in a row: "N E E R A J A", "N-E-E-R-A-J-A", "N. E. E.". The end of "I'm" is not a letter of its own.
+SPELLED = re.compile(r"(?<![A-Za-z0-9'\u2019])[A-Za-z](?:(?:\s*[-.,]\s*|\s+)[A-Za-z](?![A-Za-z0-9'\u2019]))+")
+
+
+def said_name(name: str, turns: Iterable[str]) -> bool:
+    """Did the caller say every part of this name, whole or spelled? Judged from their words only."""
+    parts = [p for p in re.split(r"[\s.\-]+", name.replace("\u2019", "'").lower()) if p]
+    low = "\n".join(turns).replace("\u2019", "'").lower()
+    said = {i for i, p in enumerate(parts) if contains_word(low, p)}
+    for m in SPELLED.finditer(low):
+        run = re.sub(r"[^a-z]", "", m.group(0))
+        words = {run, run[1:]} if run[0] in "ai" else {run}          # "a N E E ...", "I N E E ..."
+        for i in range(len(parts)):
+            for j in range(i + 1, len(parts) + 1):                   # one run can spell first and last name together
+                if "".join(parts[i:j]) in words:
+                    said.update(range(i, j))
+    return bool(parts) and len(said) == len(parts)
+
+
 def street_spans(text: str) -> list[str]:
     return [m.group(0) for m in _STREET_RE.finditer(text or "")]
 

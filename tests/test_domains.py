@@ -207,3 +207,20 @@ def test_opening_hours_are_in_the_models_facts(domain_agent, cid, hours):
     a, _ = domain_agent(cid, [f"We're open {hours}, every day."])
     assert hours in a._system()
     assert not a.respond("When do you close?").guard_blocked
+
+
+# ---------------------------------------------------------------- long calls
+@pytest.mark.parametrize("streamed", [False, True])
+def test_a_long_call_never_sends_half_a_tool_call(domain_agent, streamed):
+    """Live, 29 Dec 2026: Max failed on every price question from the 8th, because the history sent to Gemini
+    began between a tool call and its result."""
+    a, llm = domain_agent("max", [x for _ in range(12) for x in (call("get_quote", problem="battery"), "That's ₹4,500.")])
+    for i in range(12):
+        r = a.respond("How much for a new battery?", on_sentence=(lambda s: None) if streamed else None)
+        assert r.error is None and "4,500" in r.reply, i
+    assert len(llm.requests) == 24
+    for n, (msgs, _) in enumerate(llm.requests):
+        first = msgs[1]
+        assert first["role"] != "tool" and not first.get("tool_calls"), f"request {n} starts at {first['role']}"
+        assert first["role"] == "user" or first["content"] == a.messages[0]["content"]
+        assert len(msgs) <= 1 + 30 + 3                    # still a window, not the whole call

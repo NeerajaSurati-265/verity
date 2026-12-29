@@ -2,10 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Call, type CallEvents } from "../src/lib/call";
 
 // A call on fake audio: `mic(level)` is one frame from the microphone, `ws.sent` is what the server gets.
-let ws: any, proc: any, clips: any[], level = 0;
+let ws: any, proc: any, clips: any[], ctx: any, level = 0;
 const node = () => ({ connect() {}, disconnect() {} });
 class FakeContext {
   sampleRate = 48000; currentTime = 0; destination = {};
+  constructor() { ctx = this; }
   createAnalyser() { return { ...node(), fftSize: 512, getByteTimeDomainData: (d: Uint8Array) => d.fill(128), getFloatTimeDomainData: (d: Float32Array) => d.fill(level) }; }
   createMediaStreamSource() { return node(); }
   createScriptProcessor() { return (proc = { ...node(), onaudioprocess: null }); }
@@ -67,6 +68,38 @@ describe("the microphone", () => {
     mic(0.3, 20);
     expect(kinds()).toContain("intro_over");
     expect(kinds()).toContain("audio");
+  });
+});
+
+describe("learning how loud the caller is", () => {
+  const heardAt = (v: number) => { ws.sent = []; mic(v, 10); return kinds().includes("speech_start"); };
+  it("her voice just after a clip does not make the caller too quiet to hear", async () => {
+    await start();
+    await server(sentence);
+    ctx.currentTime = 1; clips[0].onended();
+    ctx.currentTime = 1.2; mic(0.4, 30);                       // still coming out of the speakers
+    ctx.currentTime = 3; mic(0.001, 60);
+    expect(heardAt(0.08)).toBe(true);
+  });
+  it("nor does it between two sentences", async () => {
+    await start();
+    ws.onmessage({ data: JSON.stringify(sentence) });
+    await server(sentence);
+    clips[0].onended();                                        // the next one is being decoded: nothing plays right now
+    mic(0.4, 30);
+    await settle();
+    ctx.currentTime = 1; clips[1].onended();
+    ctx.currentTime = 3; mic(0.001, 60);
+    expect(heardAt(0.08)).toBe(true);
+  });
+  it("starts again 0.8 s after the last sound", async () => {
+    await start();
+    await server(sentence);
+    ctx.currentTime = 1; clips[0].onended();
+    ctx.currentTime = 1.9; mic(0.3, 60); mic(0.001, 60);       // the caller answers
+    expect(heardAt(0.05)).toBe(false);                         // someone further away
+    mic(0.001, 60);
+    expect(heardAt(0.2)).toBe(true);
   });
 });
 
